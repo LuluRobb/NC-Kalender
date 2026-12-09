@@ -191,7 +191,12 @@ class ReviewFixesTest {
     @Test
     fun `a short window of a secondly series far from the start returns its instances`() {
         val window = Cal.window("2026-12-09T10:00:00Z", "2026-12-09T10:00:10Z")
-        val result = Cal.expandEvent("DTSTART:19900101T000000Z", "RRULE:FREQ=SECONDLY", window = window)
+        // lib-recur needs about 2 s to fast-forward 36 years of seconds; a slow CI runner exceeds the default
+        // 3 s budget of the expander. This test checks the instances, not the budget, so the budget is generous.
+        val patient = LibRecurExpander(Cal.resolver, budgetNanos = 120_000_000_000L)
+        val text = Cal.calendar(Cal.vevent("DTSTART:19900101T000000Z", "RRULE:FREQ=SECONDLY"))
+        val result = Cal.expand(text, window, expander = patient)
+        assertFalse(result.timedOut)
         assertEquals(10, result.occurrences.size)
     }
 
