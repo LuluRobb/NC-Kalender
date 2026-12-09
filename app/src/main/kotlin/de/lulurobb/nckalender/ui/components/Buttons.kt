@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.theme.FilledRipple
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -85,29 +86,31 @@ fun NcButton(
         else -> NcTheme.dimens.button
     }
     val shape = NcShapes.capsule
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .then(if (wide) Modifier.fillMaxWidth() else Modifier)
-            .heightIn(min = height)
-            .clip(shape)
-            .background(shownContainer)
-            .then(if (shownBorder != null) Modifier.border(1.dp, shownBorder, shape) else Modifier)
-            .ncFocusRing(shape, if (style == NcButtonStyle.Filled) colors.label else colors.accent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                // The ripple takes the text colour: the default (label) is nearly invisible on the accent fill.
-                indication = ripple(color = shownContent),
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = horizontalPadding, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) NcIcon(icon, contentDescription = null, tint = shownContent, size = 20.dp)
-            Text(text, style = NcTheme.type.button, color = shownContent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    FilledRipple(strong = style == NcButtonStyle.Filled) {
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .then(if (wide) Modifier.fillMaxWidth() else Modifier)
+                .heightIn(min = height)
+                .clip(shape)
+                .background(shownContainer)
+                .then(if (shownBorder != null) Modifier.border(1.dp, shownBorder, shape) else Modifier)
+                .ncFocusRing(shape, if (style == NcButtonStyle.Filled) colors.label else colors.accent)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    // The ripple takes the text colour: the default (label) is nearly invisible on the accent fill.
+                    indication = ripple(color = shownContent),
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(horizontal = horizontalPadding, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) NcIcon(icon, contentDescription = null, tint = shownContent, size = 20.dp)
+                Text(text, style = NcTheme.type.button, color = shownContent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -198,22 +201,24 @@ fun NcFab(
     modifier: Modifier = Modifier,
 ) {
     val colors = NcTheme.colors
-    Box(
-        modifier = modifier
-            .size(NcTheme.dimens.fab)
-            .shadow(NcTheme.elevation.el3, NcShapes.fab)
-            .clip(NcShapes.fab)
-            .background(colors.accentFill)
-            .ncFocusRing(NcShapes.fab, colors.label)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = colors.onAccent),
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        NcIcon(icon, contentDescription, tint = colors.onAccent)
+    FilledRipple(strong = true) {
+        Box(
+            modifier = modifier
+                .size(NcTheme.dimens.fab)
+                .shadow(NcTheme.elevation.el3, NcShapes.fab)
+                .clip(NcShapes.fab)
+                .background(colors.accentFill)
+                .ncFocusRing(NcShapes.fab, colors.label)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(color = colors.onAccent),
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            NcIcon(icon, contentDescription, tint = colors.onAccent)
+        }
     }
 }
 

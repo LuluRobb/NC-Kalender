@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcMotion
+import de.lulurobb.nckalender.ui.theme.FilledRipple
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
@@ -302,36 +303,38 @@ private fun ChipFrame(
             onClick = onClick,
         )
     }
-    Row(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = NcTheme.dimens.chip)
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
-            .clip(NcShapes.chip)
-            .then(
-                if (selected) {
-                    Modifier.background(selectedContainer)
-                } else {
-                    Modifier.border(1.dp, colors.outline, NcShapes.chip)
-                },
+    FilledRipple(strong = selected) {
+        Row(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .heightIn(min = NcTheme.dimens.chip)
+                .alpha(if (enabled) 1f else DISABLED_ALPHA)
+                .clip(NcShapes.chip)
+                .then(
+                    if (selected) {
+                        Modifier.background(selectedContainer)
+                    } else {
+                        Modifier.border(1.dp, colors.outline, NcShapes.chip)
+                    },
+                )
+                .ncFocusRing(NcShapes.chip)
+                .then(action)
+                .padding(start = if (selected) 8.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                NcIcon(NcIcons.CheckBold, contentDescription = null, tint = selectedContent, size = 18.dp)
+            } else if (dot != null) {
+                Box(Modifier.size(12.dp).background(dot, NcShapes.circle))
+            }
+            Text(
+                text,
+                style = NcTheme.type.bodySmallMedium,
+                color = if (selected) selectedContent else colors.label,
+                maxLines = 2,
             )
-            .ncFocusRing(NcShapes.chip)
-            .then(action)
-            .padding(start = if (selected) 8.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selected) {
-            NcIcon(NcIcons.CheckBold, contentDescription = null, tint = selectedContent, size = 18.dp)
-        } else if (dot != null) {
-            Box(Modifier.size(12.dp).background(dot, NcShapes.circle))
         }
-        Text(
-            text,
-            style = NcTheme.type.bodySmallMedium,
-            color = if (selected) selectedContent else colors.label,
-            maxLines = 2,
-        )
     }
 }
 

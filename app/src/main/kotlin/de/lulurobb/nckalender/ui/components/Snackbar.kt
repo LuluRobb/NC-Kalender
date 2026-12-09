@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.ui.theme.FilledRipple
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -77,24 +78,26 @@ fun NcSnackbar(
         )
         if (actionLabel != null) {
             // 36 dp visible, a hit area of 48 x 48: the row is at least 48 high, so nothing grows.
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 36.dp)
-                    .alpha(if (actionEnabled) 1f else DISABLED_ALPHA)
-                    .clip(NcShapes.capsule)
-                    .ncFocusRing(NcShapes.capsule, colors.inverseAccent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(color = colors.inverseAccent),
-                        enabled = actionEnabled,
-                        role = Role.Button,
-                        onClick = onAction,
-                    )
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(actionLabel, style = NcTheme.type.button, color = colors.inverseAccent, maxLines = 1)
+            FilledRipple(strong = true) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 36.dp)
+                        .alpha(if (actionEnabled) 1f else DISABLED_ALPHA)
+                        .clip(NcShapes.capsule)
+                        .ncFocusRing(NcShapes.capsule, colors.inverseAccent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(color = colors.inverseAccent),
+                            enabled = actionEnabled,
+                            role = Role.Button,
+                            onClick = onAction,
+                        )
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(actionLabel, style = NcTheme.type.button, color = colors.inverseAccent, maxLines = 1)
+                }
             }
         }
     }
