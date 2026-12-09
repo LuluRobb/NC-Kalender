@@ -480,6 +480,7 @@ class WriteChecks {
         var reads = 0
         var syncCollectionObjects = -1
         var syncCollectionToken: String? = null
+        var syncCollectionFailure: String? = null
         val failures = ArrayList<String>()
         for (attempt in 1..6) {
             when (val r = runBlocking { s1().dav.objectEtags(path) }) {
@@ -507,11 +508,11 @@ class WriteChecks {
                 syncCollectionObjects = r.value.changed.size
                 syncCollectionToken = r.value.newToken
             }
-            is DavResult.Failed -> failures += "syncCollection: " + r.failure
+            is DavResult.Failed -> syncCollectionFailure = r.failure.toString()
         }
         expect(reads > 0, "ETag-Liste auf dem Abo nie erfolgreich: $failures")
         if (failures.isNotEmpty()) add("einzelne Lesefehler des Servers beim Abo: $failures (Leseversuche ok: $reads)")
-        add("Fakt: sync-collection auf dem Abo liefert ${if (syncCollectionObjects >= 0) "$syncCollectionObjects Objekte" else "keine Antwort"}, " +
+        add("Fakt: sync-collection auf dem Abo liefert ${if (syncCollectionObjects >= 0) "$syncCollectionObjects Objekte" else "keine Antwort ($syncCollectionFailure)"}, " +
             "sync-token=$syncCollectionToken (der Server fuehrt fuer Abos kein Aenderungsprotokoll, die App liest Abos deshalb nicht damit)")
         add("ERGEBNIS: SERVER_CACHE geht technisch (Kalender, nur lesen, sync-token=${cached.syncToken != null}); ETag-Liste plus multiget mit Caching-Header (Weg der App): " +
             "$listed Objekte gelistet, $events Termine gelesen nach bis zu 30 s" +

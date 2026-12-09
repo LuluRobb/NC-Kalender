@@ -45,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap
  * does not record the objects of a subscription in the sync-changes log, so `sync-collection` is always empty there (verified at
  * a real server, 0 objects and token `sync/1`) and would hide every event. The ctag skip is off for them as well, because a
  * subscription's ctag follows that same token. A first empty listing over stored events is not applied (the server's cache may be
- * refreshing); only an empty listing again in a later run removes them. Subscriptions never produce change notifications.
+ * refreshing); only an empty listing at least 10 minutes after the first removes them. Subscriptions never produce change notifications.
  * Cost: one `calendar-query` per subscription and run. There is no further
  * fallback: if the listing is truncated or too large the run goes on without this subscription (stored events stay).
  *
@@ -66,8 +66,8 @@ internal class CalendarDownloader(
     /** Calendars whose server said "report not supported", until when that is remembered. */
     private val unsupportedUntil = ConcurrentHashMap<Long, Instant>()
 
-    /** Subscriptions whose last listing was empty while they hold events (in memory: after a restart it waits one more run). */
-    private val emptyListingSeen = ConcurrentHashMap.newKeySet<Long>()
+    /** Subscriptions whose listing was empty while they hold events, with the time of the first such listing (in memory: a restart starts the span again). */
+    private val emptyListingSince = ConcurrentHashMap<Long, Instant>()
 
     /** Consecutive failed downloads per calendar, address and ETag. */
     private val failedRuns = ConcurrentHashMap<String, Int>()
@@ -155,14 +155,15 @@ internal class CalendarDownloader(
             .filter { (it.etag != null || (it.state == ObjectState.CLEAN.name && !it.deleted)) && it.href !in present }
             .map { it.href }
         // A subscription's cache may be empty for a moment while the server refreshes it: the first empty listing over stored
-        // events keeps them, only an empty listing again in a later run removes them. Any non-empty listing clears the marker.
+        // events keeps them, and so does every empty listing within EMPTY_LISTING_MIN_SPAN after it (the marker keeps the time of
+        // the first one). Only an empty listing at least that long after the first removes them. Any non-empty listing clears the marker.
         if (row.kind == CalendarKind.SUBSCRIPTION.name) {
             if (etags.isNotEmpty() || gone.isEmpty()) {
-                emptyListingSeen.remove(row.id)
-            } else if (emptyListingSeen.add(row.id)) {
-                gone = emptyList()
+                emptyListingSince.remove(row.id)
             } else {
-                emptyListingSeen.remove(row.id)
+                val now = time.now()
+                val first = emptyListingSince.putIfAbsent(row.id, now)
+                if (first == null || Duration.between(first, now) < SyncPolicy.EMPTY_LISTING_MIN_SPAN) gone = emptyList() else emptyListingSince.remove(row.id)
             }
         }
         if (applyChanges(dav, row, etags, gone, state, capture)) {

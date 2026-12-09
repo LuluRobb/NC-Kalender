@@ -524,7 +524,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     }
 
     override fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) {
-        calendars.value = calendars.value.map { if (it.id == id && it.kind != CalendarKind.OWN) it.copy(notifyChanges = enabled) else it }
+        calendars.value = calendars.value.map { if (it.id == id && it.kind == CalendarKind.SHARED) it.copy(notifyChanges = enabled) else it }
     }
 
     // ---- calendar management (KA-04 to KA-08) ----

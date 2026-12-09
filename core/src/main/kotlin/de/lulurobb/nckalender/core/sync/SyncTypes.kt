@@ -45,6 +45,9 @@ object SyncPolicy {
     /** A calendar that is missing from plausible lists is removed only if this much time lies between the first and the later observation (m14). */
     val MISSING_MIN_SPAN: Duration = Duration.ofHours(24)
 
+    /** A subscription's empty listing over stored events is believed only this long after the first empty one (cache refresh at the server). */
+    val EMPTY_LISTING_MIN_SPAN: Duration = Duration.ofMinutes(10)
+
     /** An object that fails to download in this many runs in a row (too large, bad encoding) stops holding back the token (M5). */
     const val PERMANENT_FAILURE_RUNS: Int = 3
 }

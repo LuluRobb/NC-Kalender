@@ -1,7 +1,9 @@
 package de.lulurobb.nckalender.core.sync
 
 import de.lulurobb.nckalender.core.store.ObjectDerived
+import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.remote.dav.ActivityEntry
 import de.lulurobb.nckalender.remote.http.DavResult
@@ -304,6 +306,27 @@ class ChangeNotificationTest {
             assertEquals(2, r.all.size)
             assertEquals(setOf(s.calendarId(), s.calendarId(second)), r.all.map { it.calendarId }.toSet())
             assertEquals(1, s.server.callCount("calendarActivity"))
+        }
+    }
+
+    @Test
+    fun `ER-08 a shared calendar of share kind GROUP still captures the changes of others`() = runTest {
+        withNotes { s, _ ->
+            s.shared()
+            val old = s.row()
+            s.db.calendarQueries.upsertCalendar(
+                old.href, old.display_name, old.server_color, old.sort_order, old.kind, ShareKind.GROUP.name, old.owner_display_name,
+                old.can_create, old.can_modify, old.can_delete, old.components, old.sync_enabled,
+            )
+            s.work.put("a.ics", event("a", "Alpha neu", "20260312"))
+            val state = RunState()
+
+            CalendarDownloader(s.store, ObjectApplier(s.store, s.occ.reader, s.clock), s.clock).download(s.server, s.row(), s.work.remote(), state)
+
+            assertEquals(ShareKind.GROUP.name, s.row().share_kind)
+            assertEquals(CalendarKind.SHARED.name, s.row().kind)
+            assertEquals(1, state.calendarChanges.size)
+            assertEquals(1, state.calendarChanges.single().changes.size)
         }
     }
 }

@@ -184,7 +184,7 @@ class SubscriptionSyncTest {
     }
 
     @Test
-    fun `FR-04 a first empty listing keeps the stored events, an empty listing again removes them`() = runTest {
+    fun `FR-04 empty listings within 10 minutes keep the stored events, an empty listing 10 minutes after the first removes them`() = runTest {
         withSync { s ->
             val holidays = s.server.subscription("ferien", "Schulferien")
             holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
@@ -197,8 +197,13 @@ class SubscriptionSyncTest {
             assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
             assertEquals(2, s.objectCount(holidays), "the first empty listing may be a cache refresh")
 
+            s.clock.advance(java.time.Duration.ofMinutes(9))
             assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
-            assertEquals(0, s.objectCount(holidays), "the second empty listing in a row is believed")
+            assertEquals(2, s.objectCount(holidays), "still within 10 minutes of the first empty listing")
+
+            s.clock.advance(java.time.Duration.ofMinutes(1))
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+            assertEquals(0, s.objectCount(holidays), "an empty listing 10 minutes after the first is believed")
         }
     }
 
@@ -244,6 +249,23 @@ class SubscriptionSyncTest {
             assertEquals(2, s.objectCount(holidays))
             assertTrue(shown.isEmpty(), "feed updates are no changes by others")
             assertEquals(0, s.server.callCount("calendarActivity"))
+        }
+    }
+
+    @Test
+    fun `FR-04 an old stored sync-token of a subscription is replaced by null and new events are loaded`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+            s.db.calendarQueries.updateCalendarSyncResult(null, "http://sabre.io/ns/sync/1", s.clock.now().toEpochMilli(), s.row(holidays).id)
+            assertEquals("http://sabre.io/ns/sync/1", s.row(holidays).sync_token)
+            holidays.put("b.ics", event("ferien-2", "Osterferien"))
+
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+
+            assertEquals(null, s.row(holidays).sync_token)
+            assertEquals(2, s.objectCount(holidays), "the event added behind the old token is loaded")
         }
     }
 }
