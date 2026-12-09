@@ -8,7 +8,10 @@ import java.time.LocalDate
  * occurrences of the local database; the Glance views in NcWidgets.kt only draw them, so the content is testable on the JVM.
  */
 
-/** One day cell of the month widget (WI-01). [dotColors] are at most [MonthWidgetBuilder.MAX_DOTS] event colours, [more] the events beyond them. */
+/**
+ * One day cell of the month widget (WI-01, DESIGN 6.13): [dotColors] are at most [MonthWidgetBuilder.MAX_DOTS] event colours,
+ * [more] is the number of events beyond them (any more than zero shows one further dot in `--label-3`, no "+").
+ */
 data class MonthCell(
     val date: LocalDate,
     val inMonth: Boolean,
@@ -17,36 +20,42 @@ data class MonthCell(
     val more: Int,
 )
 
-/** The month widget (WI-01): title, weekday header and always six weeks of seven days. [titleDate] is a day of the shown month (tap on the title, WI-04). */
+/**
+ * The month widget (WI-01): title, weekday header and always six weeks of seven days. [titleDate] is a day of the shown month
+ * (tap on the title opens the app month view, WI-04). [offset] is the paging in months from the current month (0 = current);
+ * the arrows of the header change it.
+ */
 data class MonthWidgetModel(
     val title: String,
     val titleDate: LocalDate,
     val weekdays: List<String>,
     val weeks: List<List<MonthCell>>,
+    val offset: Int = 0,
 )
 
-/** One event line of the week widget (WI-02): [time] is the short time text of the line, [ref] opens the detail (WI-04). */
+/** One event bar of the week widget (WI-02): solid [color] with the text colour [ink], [ref] opens the detail (WI-04). */
 data class WeekEntry(
     val ref: OccurrenceRef,
     val title: String,
-    val time: String,
     val color: Int,
-    val isPast: Boolean,
+    val ink: Int,
 )
 
-/** One day of the week widget: the header [label] opens the day view (WI-04), [entries] are in agenda order (AN-19). */
+/**
+ * One column of the week widget (DESIGN 6.13): [weekday] (11 sp) and [dayNumber] (14 sp, circled today) open the day view (WI-04);
+ * up to [WeekWidgetBuilder.MAX_BARS] [entries] as bars and [more] for the events beyond them (shown as "+N").
+ */
 data class WeekDay(
     val date: LocalDate,
-    val label: String,
+    val weekday: String,
+    val dayNumber: String,
     val isToday: Boolean,
     val entries: List<WeekEntry>,
+    val more: Int,
 )
 
-/** The week widget (WI-02): the seven days of the current week. */
+/** The week widget (WI-02): the seven days of the current week as seven columns. */
 data class WeekWidgetModel(val days: List<WeekDay>)
-
-/** The words of the widget content that come from the resources (DA-03). [untilFormat] has one `%1$s` for the end time. */
-data class WidgetTexts(val allDay: String, val untilFormat: String)
 
 /** What a widget has to show: the hint for "no account yet" or its [model] (WI-01, WI-02, 7.11). */
 sealed interface WidgetState<out T> {

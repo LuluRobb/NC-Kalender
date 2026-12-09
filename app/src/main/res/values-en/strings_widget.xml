@@ -8,6 +8,6 @@
     <string name="widget_sign_in">Sign in to NC Kalender</string>
     <string name="widget_open_app">Open NC Kalender</string>
 
-    <string name="widget_all_day">All-day</string>
-    <string name="widget_until">until %1$s</string>
+    <string name="widget_prev_month">Previous month</string>
+    <string name="widget_next_month">Next month</string>
 </resources>

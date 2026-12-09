@@ -5,17 +5,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceComposable
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
@@ -50,7 +56,8 @@ class MonthWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Single
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetData.month(context)
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val state = WidgetData.month(context, MonthPageStore.offset(context, appWidgetId))
         val colors = WidgetColors.of(context)
         provideContent {
             WidgetSurface(colors) {
@@ -110,7 +117,7 @@ private fun solid(color: Int): ColorProvider = ColorProvider(Color(color))
 @GlanceComposable
 private fun WidgetSurface(colors: WidgetColors, content: @Composable () -> Unit) {
     Box(
-        modifier = GlanceModifier.fillMaxSize().background(colors.surface).cornerRadius(24.dp).padding(8.dp),
+        modifier = GlanceModifier.fillMaxSize().background(colors.surface).cornerRadius(24.dp).padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 12.dp),
         content = { content() },
     )
 }
@@ -129,17 +136,36 @@ private fun SignedOutHint(context: Context, colors: WidgetColors, @androidx.anno
     }
 }
 
+/** The arrows of the month header (WI-01): pages the month of this widget by [DELTA] and draws it again. */
+class MonthPageCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val delta = parameters[DELTA] ?: return
+        MonthPageStore.page(context, GlanceAppWidgetManager(context).getAppWidgetId(glanceId), delta)
+        MonthWidget().update(context, glanceId)
+    }
+
+    companion object {
+        val DELTA = ActionParameters.Key<Int>("delta")
+    }
+}
+
+private fun page(delta: Int): Action = actionRunCallback<MonthPageCallback>(actionParametersOf(MonthPageCallback.DELTA to delta))
+
 @Composable
 @GlanceComposable
 private fun MonthContent(context: Context, model: MonthWidgetModel, colors: WidgetColors) {
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        Text(
-            text = model.title,
-            style = TextStyle(color = colors.label, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
-                .clickable(tap(context, WidgetTarget.Month(model.titleDate))),
-        )
+        // Header 44 dp (DESIGN 6.13): title left, the two arrows 40 dp right.
+        Row(modifier = GlanceModifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = model.title,
+                style = TextStyle(color = colors.label, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight().clickable(tap(context, WidgetTarget.Month(model.titleDate))),
+            )
+            ArrowButton(R.drawable.nc_ic_left, context.getString(R.string.widget_prev_month), colors, page(-1))
+            ArrowButton(R.drawable.nc_ic_right, context.getString(R.string.widget_next_month), colors, page(1))
+        }
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             model.weekdays.forEach { name ->
                 Text(
@@ -160,6 +186,19 @@ private fun MonthContent(context: Context, model: MonthWidgetModel, colors: Widg
 
 @Composable
 @GlanceComposable
+private fun ArrowButton(icon: Int, description: String, colors: WidgetColors, action: Action) {
+    Box(modifier = GlanceModifier.size(40.dp).clickable(action), contentAlignment = Alignment.Center) {
+        Image(
+            provider = ImageProvider(icon),
+            contentDescription = description,
+            colorFilter = ColorFilter.tint(colors.label),
+            modifier = GlanceModifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+@GlanceComposable
 private fun DayCell(context: Context, cell: MonthCell, colors: WidgetColors, modifier: GlanceModifier) {
     val numberColor = when {
         cell.isToday -> colors.onAccent
@@ -169,7 +208,7 @@ private fun DayCell(context: Context, cell: MonthCell, colors: WidgetColors, mod
     Column(
         modifier = modifier.clickable(tap(context, WidgetTarget.Day(cell.date))),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Box(
             modifier = if (cell.isToday) GlanceModifier.size(22.dp).background(colors.accentFill).cornerRadius(11.dp) else GlanceModifier.size(22.dp),
@@ -177,64 +216,70 @@ private fun DayCell(context: Context, cell: MonthCell, colors: WidgetColors, mod
         ) {
             Text(text = cell.date.dayOfMonth.toString(), style = TextStyle(color = numberColor, fontSize = 12.sp, textAlign = TextAlign.Center))
         }
-        Row(modifier = GlanceModifier.height(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            cell.dotColors.forEach { color ->
-                Box(modifier = GlanceModifier.size(5.dp).background(solid(color)).cornerRadius(3.dp)) {}
-                Spacer(GlanceModifier.width(2.dp))
+        // Up to three dots 5 x 5 in the calendar colour, 3 apart; more events: a fourth dot in label-3 (no "+").
+        Row(modifier = GlanceModifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            cell.dotColors.forEachIndexed { index, color ->
+                if (index > 0) Spacer(GlanceModifier.width(3.dp))
+                Dot(solid(color))
             }
             if (cell.more > 0) {
-                Text(text = "+${cell.more}", style = TextStyle(color = colors.label2, fontSize = 8.sp))
+                if (cell.dotColors.isNotEmpty()) Spacer(GlanceModifier.width(3.dp))
+                Dot(colors.label3)
             }
         }
     }
 }
 
-/** One row of the week list: a day header or an event of that day. */
-private sealed interface WeekRow {
-    data class Header(val day: WeekDay) : WeekRow
-    data class Entry(val entry: WeekEntry) : WeekRow
+@Composable
+@GlanceComposable
+private fun Dot(color: ColorProvider) {
+    Box(modifier = GlanceModifier.size(5.dp).background(color).cornerRadius(3.dp)) {}
 }
 
 @Composable
 @GlanceComposable
 private fun WeekContent(context: Context, model: WeekWidgetModel, colors: WidgetColors) {
-    val rows = model.days.flatMap { day -> listOf<WeekRow>(WeekRow.Header(day)) + day.entries.map { WeekRow.Entry(it) } }
-    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-        items(rows) { row ->
-            when (row) {
-                is WeekRow.Header -> {
-                    val day = row.day
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp).clickable(tap(context, WidgetTarget.Day(day.date))),
-                        verticalAlignment = Alignment.CenterVertically,
+    // Seven columns (DESIGN 6.13): weekday 11 sp, day number 14 sp (today circled 24 dp), up to three bars 16 dp, then "+N".
+    Row(modifier = GlanceModifier.fillMaxSize()) {
+        model.days.forEach { day ->
+            Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = 1.dp)) {
+                Column(
+                    modifier = GlanceModifier.fillMaxWidth().clickable(tap(context, WidgetTarget.Day(day.date))),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = day.weekday, style = TextStyle(color = colors.label2, fontSize = 11.sp, textAlign = TextAlign.Center), maxLines = 1)
+                    Box(
+                        modifier = if (day.isToday) GlanceModifier.size(24.dp).background(colors.accentFill).cornerRadius(12.dp) else GlanceModifier.size(24.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = if (day.isToday) {
-                                GlanceModifier.background(colors.accentFill).cornerRadius(10.dp).padding(horizontal = 8.dp, vertical = 1.dp)
-                            } else {
-                                GlanceModifier.padding(horizontal = 8.dp, vertical = 1.dp)
-                            },
-                        ) {
-                            Text(
-                                text = day.label,
-                                style = TextStyle(color = if (day.isToday) colors.onAccent else colors.label2, fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = day.dayNumber,
+                            style = TextStyle(
+                                color = if (day.isToday) colors.onAccent else colors.label,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
                     }
                 }
-                is WeekRow.Entry -> {
-                    val entry = row.entry
-                    val textColor = if (entry.isPast) colors.label3 else colors.label
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp).clickable(tap(context, WidgetTarget.Occurrence(entry.ref))),
-                        verticalAlignment = Alignment.CenterVertically,
+                day.entries.forEach { entry ->
+                    Spacer(GlanceModifier.height(3.dp))
+                    Box(
+                        modifier = GlanceModifier.fillMaxWidth().height(16.dp).background(solid(entry.color)).cornerRadius(4.dp)
+                            .padding(horizontal = 3.dp).clickable(tap(context, WidgetTarget.Occurrence(entry.ref))),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        Box(modifier = GlanceModifier.width(3.dp).height(14.dp).background(solid(entry.color)).cornerRadius(2.dp)) {}
-                        Spacer(GlanceModifier.width(6.dp))
-                        Text(text = entry.time, style = TextStyle(color = if (entry.isPast) colors.label3 else colors.label2, fontSize = 11.sp), maxLines = 1, modifier = GlanceModifier.width(52.dp))
-                        Text(text = entry.title, style = TextStyle(color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+                        Text(text = entry.title, style = TextStyle(color = solid(entry.ink), fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     }
+                }
+                if (day.more > 0) {
+                    Spacer(GlanceModifier.height(3.dp))
+                    Text(
+                        text = "+${day.more}",
+                        style = TextStyle(color = colors.label2, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                        modifier = GlanceModifier.fillMaxWidth().clickable(tap(context, WidgetTarget.Day(day.date))),
+                    )
                 }
             }
         }

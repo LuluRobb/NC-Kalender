@@ -46,6 +46,11 @@ abstract class NcWidgetReceiver : GlanceAppWidgetReceiver() {
         WidgetRefresher.current?.evaluate()
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        MonthPageStore.forget(context, appWidgetIds)
+    }
+
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         WidgetRefresher.current?.evaluate()

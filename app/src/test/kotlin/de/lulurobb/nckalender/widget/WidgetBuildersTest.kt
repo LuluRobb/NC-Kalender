@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.settings.WeekStart
+import de.lulurobb.nckalender.viewlogic.color.ColorMath
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.LocalTime
@@ -21,7 +22,6 @@ class WidgetBuildersTest {
 
     private val zone = ZoneId.of("Europe/Berlin")
     private val locale = Locale.GERMANY
-    private val texts = WidgetTexts(allDay = "Ganztägig", untilFormat = "bis %1\$s")
 
     // Wednesday 9 December 2026.
     private val today = LocalDate.of(2026, 12, 9)
@@ -95,13 +95,37 @@ class WidgetBuildersTest {
     }
 
     @Test
-    fun `more than two events show two dots and the rest as a count`() {
+    fun `more than three events show three dots and a count for the fourth dot`() {
         val events = (1..5).map { timed(today, "0$it:00", "0$it:30", 0xFF000000.toInt() + it) }
         val cell = month(events).cell(today)
-        assertEquals(2, cell.dotColors.size)
-        assertEquals(3, cell.more)
+        assertEquals(3, cell.dotColors.size)
+        assertEquals(2, cell.more)
         // Ordered by start.
-        assertEquals(listOf(0xFF000000.toInt() + 1, 0xFF000000.toInt() + 2), cell.dotColors)
+        assertEquals(listOf(1, 2, 3).map { 0xFF000000.toInt() + it }, cell.dotColors)
+        // Exactly three events: no fourth dot.
+        assertEquals(0, month(events.take(3)).cell(today).more)
+    }
+
+    @Test
+    fun `paging shows another month and keeps today only in the current one`() {
+        val next = MonthWidgetBuilder.build(today, WeekStart.MONDAY, emptyList(), zone, locale, offset = 1)
+        assertEquals("Januar 2027", next.title)
+        assertEquals(1, next.offset)
+        assertEquals(LocalDate.of(2027, 1, 1), next.titleDate)
+        assertTrue(next.weeks.flatten().none { it.isToday })
+        val previous = MonthWidgetBuilder.build(today, WeekStart.MONDAY, emptyList(), zone, locale, offset = -2)
+        assertEquals("Oktober 2026", previous.title)
+        assertEquals(today, month().titleDate)
+    }
+
+    @Test
+    fun `the offset is valid only on the day it was set and arrows page by one`() {
+        assertEquals(3, MonthPaging.offset(3, today.toEpochDay(), today))
+        assertEquals(0, MonthPaging.offset(3, today.minusDays(1).toEpochDay(), today))
+        assertEquals(0, MonthPaging.offset(3, -1L, today))
+        assertEquals(1, MonthPaging.next(0, 1))
+        assertEquals(-1, MonthPaging.next(0, -1))
+        assertEquals(0, MonthPaging.next(5, 0))
     }
 
     @Test
@@ -139,7 +163,7 @@ class WidgetBuildersTest {
     // ---- week ----
 
     private fun week(occurrences: List<Occurrence>, weekStart: WeekStart = WeekStart.MONDAY) =
-        WeekWidgetBuilder.build(today, now, weekStart, occurrences, zone, locale, texts)
+        WeekWidgetBuilder.build(today, now, weekStart, occurrences, zone, locale)
 
     @Test
     fun `the week has seven days from the week start with today marked`() {
@@ -153,44 +177,41 @@ class WidgetBuildersTest {
     }
 
     @Test
-    fun `the week lists all-day events first and then events with times by start with time and colour`() {
+    fun `a week day has weekday, number and up to three bars in day-list order with ink colours`() {
         val late = timed(today, "15:30", "16:30", 0xFF0000FF.toInt(), "Spät")
-        val early = timed(today, "08:05", "09:00", 0xFF00FF00.toInt(), "Früh")
+        val early = timed(today, "08:05", "09:00", 0xFFFFEB3B.toInt(), "Früh")
         val bar = allDay(today, today, 0xFFFF0000.toInt(), "Feiertag")
-        val entries = week(listOf(late, early, bar)).days.first { it.isToday }.entries
-        assertEquals(listOf("Feiertag", "Früh", "Spät"), entries.map { it.title })
-        assertEquals(listOf("Ganztägig", "08:05", "15:30"), entries.map { it.time })
-        assertEquals(listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt()), entries.map { it.color })
-        assertEquals(listOf(late.ref), entries.filter { it.title == "Spät" }.map { it.ref })
+        val day = week(listOf(late, early, bar)).days.first { it.isToday }
+        assertEquals("Mi", day.weekday)
+        assertEquals("9", day.dayNumber)
+        assertEquals(listOf("Feiertag", "Früh", "Spät"), day.entries.map { it.title })
+        assertEquals(listOf(0xFFFF0000.toInt(), 0xFFFFEB3B.toInt(), 0xFF0000FF.toInt()), day.entries.map { it.color })
+        assertEquals(ColorMath.inkFor(0xFFFFEB3B.toInt()), day.entries[1].ink)
+        assertEquals(ColorMath.inkFor(0xFF0000FF.toInt()), day.entries[2].ink)
+        assertEquals(late.ref, day.entries[2].ref)
+        assertEquals(0, day.more)
     }
 
     @Test
-    fun `an event that ended is marked as past and a multi-day event shows its end on the last day`() {
-        val done = timed(today, "08:00", "09:00", 0xFF010101.toInt(), "Vorbei")
-        val running = Occurrence(
-            ref = OccurrenceRef(ObjectId(77), ""), calendarId = CalendarId(1), title = "Reise", location = null,
-            time = EventTime.Timed(
-                ZonedDateTime.of(today.minusDays(1), LocalTime.of(20, 0), zone).toInstant(),
-                ZonedDateTime.of(today, LocalTime.of(14, 15), zone).toInstant(),
-                zone.id,
-            ),
-            color = 0xFF020202.toInt(), isRecurring = false, readOnly = false, hasConflict = false,
-        )
-        val entries = week(listOf(done, running)).days.first { it.isToday }.entries
-        assertTrue(entries.first { it.title == "Vorbei" }.isPast)
-        assertEquals("bis 14:15", entries.first { it.title == "Reise" }.time)
-        assertEquals("20:00", week(listOf(running)).days.first { it.date == today.minusDays(1) }.entries.single().time)
+    fun `more than three events show three bars and the rest as a count`() {
+        val events = (1..5).map { timed(today, "0$it:00", "0$it:30", 0xFF102030.toInt(), "E$it") }
+        val day = week(events).days.first { it.isToday }
+        assertEquals(listOf("E1", "E2", "E3"), day.entries.map { it.title })
+        assertEquals(2, day.more)
+        assertEquals(0, week(events).days.first { it.date == today.plusDays(1) }.more)
     }
 
     @Test
-    fun `events outside the week are not listed`() {
+    fun `a multi-day event is a bar on each day it spans and events outside the week are not listed`() {
+        val trip = allDay(today.minusDays(1), today.plusDays(1), 0xFF112233.toInt(), "Reise")
         val other = timed(today.plusDays(10), "10:00", "11:00", 0xFF030303.toInt())
-        assertTrue(week(listOf(other)).days.all { it.entries.isEmpty() })
+        val model = week(listOf(trip, other))
+        assertEquals(listOf(today.minusDays(1), today, today.plusDays(1)), model.days.filter { it.entries.isNotEmpty() }.map { it.date })
     }
 
     @Test
-    fun `the day label has the weekday and the date`() {
-        val label = week(emptyList()).days.first { it.isToday }.label
-        assertTrue(label.startsWith("Mi") && "9." in label && "Dez" in label, label)
+    fun `the weekday names follow the locale`() {
+        val english = WeekWidgetBuilder.build(today, now, WeekStart.MONDAY, emptyList(), zone, Locale.ENGLISH)
+        assertEquals(listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), english.days.map { it.weekday })
     }
 }
