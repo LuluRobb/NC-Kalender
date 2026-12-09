@@ -85,4 +85,31 @@ class ConfigTest {
         }
         assertTrue(clean.contains("server.invalid") && clean.contains("subscription.invalid"))
     }
+
+    private fun sanitizerFor(extra: String = ""): Sanitizer {
+        val (config, _) = Config.load(file(complete + extra))
+        return Sanitizer().also { it.register(config!!) }
+    }
+
+    @Test
+    fun `sanitizer masks base64 and percent encoded forms of the login`() {
+        val sanitizer = sanitizerFor()
+        val b64 = java.util.Base64.getEncoder().encodeToString("/remote.php/dav/calendars/alice-login/work/".toByteArray())
+        val b64Url = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("user=alice-login&x=1".toByteArray())
+        val pct = "a%2Falice-login%2Fb"
+        val clean = sanitizer.clean("link=$b64 other=$b64Url enc=$pct plain-text-without-secret and a token QUJDREVGR0hJSktMTU5PUA==")
+        for (leak in listOf(b64, b64Url, "alice-login", "%2Falice")) assertFalse(clean.contains(leak), "leaked $leak in: $clean")
+        assertTrue(clean.contains("QUJDREVGR0hJSktMTU5PUA=="), "an unrelated base64 token stays: $clean")
+        assertTrue(sanitizer.leaks("x alice-login y"))
+        assertTrue(sanitizer.leaks("x $b64 y"))
+        assertFalse(sanitizer.leaks(clean))
+    }
+
+    @Test
+    fun `scrub drops the theming block and masks link fields`() {
+        val json = """{"a":{"x":1},"theming":{"name":"Cloud","url":"https://h/","list":[1,{"q":"}"}]},"b":2,"link":"https://h/apps/x?u=1","c":{"link":"y"}}"""
+        val out = Scrub.json(json)
+        assertEquals("""{"a":{"x":1},"b":2,"link":"<masked>","c":{"link":"<masked>"}}""", out)
+        assertEquals("""{"a":1}""", Scrub.json("""{"a":1,"theming":{"name":"N"}}"""))
+    }
 }

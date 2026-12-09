@@ -12,8 +12,10 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 import javax.xml.XMLConstants
@@ -81,7 +83,10 @@ class Config(
 
 internal fun String.toHttpUrlOrNull(): HttpUrl? = try { toHttpUrl() } catch (_: IllegalArgumentException) { null }
 
-/** Replaces host, user ids, display names, addresses and passwords by fixed placeholders (one pass, longest first). */
+/**
+ * Replaces host, user ids, display names, addresses and passwords by fixed placeholders (one pass, longest first), then
+ * looks for the same secrets hidden in base64 or percent-encoded tokens. [leaks] is the last check before a file is written.
+ */
 class Sanitizer {
     private val map = LinkedHashMap<String, String>()
     private var regex: Regex? = null
@@ -100,6 +105,10 @@ class Sanitizer {
         val url = c.server.removePrefix("https://")
         add(url.substringBefore('/'), "server.invalid")
         add(url.substringBefore('/').substringBefore(':'), "server.invalid")
+        // The name part of the host (second level label) is often the name of the instance as well (theming, mail domain).
+        url.substringBefore('/').substringBefore(':').split('.').let { labels ->
+            if (labels.size >= 2) labels[labels.size - 2].takeIf { it.length >= 4 && !"server.invalid".contains(it.lowercase()) }?.let { add(it, "server") }
+        }
         add(c.user1.login, "user1")
         add(c.user2.login, "user2")
         add(c.user1.password, "***")
@@ -126,7 +135,93 @@ class Sanitizer {
             map.keys.sortedByDescending { it.length }.joinToString("|") { "(?<![A-Za-z0-9])" + Regex.escape(it) + "(?![A-Za-z0-9])" },
             RegexOption.IGNORE_CASE,
         ).also { regex = it }
-        return rx.replace(text) { map[it.value.lowercase()] ?: "***" }
+        val plain = rx.replace(text) { map[it.value.lowercase()] ?: "***" }
+        return maskEncoded(plain)
+    }
+
+    /** True if [text] still holds a registered value, plain or hidden in an encoded token. The recorder refuses such a text. */
+    @Synchronized
+    fun leaks(text: String): Boolean {
+        val lower = text.lowercase()
+        // Short values are only found by the boundary rule of [clean] (they would match inside ids and hashes).
+        return map.keys.any { it.length >= 6 && lower.contains(it) } || maskEncoded(text) != text
+    }
+
+    /** Replaces base64 and percent-encoded tokens whose decoded content holds a registered value. */
+    private fun maskEncoded(text: String): String {
+        val secrets = map.keys
+        fun hides(decoded: String): Boolean = decoded.lowercase().let { d -> secrets.any { d.contains(it) } }
+        val afterBase64 = BASE64_TOKEN.replace(text) { m -> if (base64Variants(m.value).any(::hides)) "<masked>" else m.value }
+        return PERCENT_TOKEN.replace(afterBase64) { m ->
+            val decoded = try { URLDecoder.decode(m.value, StandardCharsets.UTF_8) } catch (_: IllegalArgumentException) { "" }
+            if (hides(decoded)) "<masked>" else m.value
+        }
+    }
+
+    /** The token decoded from each of the four possible alignments (a token may start inside a longer base64 text). */
+    private fun base64Variants(token: String): List<String> {
+        val normal = token.trimEnd('=').replace('-', '+').replace('_', '/')
+        return (0..3).mapNotNull { skip ->
+            var part = normal.drop(skip)
+            if (part.length % 4 == 1) part = part.dropLast(1)
+            try {
+                String(Base64.getDecoder().decode(part + "=".repeat((4 - part.length % 4) % 4)), StandardCharsets.ISO_8859_1)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+    }
+
+    private companion object {
+        val BASE64_TOKEN = Regex("[A-Za-z0-9+/_-]{10,}={0,2}")
+        val PERCENT_TOKEN = Regex("(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*%[0-9A-Fa-f]{2}(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*")
+    }
+}
+
+/** Removes parts of recorded JSON that identify the instance or a person. Text based: the suite has no JSON library. */
+object Scrub {
+    /** Names of JSON objects that are dropped completely (capability blocks with the server name, address, slogan, logos). */
+    private val droppedObjects = listOf("theming")
+
+    /** Names of string fields whose value is replaced (links hold hosts, paths with the login, ids). */
+    private val maskedFields = listOf("link")
+
+    fun json(text: String): String {
+        var out = text
+        for (key in droppedObjects) out = dropObject(out, key)
+        for (key in maskedFields) out = out.replace(Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\""), "\"$key\":\"<masked>\"")
+        return out
+    }
+
+    /** Cuts `"key":{...}` (brace matching, strings respected) together with one neighbouring comma. */
+    fun dropObject(text: String, key: String): String {
+        var out = text
+        while (true) {
+            val m = Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*\\{").find(out) ?: return out
+            var depth = 0
+            var i = m.range.last
+            var inString = false
+            var end = -1
+            while (i < out.length) {
+                val c = out[i]
+                if (inString) {
+                    if (c == '\\') i++ else if (c == '"') inString = false
+                } else if (c == '"') {
+                    inString = true
+                } else if (c == '{') {
+                    depth++
+                } else if (c == '}') {
+                    depth--
+                    if (depth == 0) { end = i; break }
+                }
+                i++
+            }
+            if (end < 0) return out.substring(0, m.range.first) + "<dropped>"
+            var from = m.range.first
+            var to = end + 1
+            if (to < out.length && out[to] == ',') to++ else if (from > 0 && out[from - 1] == ',') from--
+            out = out.substring(0, from) + out.substring(to)
+        }
     }
 }
 
@@ -241,7 +336,10 @@ class Recorder(private val sanitizer: Sanitizer) {
             },
         ).append('\n')
         dir.mkdirs()
-        File(dir, "$id.txt").writeText(sanitizer.clean(text.toString()).replace("\r\n", "\n"), StandardCharsets.UTF_8)
+        val clean = sanitizer.clean(Scrub.json(text.toString())).replace("\r\n", "\n")
+        // Last line of defence: a text that still holds a registered value is not written at all.
+        val content = if (sanitizer.leaks(clean)) "(not recorded: the sanitizer still found a registered value)\n" else clean
+        File(dir, "$id.txt").writeText(content, StandardCharsets.UTF_8)
     }
 }
 
