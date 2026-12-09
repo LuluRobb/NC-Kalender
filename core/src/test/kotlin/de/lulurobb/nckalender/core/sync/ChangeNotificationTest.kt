@@ -41,7 +41,7 @@ class ChangeNotificationTest {
     private fun SyncEnv.switchOn(on: Boolean = true) = db.calendarQueries.updateCalendarNotifyChanges(on, row().id)
 
     private fun SyncEnv.activityBy(user: String, uid: String, id: Long = 1, minutesAfterStart: Long = 30, name: String? = "Anna Muster") =
-        ActivityEntry(id, clock.now().toEpochMilli() - Duration.ofHours(1).toMillis() + minutesAfterStart * 60_000, user, name, "user", uid, "t")
+        ActivityEntry(id, clock.now().toEpochMilli() - Duration.ofHours(1).toMillis() + minutesAfterStart * 60_000, user, name, listOf(uid), "t")
 
     private inline fun withNotes(block: (SyncEnv, Recorder) -> Unit) {
         val recorder = Recorder()
@@ -80,7 +80,7 @@ class ChangeNotificationTest {
         withNotes { s, r ->
             s.shared()
             s.work.put("a.ics", event("a", "Alpha web", "20260312"))
-            s.server.activity = DavResult.Ok(listOf(ActivityEntry(7, s.clock.now().toEpochMilli(), "user", "Test User", "user", "a", "Alpha web")))
+            s.server.activity = DavResult.Ok(listOf(ActivityEntry(7, s.clock.now().toEpochMilli(), "user", "Test User", listOf("a"), "Alpha web")))
 
             s.run()
 
@@ -130,7 +130,7 @@ class ChangeNotificationTest {
         withNotes { s, r ->
             s.shared()
             s.work.put("a.ics", event("a", "Alpha neu", "20260312"))
-            val old = ActivityEntry(1, s.clock.now().toEpochMilli() - Duration.ofDays(3).toMillis(), "user", "Test User", "user", "a", "x")
+            val old = ActivityEntry(1, s.clock.now().toEpochMilli() - Duration.ofDays(3).toMillis(), "user", "Test User", listOf("a"), "x")
             s.server.activity = DavResult.Ok(listOf(old, s.activityBy("user", "b", 2)))
 
             s.run()
@@ -222,23 +222,39 @@ class ChangeNotificationTest {
     }
 
     @Test
-    fun `ER-09 own is told by the account user id, by a self subject, and an entry of another calendar does not decide`() {
+    fun `ER-09 own is told by the account user id, and an entry of another calendar does not decide`() {
         val batch = CalendarChanges(
             de.lulurobb.nckalender.model.CalendarId(1), "Work", "/remote.php/dav/calendars/user/work/", java.time.Instant.parse("2026-01-15T10:00:00Z"),
             listOf(DetectedChange(de.lulurobb.nckalender.model.ObjectId(1), "a", ChangeKind.CHANGED, "Alpha", null, "")),
         )
         val at = java.time.Instant.parse("2026-01-15T10:30:00Z").toEpochMilli()
         fun notices(entries: List<ActivityEntry>, own: String? = "user") = ChangeNotificationService.buildNotices(listOf(batch), entries, own)
-        // The stream owner field says something else, the account's id decides.
-        assertTrue(notices(listOf(ActivityEntry(1, at, "user", "U", "odd", "a", "t"))).isEmpty())
-        // A self subject is own whatever the ids say.
-        assertTrue(notices(listOf(ActivityEntry(1, at, "zz", "Z", "yy", "a", "t", selfSubject = true))).isEmpty())
+        assertTrue(notices(listOf(ActivityEntry(1, at, "user", "U", listOf("a"), "t"))).isEmpty())
+        // Without the account's id nobody can be told to be the author: notify without author.
+        assertEquals(null, notices(listOf(ActivityEntry(1, at, "user", "U", listOf("a"), "t")), own = null).single().author)
         // The same UID in another calendar by someone else does not make this change foreign: the own entry of this calendar counts.
-        val other = ActivityEntry(2, at, "anna", "Anna", "user", "a", "t", calendarUri = "other")
-        val mine = ActivityEntry(1, at, "user", "U", "user", "a", "t", calendarUri = "work")
+        val other = ActivityEntry(2, at, "anna", "Anna", listOf("a"), "t", calendarNames = listOf("Other"))
+        val mine = ActivityEntry(1, at, "user", "U", listOf("a"), "t", calendarNames = listOf("Work"))
         assertTrue(notices(listOf(other, mine)).isEmpty())
         // If no entry names this calendar the UID alone decides.
         assertEquals("Anna", notices(listOf(other)).single().author)
+    }
+
+    @Test
+    fun `an aggregated entry with numbered events matches each of its UIDs, the shared copy name matches the owner's name`() {
+        val at = java.time.Instant.parse("2026-01-15T10:30:00Z").toEpochMilli()
+        fun change(uid: String, n: Long) = DetectedChange(de.lulurobb.nckalender.model.ObjectId(n), uid, ChangeKind.CHANGED, "T$uid", null, "")
+        val batch = CalendarChanges(
+            de.lulurobb.nckalender.model.CalendarId(1), "Family (Anna Example)", "/remote.php/dav/calendars/user/family_shared_by_anna/",
+            java.time.Instant.parse("2026-01-15T10:00:00Z"), listOf(change("a", 1), change("b", 2), change("c", 3)),
+        )
+        val aggregated = ActivityEntry(5, at, "anna", "Anna Example", listOf("a", "b"), "Ta", "7", listOf("Family"))
+        val ownOther = ActivityEntry(6, at, "user", "U", listOf("c"), "Tc", "9", listOf("Family"))
+
+        val notices = ChangeNotificationService.buildNotices(listOf(batch), listOf(aggregated, ownOther), "user")
+
+        // "c" was changed by the user himself: no notice.
+        assertEquals(mapOf("a" to "Anna Example", "b" to "Anna Example"), notices.associate { it.uid to it.author })
     }
 
     @Test

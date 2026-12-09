@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.core.sync
 
 import de.lulurobb.nckalender.remote.dav.ActivityEntry
+import de.lulurobb.nckalender.remote.dav.CalendarNames
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.http.DavResult
 import java.time.Duration
@@ -10,11 +11,11 @@ import java.time.Duration
  *
  * CalDAV says that an event changed, not who changed it. The author comes from the Nextcloud Activity stream
  * (`DavClient.calendarActivity`, one request per run, only when something was detected): the entries about the event's UID
- * since the calendar was synced last. The own user is the owner of the stream (`user == affecteduser`), so a change from the web
- * calendar or another device of the same user is recognised as well. Rules per change:
+ * since the calendar was synced last. `user` of an entry is always the author, own is the account's user id (from the principal),
+ * so a change from the web calendar or another device of the same user is recognised as well. An entry may name several events
+ * (aggregated entries); a change matches if its UID is one of them. Rules per change:
  *
- * - an entry by somebody else exists: notify with the newest such author (own: `_self` subject, or the actor is the account's user id
- *   or the stream's owner);
+ * - an entry by somebody else exists: notify with the newest such author;
  * - entries exist and all are by the user: no notification;
  * - no entry, the entries cannot tell the author, or the call failed (Activity app off, 403, offline): notify without author
  *   ("geaendert" instead of "X hat ... geaendert"). A change that this device uploaded itself never gets here (see [DetectedChange]).
@@ -44,19 +45,19 @@ internal class ChangeNotificationService(private val notifier: ChangeNotifier) {
         /** Entries up to this long before the previous sync still count (clock difference between phone and server, entries written a little late). */
         val WINDOW_SLACK: Duration = Duration.ofMinutes(15)
 
-        /** True if [entry] names no calendar, or names this one (by URI as the last segment of the address, or by name). */
-        private fun concerns(entry: ActivityEntry, batch: CalendarChanges): Boolean {
-            if (entry.calendarUri == null && entry.calendarName == null) return true
-            val slug = batch.calendarHref.trimEnd('/').substringAfterLast('/')
-            return entry.calendarUri == slug || entry.calendarName == batch.calendarName
-        }
+        /**
+         * True if [entry] names no calendar, or names this one by name. The server sends no calendar URI, only the numeric id and the
+         * owner's name of the calendar, which a shared copy shows with a suffix (see [CalendarNames]).
+         */
+        private fun concerns(entry: ActivityEntry, batch: CalendarChanges): Boolean =
+            entry.calendarNames.isEmpty() || entry.calendarNames.any { CalendarNames.sameCalendar(batch.calendarName, it) }
 
         /** The decision rules above, pure: [entries] null means the call failed or the Activity app is not available. */
         internal fun buildNotices(batches: List<CalendarChanges>, entries: List<ActivityEntry>?, ownUserId: String? = null): List<ChangeNotice> =
             batches.flatMap { batch ->
                 val from = batch.since.minus(WINDOW_SLACK).toEpochMilli()
                 batch.changes.mapNotNull { change ->
-                    val sameEvent = entries.orEmpty().filter { it.eventUid == change.uid && (it.atMillis?.let { at -> at >= from } ?: true) }
+                    val sameEvent = entries.orEmpty().filter { change.uid in it.eventUids && (it.atMillis?.let { at -> at >= from } ?: true) }
                     // The calendar named in the entry narrows the match; if no entry names this calendar the UID alone decides.
                     val matching = sameEvent.filter { concerns(it, batch) }.ifEmpty { sameEvent }
                     val foreign = matching.filter { it.byOwner(ownUserId) == false }.maxByOrNull { it.id }

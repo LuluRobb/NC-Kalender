@@ -12,17 +12,19 @@ import java.time.format.DateTimeParseException
 /**
  * One entry of the Nextcloud Activity stream about a calendar event (ER-08, ER-09; docs/prototyp-ergebnisse.md 9.5).
  *
+ * Shape as a real server sends it: `user` is always the author's user id, there is no `affecteduser`, no `subject_id` and no
+ * `_self` marker. The rich parameters of `subject_rich` are numbered when entries are aggregated and also for a single update
+ * (`event`, `event1`, `event2`, `calendar`, `calendar1`, ...), `actor` exists for entries of others. The calendar parameter carries
+ * the numeric id and the name of the calendar as its owner calls it, no URI.
+ *
  * @property id the activity id (`activity_id`), larger is newer.
  * @property atMillis the time of the entry (`datetime`), epoch milliseconds; null if missing or unreadable.
  * @property actorId the user who made the change (`user`, else the rich parameter `actor`), null if unknown.
  * @property actorName the display name of the actor from the rich parameters, null if the server sends none.
- * @property affectedUser the user whose stream this is (`affecteduser`), that is the user of the account.
- * @property eventUid the UID of the event (rich parameter `event` or `object`, field `id`), null if unknown.
- * @property eventName the title of the event as the server shows it.
- * @property selfSubject true if the server marked the entry as the user's own action (a subject key ending in `_self`, `subject_id`).
- * @property calendarUri the calendar's URI from the rich parameter `calendar` (`uri`), null if not sent.
- * @property calendarId the calendar's id from that parameter, null if not sent.
- * @property calendarName the calendar's name from that parameter, null if not sent.
+ * @property eventUids the UIDs of all events of the entry (rich parameters `event`, `event1`, ... or `object`, `object1`, ..., field `id`), empty if unknown.
+ * @property eventName the title of the first event as the server shows it.
+ * @property calendarId the numeric id of the first calendar parameter, null if not sent.
+ * @property calendarNames the names of all calendar parameters (`calendar`, `calendar1`, ...), empty if not sent.
  *
  * Note: if the user switched off "own actions" in the Activity settings of the server, the server writes no entry for web changes
  * of the user, and ER-09 for them falls back to "notify without author".
@@ -32,24 +34,19 @@ class ActivityEntry(
     val atMillis: Long?,
     val actorId: String?,
     val actorName: String?,
-    val affectedUser: String?,
-    val eventUid: String?,
+    val eventUids: List<String>,
     val eventName: String?,
-    val selfSubject: Boolean = false,
-    val calendarUri: String? = null,
     val calendarId: String? = null,
-    val calendarName: String? = null,
+    val calendarNames: List<String> = emptyList(),
 ) {
     /**
-     * True if the account's own user made the change (ER-09), false if somebody else did, null if it cannot be told. Own when the
-     * server marked the entry `_self`, or the actor is the account's user id ([ownUserId], from the account) or the owner of the
-     * stream (`affecteduser`): three signals, so no single field has to be right (the login may differ from the user id).
+     * True if the account's own user made the change (ER-09), false if somebody else did, null if it cannot be told. [ownUserId]
+     * is the user id the app knows from the principal of the account (not the login name, which may differ).
      */
     fun byOwner(ownUserId: String?): Boolean? {
-        if (selfSubject) return true
         val actor = actorId ?: return null
-        val own = listOfNotNull(ownUserId?.takeIf { it.isNotEmpty() }, affectedUser)
-        return if (own.isEmpty()) null else actor in own
+        val own = ownUserId?.takeIf { it.isNotEmpty() } ?: return null
+        return actor == own
     }
 
     /** Counts and flags only, no names or titles (SE-02). */
@@ -62,22 +59,30 @@ class ActivityEntry(
             val id = (o["activity_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return null
             val rich = ((o["subject_rich"] as? JsonArray)?.getOrNull(1) as? JsonObject)
             val actor = rich?.objectOrNull("actor")
-            val event = rich?.objectOrNull("event") ?: rich?.objectOrNull("object")
-            val calendar = rich?.objectOrNull("calendar")
+            val events = rich?.numbered(EVENT_KEY).orEmpty()
+            val calendars = rich?.numbered(CALENDAR_KEY).orEmpty()
             return ActivityEntry(
                 id = id,
                 atMillis = o.stringOrNull("datetime")?.let(::parseTime),
                 actorId = o.stringOrNull("user") ?: actor?.stringOrNull("id"),
                 actorName = actor?.stringOrNull("name"),
-                affectedUser = o.stringOrNull("affecteduser"),
-                eventUid = event?.stringOrNull("id"),
-                eventName = event?.stringOrNull("name"),
-                selfSubject = o.stringOrNull("subject_id")?.endsWith("_self") == true,
-                calendarUri = calendar?.text("uri"),
-                calendarId = calendar?.text("id"),
-                calendarName = calendar?.text("name"),
+                eventUids = events.mapNotNull { it.text("id") }.distinct(),
+                eventName = events.firstNotNullOfOrNull { it.text("name") },
+                calendarId = calendars.firstNotNullOfOrNull { it.text("id") },
+                calendarNames = calendars.mapNotNull { it.text("name") }.distinct(),
             )
         }
+
+        /** Parameter names of the events and calendars: the plain name or the name with a number (aggregated entries, single updates). */
+        private val EVENT_KEY = Regex("""(?:event|object)(\d*)""")
+        private val CALENDAR_KEY = Regex("""calendar(\d*)""")
+
+        /** The object parameters whose name matches [key], plain name first, then by number. */
+        private fun JsonObject.numbered(key: Regex): List<JsonObject> =
+            entries.mapNotNull { (name, value) ->
+                val number = key.matchEntire(name)?.groupValues?.get(1) ?: return@mapNotNull null
+                (value as? JsonObject)?.let { (number.toIntOrNull() ?: 0) to it }
+            }.sortedBy { it.first }.map { it.second }
 
         /** Reads a string or number member as text. */
         private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() }
