@@ -48,7 +48,7 @@ class LocalStoreQueueTest {
         val cal = env.calendar()
         val a = env.newObject(cal, "a")
         val b = env.newObject(cal, "b")
-        assertTrue(env.store.applyLocalEdit(a, "text a2", derived, T0.plusSeconds(10)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(a, "text a2", derived, T0.plusSeconds(10)))
         assertEquals(listOf(a.value, b.value), env.order())
         assertEquals(2L, env.count("pending_op"))
         val row = env.store.storedObject(a)!!
@@ -63,7 +63,7 @@ class LocalStoreQueueTest {
         val queued = env.newObject(cal, "queued")
         val clean = env.cleanObject(cal, "clean")
         assertNull(env.store.queuedOp(clean))
-        assertTrue(env.store.applyLocalEdit(clean, "changed", derived, T0.plusSeconds(5)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(clean, "changed", derived, T0.plusSeconds(5)))
         assertEquals(ObjectState.PENDING, env.store.storedObject(clean)!!.state)
         assertEquals(QueueOp.PUT, env.store.queuedOp(clean))
         assertEquals(listOf(queued.value, clean.value), env.order())
@@ -96,11 +96,11 @@ class LocalStoreQueueTest {
         val cal = env.calendar()
         val a = env.cleanObject(cal, "a")
         env.db.addOccurrence(a.value, cal.value, T0.toEpochMilli(), T0.toEpochMilli() + 3_600_000)
-        assertEquals(1, env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200), null).size)
+        assertEquals(1, env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200)).size)
 
         assertEquals(DeleteOutcome.TOMBSTONED, env.store.deleteLocally(a, T0))
         assertEquals(QueueOp.DELETE, env.store.queuedOp(a))
-        assertEquals(emptyList(), env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200), null))
+        assertEquals(emptyList(), env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200)))
         assertEquals("\"a\"", env.store.storedObject(a)!!.etag)
     }
 
@@ -124,7 +124,7 @@ class LocalStoreQueueTest {
         val a = env.cleanObject(cal, "a")
         env.store.deleteLocally(a, T0)
         val version = env.store.storedObject(a)!!.localVersion
-        assertFalse(env.store.applyLocalEdit(a, "late edit", derived, T0.plusSeconds(1)))
+        assertEquals(LocalEditResult.TOMBSTONE, env.store.applyLocalEdit(a, "late edit", derived, T0.plusSeconds(1)))
         assertEquals(DeleteOutcome.TOMBSTONED, env.store.deleteLocally(a, T0.plusSeconds(2)))
         assertEquals(version, env.store.storedObject(a)!!.localVersion)
         assertEquals("text a", env.store.objectContent(a))
@@ -133,7 +133,7 @@ class LocalStoreQueueTest {
     @Test
     fun `unknown objects are reported`() = withEnv { env ->
         assertEquals(DeleteOutcome.NOT_FOUND, env.store.deleteLocally(ObjectId(42), T0))
-        assertFalse(env.store.applyLocalEdit(ObjectId(42), "x", derived, T0))
+        assertEquals(LocalEditResult.NOT_FOUND, env.store.applyLocalEdit(ObjectId(42), "x", derived, T0))
     }
 
     @Test
@@ -142,9 +142,9 @@ class LocalStoreQueueTest {
         // a conflicted live object (not deleted) is edited again
         val b = env.cleanObject(cal, "b")
         env.store.applyLocalEdit(b, "mine", derived, T0)
-        env.store.saveConflict(b, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, "server b", "\"sb\"", T0)
+        env.store.saveConflict(b, ConflictKind.MODIFIED_ON_SERVER, "server b", "\"sb\"", T0)
 
-        assertTrue(env.store.applyLocalEdit(b, "mine again", derived, T0.plusSeconds(4)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(b, "mine again", derived, T0.plusSeconds(4)))
         val row = env.store.storedObject(b)!!
         assertEquals(ObjectState.CONFLICT, row.state)
         assertEquals("mine again", env.store.objectContent(b))
@@ -157,7 +157,7 @@ class LocalStoreQueueTest {
         val cal = env.calendar()
         val a = env.cleanObject(cal, "a")
         env.store.applyLocalEdit(a, "mine", derived, T0)
-        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, "server", "\"s\"", T0)
+        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, "server", "\"s\"", T0)
 
         assertEquals(DeleteOutcome.TOMBSTONED, env.store.deleteLocally(a, T0.plusSeconds(1)))
         val row = env.store.storedObject(a)!!
@@ -178,7 +178,7 @@ class LocalStoreQueueTest {
         assertEquals(ObjectState.REJECTED, env.store.storedObject(a)!!.state)
         assertEquals(listOf(b.value), env.order())
 
-        assertTrue(env.store.applyLocalEdit(a, "fixed", derived, T0.plusSeconds(60)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(a, "fixed", derived, T0.plusSeconds(60)))
         val row = env.store.storedObject(a)!!
         assertEquals(ObjectState.PENDING, row.state)
         assertNull(row.rejectStatus)
@@ -212,7 +212,7 @@ class LocalStoreQueueTest {
     fun `SY-04 the queue survives a new store over the same database`() = withEnv { env ->
         val cal = env.calendar()
         val a = env.newObject(cal, "a")
-        val reopened = LocalStore(env.db, env.objectsDir, env.store.ioDispatcher)
+        val reopened = LocalStore(env.db, env.objectsDir, env.clock, ObjectWriteListener.None, env.store.ioDispatcher)
         assertEquals(QueueOp.PUT, reopened.queuedOp(a))
         assertEquals(1, env.db.pendingOpQueries.pendingCount().executeAsOne().toInt())
     }
@@ -222,33 +222,37 @@ class LocalStoreQueueTest {
         val cal = env.calendar()
         val a = env.cleanObject(cal, "a")
         env.store.applyLocalEdit(a, "mine", derived, T0)
-        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, "server 1", "\"s1\"", T0.plusSeconds(10))
-        env.store.saveConflict(a, ConflictKind.DELETED_ON_SERVER, QueueOp.PUT, null, null, T0.plusSeconds(99))
+        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, "server 1", "\"s1\"", T0.plusSeconds(10))
+        env.store.saveConflict(a, ConflictKind.DELETED_ON_SERVER, null, null, T0.plusSeconds(99))
 
         val conflict = env.store.conflict(a)!!
         assertEquals(ConflictKind.DELETED_ON_SERVER, conflict.kind)
         assertEquals(T0.plusSeconds(10), conflict.detectedAt)
         assertNull(env.store.conflictServerContent(a))
         assertEquals(ObjectState.CONFLICT, env.store.storedObject(a)!!.state)
-        env.store.deleteConflict(a)
+        assertTrue(env.store.resolveKeepMine(a, T0.plusSeconds(100)))
         assertNull(env.store.conflict(a))
+        assertEquals(ObjectState.PENDING, env.store.storedObject(a)!!.state)
+        assertNull(env.store.storedObject(a)!!.etag, "the server deleted it: the next PUT creates")
+        assertEquals(QueueOp.PUT, env.store.queuedOp(a))
     }
 
     @Test
     fun `a large server version of a conflict goes into a file that is removed with the conflict`() = withEnv(largeObjectBytes = 100) { env ->
         val cal = env.calendar()
         val a = env.cleanObject(cal, "a")
+        env.store.applyLocalEdit(a, "mine", derived, T0)
         val server = "s".repeat(400)
-        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, server, "\"s\"", T0)
+        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, server, "\"s\"", T0)
         assertEquals(1, env.objectFiles().size)
         assertEquals(server, env.store.conflictServerContent(a))
 
         val newer = "n".repeat(500)
-        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, newer, "\"s2\"", T0.plusSeconds(1))
+        env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, newer, "\"s2\"", T0.plusSeconds(1))
         assertEquals(1, env.objectFiles().size)
         assertEquals(newer, env.store.conflictServerContent(a))
 
-        env.store.deleteConflict(a)
+        assertTrue(env.store.resolveKeepMine(a, T0.plusSeconds(2)))
         assertEquals(emptyList(), env.objectFiles())
     }
 }

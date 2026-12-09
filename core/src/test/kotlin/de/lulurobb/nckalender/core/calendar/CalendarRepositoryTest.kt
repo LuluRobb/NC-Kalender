@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.core.T0
 import de.lulurobb.nckalender.core.HOUR_MS
 import de.lulurobb.nckalender.core.addCalendar
 import de.lulurobb.nckalender.core.addOccurrence
+import de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher
 import de.lulurobb.nckalender.core.store.ObjectDerived
 import de.lulurobb.nckalender.core.withEnv
 import de.lulurobb.nckalender.model.CalendarId
@@ -27,7 +28,7 @@ class CalendarRepositoryTest {
         withEnv { env ->
             env.db.addCalendar(href = "/cal/own/", name = "Own", sortOrder = 0, kind = "OWN")
             env.db.addCalendar(href = "/cal/shared/", name = "Shared", sortOrder = 1, kind = "SHARED", canModify = false, canCreate = false, canDelete = false)
-            val repo = CalendarRepository(env.store)
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
             assertEquals(listOf("Own", "Shared"), repo.list().map { it.displayName })
             assertEquals(listOf("Own", "Shared"), repo.calendars.first().map { it.displayName })
             assertTrue(repo.list()[1].rights.readOnly)
@@ -38,7 +39,7 @@ class CalendarRepositoryTest {
     fun `KA-02 hiding and showing is stored on the device and reaches the flow`() = runTest {
         withEnv { env ->
             val id = CalendarId(env.db.addCalendar())
-            val repo = CalendarRepository(env.store)
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
             val hiddenStates = mutableListOf<Boolean>()
             val job = backgroundScope.launch(Dispatchers.Unconfined) { repo.calendars.collect { hiddenStates += it.single().hidden } }
 
@@ -56,8 +57,8 @@ class CalendarRepositoryTest {
             val cal = env.db.addCalendar()
             val obj = env.store.insertServerObject(CalendarId(cal), "/cal/e.ics", "e", ComponentType.VEVENT, "\"e\"", "t", ObjectDerived(summary = "E"), T0)
             env.db.addOccurrence(obj.value, cal, T0.toEpochMilli(), T0.toEpochMilli() + HOUR_MS)
-            val repo = CalendarRepository(env.store)
-            fun visible() = env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200), null).size
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
+            fun visible() = env.store.occurrences(T0.minusSeconds(60), T0.plusSeconds(7200)).size
 
             assertEquals(1, visible())
             repo.setHidden(CalendarId(cal), true)
@@ -101,7 +102,7 @@ class CalendarRepositoryTest {
     fun `KA-03 the colour override wins, is opaque and can be removed`() = runTest {
         withEnv { env ->
             val id = CalendarId(env.db.addCalendar(serverColor = 0xFF3366CC))
-            val repo = CalendarRepository(env.store)
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
 
             assertTrue(repo.setColorOverride(id, 0x00D6336C)) // alpha is ignored
             val overridden = repo.get(id)!!
@@ -120,7 +121,7 @@ class CalendarRepositoryTest {
     fun `KA-03 the override is device local and survives a calendar update from the server`() = runTest {
         withEnv { env ->
             val id = CalendarId(env.db.addCalendar(href = "/cal/a/", name = "Old name", serverColor = 0xFF111111))
-            val repo = CalendarRepository(env.store)
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
             repo.setColorOverride(id, 0xFF222222.toInt())
             repo.setHidden(id, true)
             env.db.addCalendar(href = "/cal/a/", name = "New name", serverColor = 0xFF333333)

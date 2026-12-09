@@ -8,7 +8,7 @@ interface PermissionReader {
     fun read(): PermissionState
 }
 
-/** Reports everything as allowed. */
+/** Reports everything as allowed. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpPermissionReader : PermissionReader {
     override fun read(): PermissionState = PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true)
 }

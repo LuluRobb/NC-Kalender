@@ -80,6 +80,49 @@ class StoredObject(
     override fun toString(): String = "StoredObject(id=${id.value}, state=$state, deleted=$deleted)"
 }
 
+/**
+ * Where a local change puts the queue row of an object (SY-04, 7.6). The caller chooses:
+ *
+ * - [KEEP]: an existing row keeps its place, an object without a row is appended. For ordinary edits and deletes.
+ * - [END]: an existing row is removed and appended again. For the second object of an ordered pair (series split,
+ *   calendar move): write the new object first, then the old one with [END], so the new one always uploads first.
+ *
+ * A REJECTED object always gets a fresh row at the end (new attempt).
+ */
+enum class QueuePosition { KEEP, END }
+
+/** Result of [LocalStore.applyLocalEdit]. */
+enum class LocalEditResult {
+    /** The edit was stored and queued. */
+    WRITTEN,
+
+    /** No such object. */
+    NOT_FOUND,
+
+    /** The object is a tombstone (deleted locally); nothing was written. */
+    TOMBSTONE,
+}
+
+/**
+ * Precondition of [LocalStore.replaceFromServer]. The state is checked inside the write transaction, so a local edit that
+ * happened after the caller looked is never lost.
+ */
+sealed interface ReplaceGuard {
+    /** A download: applies only to an object that is CLEAN. PENDING, REJECTED and CONFLICT objects are left alone (7.5 step 4). */
+    data object CleanOnly : ReplaceGuard
+
+    /** The reload after an upload with a changed server copy: applies only while the object is PENDING, not deleted and still has [version] (7.5 step 3.3). */
+    data class LocalVersion(val version: Long) : ReplaceGuard
+
+    /** Only for explicit user actions such as "take the server version" (7.7). Discards any local change. */
+    data object Unconditional : ReplaceGuard
+}
+
+/** Raw text and the `local_version` it belongs to, read together (see [LocalStore.objectSnapshot]). [toString] hides the content. */
+class ObjectSnapshot(val content: String, val localVersion: Long) {
+    override fun toString(): String = "ObjectSnapshot(localVersion=$localVersion)"
+}
+
 /** What [LocalStore.deleteLocally] did (7.6). */
 enum class DeleteOutcome {
     /** No such object. */

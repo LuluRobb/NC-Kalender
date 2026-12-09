@@ -15,6 +15,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.Instant
 import java.util.Properties
+import java.util.concurrent.CopyOnWriteArrayList
 
 const val HOUR_MS: Long = 3_600_000L
 const val DAY_MS: Long = 24 * HOUR_MS
@@ -29,15 +30,19 @@ val T0: Instant = Instant.parse("2026-01-15T10:00:00Z")
 class TestEnv(
     largeObjectBytes: Int = LocalStore.LARGE_OBJECT_BYTES,
     listener: ObjectWriteListener = ObjectWriteListener.None,
+    dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
 ) : AutoCloseable {
     val driver: SqlDriver = JdbcSqliteDriver(
         JdbcSqliteDriver.IN_MEMORY,
         Properties().apply { put("foreign_keys", "true") },
     )
-    val db: NcDatabase = createDatabase(driver, initializeSchema = true)
+
+    /** Names of the threads that ran queries, in order (for the "queries run on the IO dispatcher" test). */
+    val queryThreads = CopyOnWriteArrayList<String>()
+    val db: NcDatabase = createDatabase(ThreadRecordingDriver(driver, queryThreads), initializeSchema = true)
     val objectsDir: File = Files.createTempDirectory("nck-core-objects").toFile().resolve("objects")
     val clock = MutableClock(T0)
-    val store = LocalStore(db, objectsDir, Dispatchers.Unconfined, listener, largeObjectBytes)
+    val store = LocalStore(db, objectsDir, clock, listener, dispatcher, largeObjectBytes)
 
     /** Names of the files in the objects folder, sorted. */
     fun objectFiles(): List<String> = objectsDir.list()?.sorted().orEmpty()
@@ -119,10 +124,11 @@ fun NcDatabase.addOccurrence(
     allDay: Boolean = false,
     startDay: Long = Math.floorDiv(startUtc, DAY_MS),
     endDay: Long = Math.floorDiv(maxOf(startUtc, endUtc - 1), DAY_MS),
+    zoneId: String? = null,
 ) {
     occurrenceQueries.insertOccurrence(
         objectId = objectId, recurrenceKey = recurrenceKey, calendarId = calendarId, startUtc = startUtc, endUtc = endUtc,
-        allDay = allDay, startDay = startDay, endDay = endDay, zoneDependent = allDay, summary = null, location = null,
+        allDay = allDay, startDay = startDay, endDay = endDay, zoneDependent = allDay, zoneId = zoneId, summary = null, location = null,
         isOverride = false,
     )
 }
@@ -131,3 +137,17 @@ fun NcDatabase.addOccurrence(
 fun sampleIcs(summary: String = "Test event", filler: Int = 0): String =
     "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:sample\r\nSUMMARY:$summary\r\n" +
         "X-FILL:" + "x".repeat(filler) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+/** Forwards to [inner] and records the thread of every query. */
+class ThreadRecordingDriver(private val inner: SqlDriver, private val threads: MutableList<String>) : SqlDriver by inner {
+    override fun <R> executeQuery(
+        identifier: Int?,
+        sql: String,
+        mapper: (app.cash.sqldelight.db.SqlCursor) -> QueryResult<R>,
+        parameters: Int,
+        binders: (app.cash.sqldelight.db.SqlPreparedStatement.() -> Unit)?,
+    ): QueryResult<R> {
+        threads += Thread.currentThread().name
+        return inner.executeQuery(identifier, sql, mapper, parameters, binders)
+    }
+}

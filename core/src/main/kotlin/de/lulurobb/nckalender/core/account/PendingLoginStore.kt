@@ -9,18 +9,23 @@ import java.time.Instant
  * @property loginUrl the page opened in the browser.
  * @property pollToken the secret token of the poll request. Never logged, [toString] hides everything.
  * @property startedAt when the flow started; it expires 20 minutes later (7.2 step 6).
+ * @property serverVersion version from `status.php`, stored with the account when the login succeeds.
+ * @property relogin the flow replaces the invalid app password of the existing account (KO-04).
  */
 class PendingLogin(
     val baseUrl: String,
     val loginUrl: String,
     val pollToken: String,
     val startedAt: Instant,
+    val serverVersion: String? = null,
+    val relogin: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean =
         other is PendingLogin && baseUrl == other.baseUrl && loginUrl == other.loginUrl &&
-            pollToken == other.pollToken && startedAt == other.startedAt
+            pollToken == other.pollToken && startedAt == other.startedAt &&
+            serverVersion == other.serverVersion && relogin == other.relogin
 
-    override fun hashCode(): Int = listOf(baseUrl, loginUrl, pollToken, startedAt).hashCode()
+    override fun hashCode(): Int = listOf(baseUrl, loginUrl, pollToken, startedAt, serverVersion, relogin).hashCode()
 
     override fun toString(): String = "PendingLogin(hidden)"
 }
@@ -37,7 +42,7 @@ interface PendingLoginStore {
     fun clear()
 }
 
-/** Stores nothing: [load] is always null. */
+/** Stores nothing: [load] is always null. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpPendingLoginStore : PendingLoginStore {
     override fun load(): PendingLogin? = null
 

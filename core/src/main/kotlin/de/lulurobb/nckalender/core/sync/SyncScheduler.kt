@@ -18,7 +18,7 @@ interface SyncScheduler {
     fun cancelAll()
 }
 
-/** Schedules nothing. */
+/** Schedules nothing. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpSyncScheduler : SyncScheduler {
     override fun requestSoon(trigger: SyncTrigger) = Unit
 

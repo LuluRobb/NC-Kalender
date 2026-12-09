@@ -4,6 +4,7 @@ import de.lulurobb.nckalender.model.settings.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Port for the device settings (ES-01 to ES-06, SY-06, DA-02, AN-06, AN-08). `:platform` implements it over
@@ -18,8 +19,8 @@ interface SettingsStore {
 }
 
 /**
- * Keeps the settings in memory only. The no-op form of the port for tests and for the time until the
- * real store exists; not persistent.
+ * Keeps the settings in memory only. The no-op form of the port for tests and for the UI-only phase; not persistent.
+ * The final wiring must use the real store.
  */
 class InMemorySettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     private val state = MutableStateFlow(initial)
@@ -27,6 +28,6 @@ class InMemorySettingsStore(initial: AppSettings = AppSettings()) : SettingsStor
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
 
     override fun update(transform: (AppSettings) -> AppSettings) {
-        state.value = transform(state.value)
+        state.update(transform)
     }
 }

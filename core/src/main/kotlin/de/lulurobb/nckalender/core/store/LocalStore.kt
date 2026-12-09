@@ -5,6 +5,7 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
 import app.cash.sqldelight.coroutines.mapToOneOrNull
+import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.ComponentType
@@ -19,9 +20,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.File
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -32,19 +35,25 @@ import java.time.Instant
  * Writes follow SY-03: every method here is one transaction (it joins an enclosing [transaction]), so a caller
  * combines an object write, occurrences, reminders and the queue row in one atomic step. Files cannot be
  * rolled back, so they are handled around the commit: a new file is deleted if the transaction rolls back, an
- * old file is deleted only after the commit.
+ * old file is deleted only after the commit (of the outermost transaction).
  *
  * The methods block. Call them from a background dispatcher; flows run their queries on [ioDispatcher].
  *
+ * Read-then-write decisions (for example "download this object if it is CLEAN") belong into one [transaction] of the
+ * caller; the guards of [replaceFromServer] and [saveConflict] re-check the state inside the write as a second line.
+ *
  * @param objectsDirectory folder for objects over [largeObjectBytes] (`noBackupFilesDir/objects`), created on demand.
- * @param listener called inside the transaction whenever the raw text of an object was written.
+ * @param time only used by [removeOrphanedFiles] (age of files).
+ * @param listener called inside the transaction whenever the raw text of an object was written. The final wiring
+ * passes the occurrence materializer here; [ObjectWriteListener.None] is for tests and the UI-only phase.
  * @param largeObjectBytes size in UTF-8 bytes above which an object goes into a file.
  */
 class LocalStore(
     val database: NcDatabase,
     objectsDirectory: File,
+    private val time: TimeSource,
+    private val listener: ObjectWriteListener,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val listener: ObjectWriteListener = ObjectWriteListener.None,
     private val largeObjectBytes: Int = LARGE_OBJECT_BYTES,
 ) {
     private val files = ObjectFiles(objectsDirectory)
@@ -69,14 +78,17 @@ class LocalStore(
         return database.calendarQueries.selectCalendarById(id.value).executeAsOneOrNull()?.toInfo(defaultHref)
     }
 
-    /** The calendar list as a flow: emits now and after every change of a calendar or of the account's default calendar. */
+    /**
+     * The calendar list as a flow: emits now and after every change of a calendar or of the account's default calendar,
+     * but only when the list really changed. The queries run on [ioDispatcher].
+     */
     fun observeCalendars(): Flow<List<CalendarInfo>> =
         combine(
             database.calendarQueries.selectAllCalendars().asFlow().mapToList(ioDispatcher),
             database.accountQueries.selectAccount().asFlow().mapToOneOrNull(ioDispatcher),
         ) { rows, account ->
             rows.map { it.toInfo(account?.default_calendar_href) }
-        }
+        }.distinctUntilChanged()
 
     /** The local id of the calendar with this href, or null. */
     fun calendarIdByHref(href: String): CalendarId? =
@@ -92,12 +104,15 @@ class LocalStore(
 
     /** Notices the user has not acknowledged yet (SY-07, SY-10), oldest first, as a flow. */
     fun observeOpenNotices(): Flow<List<Notice>> =
-        database.noticeQueries.selectOpenNotices().asFlow().mapToList(ioDispatcher).map { rows -> rows.mapNotNull { it.toNotice() } }
+        database.noticeQueries.selectOpenNotices().asFlow().mapToList(ioDispatcher)
+            .map { rows -> rows.mapNotNull { it.toNotice() } }
+            .distinctUntilChanged()
 
     /**
      * What the database knows for the sync hint (SY-09, SY-10, 7.10): queue length, oldest waiting change, conflicts,
      * rejected objects, last success, problem, the stored offline flag and the account state. `running` is always
      * false: `SyncCoordinator` adds the live run state and may replace `offline` with the live network state.
+     * Emits only when the overview changed.
      */
     fun observeSyncOverview(): Flow<SyncOverview> {
         val counts = combine(
@@ -123,7 +138,7 @@ class LocalStore(
                 oldestPendingAt = c.oldestPendingAt?.let(Instant::ofEpochMilli),
                 lastUploadFailed = sync?.last_upload_failed ?: false,
             )
-        }
+        }.distinctUntilChanged()
     }
 
     private class Counts(val pending: Int, val oldestPendingAt: Long?, val conflicts: Int, val rejected: Int)
@@ -132,16 +147,21 @@ class LocalStore(
 
     /**
      * Occurrences of visible calendars that overlap [from, to) (5.4, `selectInRange`), as a flow that emits again
-     * after every change. Does not extend the expansion window; the event queries (5.3 rule 2) do that first.
-     * [zoneId] goes into the timed occurrences, see [toOccurrence].
+     * when the result changed. Does not extend the expansion window; the event queries (5.3 rule 2) do that first.
+     * The zone of a timed occurrence comes from the row (null = floating, TE-12), the flow holds no device zone, so it
+     * stays right when the device zone changes.
+     *
+     * For the later event service: for an existing event, the zone of a change is always taken from the stored event
+     * (the raw text), never from a value that came back from the UI (TE-12, TE-13).
      */
-    fun observeOccurrences(from: Instant, to: Instant, zoneId: String?): Flow<List<Occurrence>> =
+    fun observeOccurrences(from: Instant, to: Instant): Flow<List<Occurrence>> =
         database.occurrenceQueries.selectInRange(from.toEpochMilli(), to.toEpochMilli()).asFlow().mapToList(ioDispatcher)
-            .map { rows -> rows.map { it.toOccurrence(zoneId) } }
+            .map { rows -> rows.map { it.toOccurrence() } }
+            .distinctUntilChanged()
 
     /** The same as [observeOccurrences], read once. */
-    fun occurrences(from: Instant, to: Instant, zoneId: String?): List<Occurrence> =
-        database.occurrenceQueries.selectInRange(from.toEpochMilli(), to.toEpochMilli()).executeAsList().map { it.toOccurrence(zoneId) }
+    fun occurrences(from: Instant, to: Instant): List<Occurrence> =
+        database.occurrenceQueries.selectInRange(from.toEpochMilli(), to.toEpochMilli()).executeAsList().map { it.toOccurrence() }
 
     // ---- objects ----
 
@@ -154,13 +174,41 @@ class LocalStore(
     /**
      * The raw iCalendar text of the object: the `ics` column or, for objects over 1 MB, the file (M10: the only way
      * the text is read). Null if the object does not exist.
+     *
+     * Row and file are two reads. If a concurrent edit switched the file in between, the row is read again once
+     * and the new reference is used. For an upload use [objectSnapshot], which also gives the version.
+     *
      * @throws ObjectContentUnavailableException when the file named by the row is missing or unreadable.
      */
-    fun objectContent(id: ObjectId): String? {
-        val row = objects.objectContent(id.value).executeAsOneOrNull() ?: return null
-        row.ics?.let { return it }
-        val name = row.ics_file ?: return null
-        return readFile(id, name)
+    fun objectContent(id: ObjectId): String? = readContent(id)?.content
+
+    /**
+     * The raw text and the `local_version` it belongs to (7.5 step 3). The uploader reads the snapshot, sends the text and
+     * then applies the result with a guard on exactly this version ([ReplaceGuard.LocalVersion],
+     * `setObjectStateIfVersion` and the other `...IfVersion` writers): an edit made during the upload has a higher
+     * version and is never overwritten or marked clean. Null if the object does not exist.
+     */
+    fun objectSnapshot(id: ObjectId): ObjectSnapshot? = readContent(id)
+
+    private fun readContent(id: ObjectId): ObjectSnapshot? {
+        var attempt = 0
+        while (true) {
+            val (row, version) = database.transactionWithResult {
+                objects.objectContent(id.value).executeAsOneOrNull() to
+                    objects.selectObjectById(id.value).executeAsOneOrNull()?.local_version
+            }
+            if (row == null || version == null) return null
+            row.ics?.let { return ObjectSnapshot(it, version) }
+            val name = row.ics_file ?: return null
+            try {
+                return ObjectSnapshot(files.read(name), version)
+            } catch (e: IOException) {
+                attempt++
+                val current = objects.selectObjectById(id.value).executeAsOneOrNull()?.ics_file
+                // Retry once if the row points to another file now (a concurrent edit switched it).
+                if (attempt >= 2 || current == name) throw ObjectContentUnavailableException(id, e)
+            }
+        }
     }
 
     /**
@@ -214,12 +262,14 @@ class LocalStore(
     }
 
     /**
-     * Replaces the content with a server version (download, "take server", reload after an upload with a changed
-     * server copy): state CLEAN, tombstone and rejection cleared. Because the object is in sync afterwards, its queue
-     * row and conflict row (with the server text file) are removed in the same transaction (5.5).
+     * Replaces the content with a server version: state CLEAN, tombstone and rejection cleared. Because the object is in
+     * sync afterwards, its queue row and conflict row (with the server text file) are removed in the same transaction (5.5).
      *
-     * @param onlyIfLocalVersion when set, the write applies only if the object still has this `local_version`, is
-     * PENDING and no tombstone (reload after `Stored(null)`, 7.5 step 3.3): a newer local edit is never overwritten.
+     * The [guard] is checked inside the write transaction (see [ReplaceGuard]): a download uses
+     * [ReplaceGuard.CleanOnly], the reload after an upload [ReplaceGuard.LocalVersion], and only the user's explicit
+     * "take server version" uses [ReplaceGuard.Unconditional]. A caller that decided "this object needs a download"
+     * from a read should do the read and this write in one [transaction].
+     *
      * @return false if nothing was written (object gone, or the guard did not hold).
      */
     fun replaceFromServer(
@@ -230,87 +280,86 @@ class LocalStore(
         ics: String,
         derived: ObjectDerived,
         now: Instant,
-        onlyIfLocalVersion: Long? = null,
+        guard: ReplaceGuard,
     ): Boolean = writeContent(ics) { inline, file ->
-        val oldFiles = fileNamesOf(id)
-        val updated = if (onlyIfLocalVersion == null) {
+        val before = objects.selectObjectById(id.value).executeAsOneOrNull()
+        val allowed = before != null && when (guard) {
+            ReplaceGuard.CleanOnly -> before.state.toObjectState() == ObjectState.CLEAN
+            is ReplaceGuard.LocalVersion ->
+                before.state.toObjectState() == ObjectState.PENDING && !before.deleted && before.local_version == guard.version
+            ReplaceGuard.Unconditional -> true
+        }
+        if (allowed) {
+            val oldFiles = fileNamesOf(id)
             objects.replaceObjectFromServer(
                 uid = uid, component = component.name, etag = etag, ics = inline, icsFile = file,
                 summary = derived.summary, location = derived.location, description = derived.description,
                 isRecurring = derived.isRecurring, isInvitation = derived.isInvitation,
                 firstStartUtc = derived.firstStartUtc, lastEndUtc = derived.lastEndUtc,
                 updatedAt = now.toEpochMilli(), id = id.value,
-            ).value
-        } else {
-            objects.replaceObjectFromServerIfVersion(
-                uid = uid, component = component.name, etag = etag, ics = inline, icsFile = file,
-                summary = derived.summary, location = derived.location, description = derived.description,
-                isRecurring = derived.isRecurring, isInvitation = derived.isInvitation,
-                firstStartUtc = derived.firstStartUtc, lastEndUtc = derived.lastEndUtc,
-                updatedAt = now.toEpochMilli(), id = id.value, localVersion = onlyIfLocalVersion,
-            ).value
-        }
-        if (updated > 0L) {
+            )
             queue.deleteOpOfObject(id.value)
             conflicts.deleteConflict(id.value)
             afterCommit { oldFiles.forEach(files::delete) }
             listener.objectWritten(id, ics)
-            true
         } else {
             discardNewFile(file)
-            false
         }
+        allowed
     }
 
     /**
      * A local edit (TE-06, GE-03): new text and derived columns, `local_version` + 1, queue per 7.6:
      *
-     * - CLEAN or PENDING: state PENDING and a PUT. An existing queue row keeps its place (the review of the queue
-     *   keeps pairs like "new series, then old series" in order); a CLEAN object is appended at the end.
+     * - CLEAN or PENDING: state PENDING and a PUT. With [QueuePosition.KEEP] an existing queue row keeps its place, with
+     *   [QueuePosition.END] it moves to the end; a CLEAN object is appended in both cases.
      * - REJECTED: state PENDING again, a fresh queue row at the end, attempts 0 (new attempt with the new content).
      * - CONFLICT: the object stays CONFLICT and blocked, the open conflict now remembers a PUT as the local operation.
-     *
-     * @return false if the object does not exist or is a tombstone (nothing is written).
      */
-    fun applyLocalEdit(id: ObjectId, ics: String, derived: ObjectDerived, now: Instant): Boolean =
-        writeContent(ics) { inline, file ->
-            val before = objects.selectObjectById(id.value).executeAsOneOrNull()
-            if (before == null || before.deleted) {
-                discardNewFile(file)
-                false
-            } else {
-                val nowMs = now.toEpochMilli()
-                objects.updateObjectLocalEdit(
-                    ics = inline, icsFile = file, summary = derived.summary, location = derived.location,
-                    description = derived.description, isRecurring = derived.isRecurring,
-                    isInvitation = derived.isInvitation, firstStartUtc = derived.firstStartUtc,
-                    lastEndUtc = derived.lastEndUtc, updatedAt = nowMs, id = id.value,
-                )
-                before.ics_file?.let { old -> afterCommit { files.delete(old) } }
-                when (before.state.toObjectState()) {
-                    ObjectState.CONFLICT -> {
-                        conflicts.updateConflictLocalOp(QueueOp.PUT.name, id.value)
-                        queue.replaceOp(id.value, QueueOp.PUT.name, nowMs)
-                    }
-                    ObjectState.REJECTED -> {
-                        queue.deleteOpOfObject(id.value)
-                        queue.insertOp(id.value, QueueOp.PUT.name, nowMs)
-                    }
-                    ObjectState.CLEAN, ObjectState.PENDING -> queue.replaceOp(id.value, QueueOp.PUT.name, nowMs)
+    fun applyLocalEdit(
+        id: ObjectId,
+        ics: String,
+        derived: ObjectDerived,
+        now: Instant,
+        queuePosition: QueuePosition = QueuePosition.KEEP,
+    ): LocalEditResult = writeContent(ics) { inline, file ->
+        val before = objects.selectObjectById(id.value).executeAsOneOrNull()
+        if (before == null || before.deleted) {
+            discardNewFile(file)
+            if (before == null) LocalEditResult.NOT_FOUND else LocalEditResult.TOMBSTONE
+        } else {
+            val nowMs = now.toEpochMilli()
+            objects.updateObjectLocalEdit(
+                ics = inline, icsFile = file, summary = derived.summary, location = derived.location,
+                description = derived.description, isRecurring = derived.isRecurring,
+                isInvitation = derived.isInvitation, firstStartUtc = derived.firstStartUtc,
+                lastEndUtc = derived.lastEndUtc, updatedAt = nowMs, id = id.value,
+            )
+            before.ics_file?.let { old -> afterCommit { files.delete(old) } }
+            when (before.state.toObjectState()) {
+                ObjectState.CONFLICT -> {
+                    conflicts.updateConflictLocalOp(QueueOp.PUT.name, id.value)
+                    queue.replaceOp(id.value, QueueOp.PUT.name, nowMs)
                 }
-                listener.objectWritten(id, ics)
-                true
+                ObjectState.REJECTED -> enqueue(id, QueueOp.PUT, nowMs, QueuePosition.END)
+                ObjectState.CLEAN, ObjectState.PENDING -> enqueue(id, QueueOp.PUT, nowMs, queuePosition)
             }
+            listener.objectWritten(id, ics)
+            LocalEditResult.WRITTEN
         }
+    }
 
     /**
      * A local delete (TE-09, 7.6, M4):
      *
-     * - never sent (no ETag, `ever_sent` 0): the object and everything that hangs on it is removed at once;
-     * - otherwise: a tombstone (`deleted` 1, hidden in the UI) and a DELETE in the queue (kept in place for PENDING,
-     *   at the end for REJECTED). A CONFLICT stays blocked and remembers the DELETE as its local operation.
+     * - never sent (state PENDING or REJECTED, no ETag, `ever_sent` 0): the object and everything that hangs on it is
+     *   removed at once. A CLEAN object without an ETag exists on the server and is not "never sent";
+     * - a CONFLICT whose server side is already deleted: both sides want it gone, the object is removed;
+     * - otherwise: a tombstone (`deleted` 1, hidden in the UI) and a DELETE in the queue (position per
+     *   [queuePosition], REJECTED always at the end). A CONFLICT with a changed server version stays blocked and
+     *   remembers the DELETE as its local operation.
      */
-    fun deleteLocally(id: ObjectId, now: Instant): DeleteOutcome =
+    fun deleteLocally(id: ObjectId, now: Instant, queuePosition: QueuePosition = QueuePosition.KEEP): DeleteOutcome =
         database.transactionWithResult {
             val row = objects.selectObjectById(id.value).executeAsOneOrNull()
             if (row == null) {
@@ -319,7 +368,10 @@ class LocalStore(
                 DeleteOutcome.TOMBSTONED
             } else {
                 val state = row.state.toObjectState()
-                if (row.etag == null && !row.ever_sent && state != ObjectState.CONFLICT) {
+                val serverGone = state == ObjectState.CONFLICT &&
+                    conflicts.selectConflict(id.value).executeAsOneOrNull()?.kind?.toConflictKind() == ConflictKind.DELETED_ON_SERVER
+                val neverSent = (state == ObjectState.PENDING || state == ObjectState.REJECTED) && row.etag == null && !row.ever_sent
+                if (neverSent || serverGone) {
                     removeInTransaction(id, this)
                     DeleteOutcome.REMOVED
                 } else {
@@ -330,16 +382,23 @@ class LocalStore(
                             conflicts.updateConflictLocalOp(QueueOp.DELETE.name, id.value)
                             queue.replaceOp(id.value, QueueOp.DELETE.name, nowMs)
                         }
-                        ObjectState.REJECTED -> {
-                            queue.deleteOpOfObject(id.value)
-                            queue.insertOp(id.value, QueueOp.DELETE.name, nowMs)
-                        }
-                        ObjectState.CLEAN, ObjectState.PENDING -> queue.replaceOp(id.value, QueueOp.DELETE.name, nowMs)
+                        ObjectState.REJECTED -> enqueue(id, QueueOp.DELETE, nowMs, QueuePosition.END)
+                        ObjectState.CLEAN, ObjectState.PENDING -> enqueue(id, QueueOp.DELETE, nowMs, queuePosition)
                     }
                     DeleteOutcome.TOMBSTONED
                 }
             }
         }
+
+    private fun enqueue(id: ObjectId, op: QueueOp, nowMs: Long, position: QueuePosition) {
+        when (position) {
+            QueuePosition.KEEP -> queue.replaceOp(id.value, op.name, nowMs)
+            QueuePosition.END -> {
+                queue.deleteOpOfObject(id.value)
+                queue.insertOp(id.value, op.name, nowMs)
+            }
+        }
+    }
 
     /**
      * Removes an object for good (deletion confirmed by the server, deleted on the server and no local change):
@@ -382,30 +441,64 @@ class LocalStore(
         val row = conflicts.selectConflict(id.value).executeAsOneOrNull() ?: return null
         row.server_ics?.let { return it }
         val name = row.server_ics_file ?: return null
-        return readFile(id, name)
+        return try {
+            files.read(name)
+        } catch (e: IOException) {
+            throw ObjectContentUnavailableException(id, e)
+        }
     }
 
     /**
-     * Records a conflict (or updates an open one, which keeps its detection time) and sets the object to CONFLICT
-     * (5.5). The server text [serverIcs] is null when the object was deleted on the server; a large text goes
-     * into a file like the object's own text.
+     * Records that the server version differs from a waiting local change (7.5 steps 3.4 and 4.4) and blocks the object
+     * (5.5: a CONFLICT object has a blocked queue row). In one transaction:
+     *
+     * - the object becomes CONFLICT; a CLEAN object has no local change and cannot conflict (nothing is written);
+     * - a new conflict remembers what waits locally (the operation of the queue row, else DELETE for a tombstone, else
+     *   PUT). An open conflict keeps its local operation and its detection time and only takes the newer server version
+     *   (so a local delete made in between stays a delete);
+     * - a missing queue row is created.
+     *
+     * The server text [serverIcs] is null when the object was deleted on the server; a large text goes into a file.
+     *
+     * @param onlyIfLocalVersion for an upload result: nothing is written if the object was edited since (higher version).
+     * @return false if nothing was written (object missing, CLEAN, or version guard).
      */
     fun saveConflict(
         id: ObjectId,
         kind: ConflictKind,
-        localOp: QueueOp,
         serverIcs: String?,
         serverEtag: String?,
         now: Instant,
-    ) {
+        onlyIfLocalVersion: Long? = null,
+    ): Boolean {
         val spilled = serverIcs?.let(::spill)
         try {
-            database.transaction {
+            return database.transactionWithResult {
                 spilled?.file?.let { new -> afterRollback { files.delete(new) } }
-                val oldFiles = conflicts.selectConflict(id.value).executeAsOneOrNull()?.server_ics_file?.let(::listOf).orEmpty()
-                conflicts.upsertConflict(id.value, kind.name, localOp.name, spilled?.inline, spilled?.file, serverEtag, now.toEpochMilli())
-                objects.setObjectState(ObjectState.CONFLICT.name, id.value)
-                if (oldFiles.isNotEmpty()) afterCommit { oldFiles.forEach(files::delete) }
+                val obj = objects.selectObjectById(id.value).executeAsOneOrNull()
+                val applies = obj != null && obj.state.toObjectState() != ObjectState.CLEAN &&
+                    (onlyIfLocalVersion == null || obj.local_version == onlyIfLocalVersion)
+                if (applies) {
+                    val existing = conflicts.selectConflict(id.value).executeAsOneOrNull()
+                    val queued = queue.selectOpOfObject(id.value).executeAsOneOrNull()
+                    val localOp = existing?.local_op?.toQueueOp()
+                        ?: queued?.op?.toQueueOp()
+                        ?: if (obj.deleted) QueueOp.DELETE else QueueOp.PUT
+                    if (existing == null) {
+                        conflicts.upsertConflict(id.value, kind.name, localOp.name, spilled?.inline, spilled?.file, serverEtag, now.toEpochMilli())
+                    } else {
+                        conflicts.updateConflictServerVersion(
+                            kind = kind.name, serverIcs = spilled?.inline, serverIcsFile = spilled?.file,
+                            serverEtag = serverEtag, objectId = id.value,
+                        )
+                        existing.server_ics_file?.let { old -> afterCommit { files.delete(old) } }
+                    }
+                    if (queued == null) queue.replaceOp(id.value, localOp.name, now.toEpochMilli())
+                    objects.setObjectState(ObjectState.CONFLICT.name, id.value)
+                } else {
+                    discardNewFile(spilled?.file)
+                }
+                applies
             }
         } catch (e: Throwable) {
             spilled?.file?.let(files::delete)
@@ -414,49 +507,73 @@ class LocalStore(
     }
 
     /**
-     * Deletes the conflict row and its server text file. Does not change the object state: the resolution decides
-     * (PENDING when the user keeps his version, CLEAN when he takes the server's, see [replaceFromServer]).
+     * Resolves a conflict with "keep mine" (ConflictChoice.KEEP_MINE, 7.7), in one transaction: the conflict row (and its
+     * server text file) is removed, the object is PENDING again and its queue row is kept (attempts reset) with the
+     * operation that was waiting. The ETag is set so that the next upload overwrites the server's version
+     * (`If-Match` with the ETag of the server version found, or create-only when the server deleted the object).
+     * If a local DELETE meets a server that deleted the object already, nothing is left to do and the object is removed.
+     *
+     * "Take server version" is [replaceFromServer] with [ReplaceGuard.Unconditional]; accepting a deletion on the server
+     * is [removeObject]. Both end the conflict completely.
+     *
+     * @return false if the object has no open conflict.
      */
-    fun deleteConflict(id: ObjectId) {
-        database.transaction {
-            val names = conflicts.selectConflict(id.value).executeAsOneOrNull()?.server_ics_file?.let(::listOf).orEmpty()
-            conflicts.deleteConflict(id.value)
-            if (names.isNotEmpty()) afterCommit { names.forEach(files::delete) }
+    fun resolveKeepMine(id: ObjectId, now: Instant): Boolean =
+        database.transactionWithResult {
+            val obj = objects.selectObjectById(id.value).executeAsOneOrNull()
+            val conflict = conflicts.selectConflict(id.value).executeAsOneOrNull()
+            if (obj == null || conflict == null || obj.state.toObjectState() != ObjectState.CONFLICT) {
+                false
+            } else {
+                val kind = conflict.kind.toConflictKind()
+                val localOp = conflict.local_op.toQueueOp()
+                if (kind == ConflictKind.DELETED_ON_SERVER && localOp == QueueOp.DELETE) {
+                    removeInTransaction(id, this)
+                } else {
+                    objects.setObjectEtag(if (kind == ConflictKind.MODIFIED_ON_SERVER) conflict.server_etag else null, id.value)
+                    objects.setObjectState(ObjectState.PENDING.name, id.value)
+                    queue.replaceOp(id.value, localOp.name, now.toEpochMilli())
+                    conflicts.deleteConflict(id.value)
+                    conflict.server_ics_file?.let { old -> afterCommit { files.delete(old) } }
+                }
+                true
+            }
         }
-    }
 
     // ---- files ----
 
     /**
      * Deletes files in the objects folder that no object or conflict refers to (left by a crash between writing a
-     * file and committing). Meant for the app start; reads no raw text. Returns the number of deleted files.
+     * file and committing). Meant for the app start. Files younger than [ORPHAN_MIN_AGE] (by the modification time
+     * against [time]) are never touched: they may belong to a transaction that is still running, and temporary
+     * files are written there first. The references are read from the `ics_file` column of every object; for conflicts the
+     * store has no query that leaves out the server text, so the (inline, at most 1 MB) text of an open conflict row
+     * is read together with its `server_ics_file`. Returns the number of deleted files.
      */
     fun removeOrphanedFiles(): Int {
-        val present = files.names()
-        if (present.isEmpty()) return 0
+        val cutoff = time.now().minus(ORPHAN_MIN_AGE).toEpochMilli()
+        val candidates = files.entries().filter { (_, modified) -> modified < cutoff }.map { it.first }
+        if (candidates.isEmpty()) return 0
         val referenced = HashSet<String>()
         for (calendar in database.calendarQueries.selectAllCalendars().executeAsList()) {
             for (info in objects.selectObjectSyncInfo(calendar.id).executeAsList()) {
-                referenced += fileNamesOf(ObjectId(info.id))
+                objects.selectObjectById(info.id).executeAsOneOrNull()?.ics_file?.let(referenced::add)
             }
         }
-        val orphans = present.filter { it !in referenced }
+        for (open in conflicts.selectConflicts().executeAsList()) {
+            conflicts.selectConflict(open.object_id).executeAsOneOrNull()?.server_ics_file?.let(referenced::add)
+        }
+        val orphans = candidates.filter { it !in referenced }
         orphans.forEach(files::delete)
         return orphans.size
     }
 
+    /** The files an object holds: its own text and the server text of its conflict. Reads columns, not the raw text of the object. */
     private fun fileNamesOf(id: ObjectId): List<String> =
         listOfNotNull(
-            objects.objectContent(id.value).executeAsOneOrNull()?.ics_file,
+            objects.selectObjectById(id.value).executeAsOneOrNull()?.ics_file,
             conflicts.selectConflict(id.value).executeAsOneOrNull()?.server_ics_file,
         )
-
-    private fun readFile(id: ObjectId, name: String): String =
-        try {
-            files.read(name)
-        } catch (e: IOException) {
-            throw ObjectContentUnavailableException(id, e)
-        }
 
     private class Spilled(val inline: String?, val file: String?)
 
@@ -483,8 +600,8 @@ class LocalStore(
                 body(this, spilled.inline, spilled.file)
             }
         } catch (e: Throwable) {
-            // The transaction callbacks above already removed the file if the transaction was entered; this also
-            // covers a failure before it started (for example opening the transaction).
+            // The rollback callback above already removed the file if the transaction was entered; this also covers a
+            // failure before it started.
             spilled.file?.let(files::delete)
             throw e
         }
@@ -497,6 +614,9 @@ class LocalStore(
     companion object {
         /** 5.2: raw texts over 1 MB (1,048,576 bytes) go into a file. */
         const val LARGE_OBJECT_BYTES: Int = 1_048_576
+
+        /** Files younger than this are never deleted as orphans. */
+        val ORPHAN_MIN_AGE: Duration = Duration.ofMinutes(10)
 
         private const val MAX_UTF8_BYTES_PER_CHAR = 3L
     }

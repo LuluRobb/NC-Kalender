@@ -41,7 +41,7 @@ interface ReminderNotifier {
     fun cancelAll()
 }
 
-/** Shows nothing. */
+/** Shows nothing. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpReminderNotifier : ReminderNotifier {
     override fun show(reminder: DueReminder) = Unit
 

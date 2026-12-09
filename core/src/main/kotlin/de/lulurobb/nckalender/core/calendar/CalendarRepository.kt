@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.core.calendar
 
-import de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher
 import de.lulurobb.nckalender.core.reminder.ReminderRefresher
 import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.toStoredColor
@@ -15,12 +14,15 @@ import kotlinx.coroutines.withContext
  * hiding (KA-02) and the colour override (KA-03). Both settings are device local and are never sent to the
  * server. Everything works offline (SY-03).
  *
+ * [reminders] is the hook of 8.9; the final wiring passes the real planner, [de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher]
+ * is for tests and the UI-only phase.
+ *
  * Hidden calendars keep syncing (KA-02) and keep their reminder rows, but their events and reminders are filtered
  * out by the queries (ER-06), so showing or hiding only has to tell the reminder planning to re-plan (8.9).
  */
 class CalendarRepository(
     private val store: LocalStore,
-    private val reminders: ReminderRefresher = NoOpReminderRefresher,
+    private val reminders: ReminderRefresher,
 ) {
     /** All calendars in display order. Emits now and after every change of a calendar or of the default calendar. */
     val calendars: Flow<List<CalendarInfo>> get() = store.observeCalendars()

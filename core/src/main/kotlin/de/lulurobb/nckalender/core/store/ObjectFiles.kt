@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.core.store
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -24,7 +25,12 @@ internal class ObjectFiles(private val directory: File) {
         val temporary = File(directory, name + TEMP_SUFFIX)
         val target = File(directory, name)
         try {
-            temporary.writeText(text, StandardCharsets.UTF_8)
+            FileOutputStream(temporary).use { out ->
+                out.write(text.toByteArray(StandardCharsets.UTF_8))
+                out.flush()
+                // The row that names this file is committed later: make sure the bytes are on disk before the rename.
+                out.fd.sync()
+            }
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
         } catch (e: IOException) {
             temporary.delete()
@@ -41,8 +47,9 @@ internal class ObjectFiles(private val directory: File) {
         fileOf(name).delete()
     }
 
-    /** Names of all files in the folder, including leftover temporary files. */
-    fun names(): List<String> = directory.list()?.toList().orEmpty()
+    /** Name and last modification time (epoch milliseconds) of all files in the folder, including leftover temporary files. */
+    fun entries(): List<Pair<String, Long>> =
+        directory.listFiles()?.map { it.name to it.lastModified() }.orEmpty()
 
     private fun fileOf(name: String): File {
         require(name.isNotEmpty() && File(name).name == name) { "Not a plain file name" }

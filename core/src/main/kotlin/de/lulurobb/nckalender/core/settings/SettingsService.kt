@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.core.settings
 
-import de.lulurobb.nckalender.core.sync.NoOpSyncScheduler
 import de.lulurobb.nckalender.core.sync.SyncScheduler
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
@@ -20,16 +19,33 @@ import java.time.Duration
  */
 class SettingsService(
     private val store: SettingsStore,
-    private val syncScheduler: SyncScheduler = NoOpSyncScheduler,
+    private val syncScheduler: SyncScheduler,
 ) {
+    private val lock = Any()
+
     /** The current settings, as the UI observes them. */
     val settings: StateFlow<AppSettings> get() = store.settings
 
+    /**
+     * The one way to change settings; every typed setter goes through it, and so should a generic "update settings" call
+     * of the UI. The result of [transform] is sanitised (the default duration snaps to the nearest allowed value, the hour
+     * height is clamped) and a changed sync interval is handed to the [SyncScheduler]. Callers are serialised, so the stored
+     * interval and the scheduler never disagree about which change came last.
+     */
+    fun update(transform: (AppSettings) -> AppSettings) {
+        synchronized(lock) {
+            val before = store.settings.value.syncInterval
+            store.update { sanitize(transform(it)) }
+            val after = store.settings.value.syncInterval
+            if (after != before) syncScheduler.setInterval(after)
+        }
+    }
+
     /** ES-02. */
-    fun setWeekStart(value: WeekStart) = store.update { it.copy(weekStart = value) }
+    fun setWeekStart(value: WeekStart) = update { it.copy(weekStart = value) }
 
     /** ES-03. */
-    fun setShowWeekNumbers(value: Boolean) = store.update { it.copy(showWeekNumbers = value) }
+    fun setShowWeekNumbers(value: Boolean) = update { it.copy(showWeekNumbers = value) }
 
     /**
      * ES-04.
@@ -37,45 +53,50 @@ class SettingsService(
      */
     fun setDefaultDurationMinutes(minutes: Int) {
         require(minutes in ALLOWED_DURATIONS_MINUTES) { "Default duration $minutes is not one of $ALLOWED_DURATIONS_MINUTES" }
-        store.update { it.copy(defaultDurationMinutes = minutes) }
+        update { it.copy(defaultDurationMinutes = minutes) }
     }
 
     /** ES-05. */
-    fun setDefaultTimedReminder(value: DefaultTimedReminder) = store.update { it.copy(defaultTimedReminder = value) }
+    fun setDefaultTimedReminder(value: DefaultTimedReminder) = update { it.copy(defaultTimedReminder = value) }
 
     /** ES-06. */
-    fun setDefaultAllDayReminder(value: DefaultAllDayReminder) = store.update { it.copy(defaultAllDayReminder = value) }
+    fun setDefaultAllDayReminder(value: DefaultAllDayReminder) = update { it.copy(defaultAllDayReminder = value) }
 
     /** DA-02. */
-    fun setThemeMode(value: ThemeMode) = store.update { it.copy(themeMode = value) }
+    fun setThemeMode(value: ThemeMode) = update { it.copy(themeMode = value) }
 
     /** SY-06: stores the interval and reschedules the background sync. */
     fun setSyncInterval(value: SyncInterval) {
-        store.update { it.copy(syncInterval = value) }
-        syncScheduler.setInterval(value)
+        update { it.copy(syncInterval = value) }
     }
 
     /** Hands the stored interval to the scheduler again, e.g. at app start (SY-06). */
     fun applySyncInterval() = syncScheduler.setInterval(store.settings.value.syncInterval)
 
     /** AN-06. The day view is stored as month (see [CalendarView]). */
-    fun setLastView(value: CalendarView) = store.update { it.copy(lastView = value) }
+    fun setLastView(value: CalendarView) = update { it.copy(lastView = value) }
 
     /** AN-08: values outside [MIN_HOUR_HEIGHT_DP]..[MAX_HOUR_HEIGHT_DP] are moved to the nearest limit (pinch input). */
     fun setHourHeightDp(value: Int) =
-        store.update { it.copy(hourHeightDp = value.coerceIn(MIN_HOUR_HEIGHT_DP, MAX_HOUR_HEIGHT_DP)) }
+        update { it.copy(hourHeightDp = value.coerceIn(MIN_HOUR_HEIGHT_DP, MAX_HOUR_HEIGHT_DP)) }
 
     /** GE-02: the "tap to create" hint was seen once, never shown again. */
-    fun markDraftHintDone() = store.update { it.copy(draftHintDone = true) }
+    fun markDraftHintDone() = update { it.copy(draftHintDone = true) }
 
     /** UP-01, epoch milliseconds, null = never checked. */
-    fun setLastUpdateCheckAt(epochMillis: Long?) = store.update { it.copy(lastUpdateCheckAt = epochMillis) }
+    fun setLastUpdateCheckAt(epochMillis: Long?) = update { it.copy(lastUpdateCheckAt = epochMillis) }
 
     /** 7.2: set after a remote wipe, cleared when the user has been told. */
-    fun setWipeNoticePending(value: Boolean) = store.update { it.copy(wipeNoticePending = value) }
+    fun setWipeNoticePending(value: Boolean) = update { it.copy(wipeNoticePending = value) }
 
     /** The default duration of a new event (ES-04, GE-02, GE-08). */
     fun defaultDuration(): Duration = Duration.ofMinutes(store.settings.value.defaultDurationMinutes.toLong())
+
+    private fun sanitize(value: AppSettings): AppSettings =
+        value.copy(
+            defaultDurationMinutes = ALLOWED_DURATIONS_MINUTES.minByOrNull { Math.abs(it - value.defaultDurationMinutes) } ?: 60,
+            hourHeightDp = value.hourHeightDp.coerceIn(MIN_HOUR_HEIGHT_DP, MAX_HOUR_HEIGHT_DP),
+        )
 
     companion object {
         /** ES-04. */

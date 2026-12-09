@@ -21,7 +21,7 @@ interface ApkInstaller {
     fun canRequestInstalls(): Boolean
 }
 
-/** Installs nothing: every call fails with [UpdateFailure.INSTALL_FAILED]. */
+/** Installs nothing: every call fails with [UpdateFailure.INSTALL_FAILED]. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpApkInstaller : ApkInstaller {
     override suspend fun install(apk: File): InstallResult = InstallResult.Failed(UpdateFailure.INSTALL_FAILED)
 

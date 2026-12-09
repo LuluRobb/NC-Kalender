@@ -17,8 +17,9 @@ object CalendarPalette {
     )
 
     /**
-     * The palette colour of the calendar with the local [calendarId]. Calendars are numbered in the order they
-     * were discovered, so this is "by order" and stays stable when other calendars come and go.
+     * The fallback colour of the calendar with the local [calendarId], used only when the server gives no colour (and the
+     * user set none). Calendars are numbered in the order they were discovered, so the colour stays stable when other
+     * calendars come and go. Two calendars can share a colour (8 colours, any number of calendars).
      */
     fun colorFor(calendarId: Long): Int = COLORS[Math.floorMod(calendarId - 1, COLORS.size.toLong()).toInt()]
 }

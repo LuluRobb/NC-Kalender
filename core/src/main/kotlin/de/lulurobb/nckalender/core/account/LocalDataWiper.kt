@@ -10,7 +10,7 @@ interface LocalDataWiper {
     fun wipeFiles()
 }
 
-/** Wipes nothing. */
+/** Wipes nothing. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpLocalDataWiper : LocalDataWiper {
     override fun wipeFiles() = Unit
 }

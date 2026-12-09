@@ -21,7 +21,7 @@ interface ReminderRefresher {
     fun allChanged()
 }
 
-/** Does nothing. */
+/** Does nothing. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpReminderRefresher : ReminderRefresher {
     override fun objectsChanged(ids: Collection<ObjectId>) = Unit
 

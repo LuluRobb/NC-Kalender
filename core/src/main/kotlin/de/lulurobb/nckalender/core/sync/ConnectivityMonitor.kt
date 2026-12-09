@@ -10,7 +10,7 @@ interface ConnectivityMonitor {
     val online: StateFlow<Boolean>
 }
 
-/** Always online. */
+/** Always online. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpConnectivityMonitor : ConnectivityMonitor {
     override val online: StateFlow<Boolean> = MutableStateFlow(true).asStateFlow()
 }

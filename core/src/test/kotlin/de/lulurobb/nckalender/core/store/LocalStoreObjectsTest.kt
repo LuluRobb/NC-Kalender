@@ -113,18 +113,18 @@ class LocalStoreObjectsTest {
         assertEquals(emptyList(), env.objectFiles())
 
         val big1 = sampleIcs("B1", 600)
-        assertTrue(env.store.applyLocalEdit(id, big1, derived, T0.plusSeconds(1)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(id, big1, derived, T0.plusSeconds(1)))
         val firstFile = env.objectFiles().single()
         assertEquals(big1, env.store.objectContent(id))
 
         val big2 = sampleIcs("B2", 700)
-        assertTrue(env.store.applyLocalEdit(id, big2, derived, T0.plusSeconds(2)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(id, big2, derived, T0.plusSeconds(2)))
         val secondFile = env.objectFiles().single()
         assertTrue(firstFile != secondFile, "every write uses a new file")
         assertEquals(big2, env.store.objectContent(id))
 
         val small = sampleIcs("S2")
-        assertTrue(env.store.applyLocalEdit(id, small, derived, T0.plusSeconds(3)))
+        assertEquals(LocalEditResult.WRITTEN, env.store.applyLocalEdit(id, small, derived, T0.plusSeconds(3)))
         assertEquals(emptyList(), env.objectFiles())
         assertEquals(small, env.store.objectContent(id))
         assertFalse(env.store.storedObject(id)!!.largeContent)
@@ -200,9 +200,13 @@ class LocalStoreObjectsTest {
     fun `orphaned files are removed and referenced ones stay`() = withEnv(largeObjectBytes = 200) { env ->
         val cal = CalendarId(env.db.addCalendar())
         val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("A", 600), derived, T0)
-        env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, sampleIcs("Server", 700), "\"s\"", T0)
-        env.objectsDir.resolve("stray.ics").writeText("stray")
-        env.objectsDir.resolve("half.ics.tmp").writeText("half")
+        env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, sampleIcs("Server", 700), "\"s\"", T0)
+        for (name in listOf("stray.ics", "half.ics.tmp")) {
+            env.objectsDir.resolve(name).apply {
+                writeText("leftover")
+                setLastModified(T0.minusSeconds(3600).toEpochMilli())
+            }
+        }
         assertEquals(4, env.objectFiles().size)
 
         assertEquals(2, env.store.removeOrphanedFiles())
@@ -221,11 +225,11 @@ class LocalStoreObjectsTest {
     fun `replaceFromServer makes the object CLEAN and drops its queue row and conflict`() = withEnv(largeObjectBytes = 200) { env ->
         val cal = CalendarId(env.db.addCalendar())
         val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("Mine", 600), derived, T0)
-        env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, sampleIcs("Server", 700), "\"s2\"", T0)
+        env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, sampleIcs("Server", 700), "\"s2\"", T0)
         assertEquals(2, env.objectFiles().size)
 
         val server = sampleIcs("Server", 700)
-        assertTrue(env.store.replaceFromServer(id, "uid-1", ComponentType.VEVENT, "\"s2\"", server, derived.copy(summary = "S"), T0.plusSeconds(9)))
+        assertTrue(env.store.replaceFromServer(id, "uid-1", ComponentType.VEVENT, "\"s2\"", server, derived.copy(summary = "S"), T0.plusSeconds(9), ReplaceGuard.Unconditional))
 
         val row = env.store.storedObject(id)!!
         assertEquals(ObjectState.CLEAN, row.state)
@@ -244,7 +248,7 @@ class LocalStoreObjectsTest {
         env.store.applyLocalEdit(id, sampleIcs("v2"), derived, T0.plusSeconds(1)) // local_version 2
 
         val staleReload = env.store.replaceFromServer(
-            id, "uid-1", ComponentType.VEVENT, "\"e\"", sampleIcs("server", 600), derived, T0.plusSeconds(2), onlyIfLocalVersion = 1,
+            id, "uid-1", ComponentType.VEVENT, "\"e\"", sampleIcs("server", 600), derived, T0.plusSeconds(2), guard = ReplaceGuard.LocalVersion(1),
         )
         assertFalse(staleReload)
         assertEquals(sampleIcs("v2"), env.store.objectContent(id))
@@ -253,7 +257,7 @@ class LocalStoreObjectsTest {
         assertEquals(emptyList(), env.objectFiles(), "the unused file of the rejected write is removed")
 
         val currentReload = env.store.replaceFromServer(
-            id, "uid-1", ComponentType.VEVENT, "\"e\"", sampleIcs("server"), derived, T0.plusSeconds(3), onlyIfLocalVersion = 2,
+            id, "uid-1", ComponentType.VEVENT, "\"e\"", sampleIcs("server"), derived, T0.plusSeconds(3), guard = ReplaceGuard.LocalVersion(2),
         )
         assertTrue(currentReload)
         assertEquals(ObjectState.CLEAN, env.store.storedObject(id)!!.state)
@@ -262,7 +266,7 @@ class LocalStoreObjectsTest {
 
     @Test
     fun `replaceFromServer on an unknown object writes nothing`() = withEnv(largeObjectBytes = 200) { env ->
-        assertFalse(env.store.replaceFromServer(ObjectId(5), "u", ComponentType.VEVENT, null, sampleIcs(filler = 600), derived, T0))
+        assertFalse(env.store.replaceFromServer(ObjectId(5), "u", ComponentType.VEVENT, null, sampleIcs(filler = 600), derived, T0, ReplaceGuard.Unconditional))
         assertEquals(emptyList(), env.objectFiles())
     }
 
@@ -280,7 +284,7 @@ class LocalStoreObjectsTest {
             val cal = CalendarId(env.db.addCalendar())
             val id = env.store.insertLocalObject(cal, href, "uid-1", "one", derived, T0)
             env.store.applyLocalEdit(id, "two", derived, T0.plusSeconds(1))
-            env.store.replaceFromServer(id, "uid-1", ComponentType.VEVENT, "\"e\"", "three", derived, T0.plusSeconds(2))
+            env.store.replaceFromServer(id, "uid-1", ComponentType.VEVENT, "\"e\"", "three", derived, T0.plusSeconds(2), ReplaceGuard.Unconditional)
             val other = env.store.insertServerObject(cal, "$href-2", "uid-2", ComponentType.VEVENT, "\"x\"", "four", derived, T0)
             assertEquals(listOf(id to "one", id to "two", id to "three", other to "four"), seen)
             assertTrue(rowsSeenInside.all { it >= 1 })

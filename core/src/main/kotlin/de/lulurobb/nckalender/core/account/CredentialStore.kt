@@ -28,7 +28,7 @@ interface CredentialStore {
     fun clear()
 }
 
-/** Stores nothing: [load] is always null. For tests and for the time until the real store exists. */
+/** Stores nothing: [load] is always null. For tests and for the time until the real store exists. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpCredentialStore : CredentialStore {
     override fun load(): Credentials? = null
 

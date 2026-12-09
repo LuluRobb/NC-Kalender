@@ -131,9 +131,9 @@ class LocalStoreMappingTest {
         val cal = env.db.addCalendar(serverColor = 0xFF23824A)
         val id = env.event(cal, "e1")
         val start = T0.toEpochMilli()
-        env.db.addOccurrence(id.value, cal, start, start + HOUR_MS)
+        env.db.addOccurrence(id.value, cal, start, start + HOUR_MS, zoneId = "Europe/Berlin")
 
-        val list = env.store.occurrences(rangeFrom, rangeTo, "Europe/Berlin")
+        val list = env.store.occurrences(rangeFrom, rangeTo)
         assertEquals(
             listOf(
                 Occurrence(
@@ -158,7 +158,7 @@ class LocalStoreMappingTest {
         val id = env.event(cal, "e1")
         val day = LocalDate.of(2026, 1, 15).toEpochDay()
         env.db.addOccurrence(id.value, cal, day * DAY_MS, (day + 2) * DAY_MS, allDay = true, startDay = day, endDay = day + 1)
-        val time = env.store.occurrences(rangeFrom, rangeTo, null).single().time
+        val time = env.store.occurrences(rangeFrom, rangeTo).single().time
         assertEquals(EventTime.AllDay(LocalDate.of(2026, 1, 15), LocalDate.of(2026, 1, 16)), time)
     }
 
@@ -172,7 +172,7 @@ class LocalStoreMappingTest {
         val start = T0.toEpochMilli()
         for ((n, id) in listOf(a, b, c).withIndex()) env.db.addOccurrence(id.value, if (id == a) ro else rw, start + n, start + HOUR_MS)
 
-        val byObject = env.store.occurrences(rangeFrom, rangeTo, null).associateBy { it.ref.objectId }
+        val byObject = env.store.occurrences(rangeFrom, rangeTo).associateBy { it.ref.objectId }
         assertTrue(byObject.getValue(a).readOnly)
         assertFalse(byObject.getValue(b).readOnly)
         assertTrue(byObject.getValue(c).readOnly)
@@ -183,7 +183,7 @@ class LocalStoreMappingTest {
         val cal = env.db.addCalendar()
         val id = env.event(cal, "e", state = "CONFLICT")
         env.db.addOccurrence(id.value, cal, T0.toEpochMilli(), T0.toEpochMilli() + HOUR_MS)
-        assertTrue(env.store.occurrences(rangeFrom, rangeTo, null).single().hasConflict)
+        assertTrue(env.store.occurrences(rangeFrom, rangeTo).single().hasConflict)
     }
 
     @Test
@@ -193,9 +193,9 @@ class LocalStoreMappingTest {
         val start = T0.toEpochMilli()
         env.db.occurrenceQueries.insertOccurrence(
             id.value, "20260115T100000Z", cal, start, start + HOUR_MS, false, start / DAY_MS, start / DAY_MS, false,
-            summary = "Override title", location = "", isOverride = true,
+            zoneId = null, summary = "Override title", location = "", isOverride = true,
         )
-        val occurrence = env.store.occurrences(rangeFrom, rangeTo, null).single()
+        val occurrence = env.store.occurrences(rangeFrom, rangeTo).single()
         assertEquals("Override title", occurrence.title)
         assertNull(occurrence.location)
         assertEquals("20260115T100000Z", occurrence.ref.recurrenceKey)
@@ -213,7 +213,7 @@ class LocalStoreMappingTest {
         env.db.addOccurrence(b.value, hidden, start, start + HOUR_MS)
         env.db.addOccurrence(c.value, shown, start, start + HOUR_MS)
         env.db.calendarObjectQueries.setObjectDeletedFlag(true, c.value)
-        assertEquals(listOf(a), env.store.occurrences(rangeFrom, rangeTo, null).map { it.ref.objectId })
+        assertEquals(listOf(a), env.store.occurrences(rangeFrom, rangeTo).map { it.ref.objectId })
     }
 
     @Test
@@ -224,7 +224,7 @@ class LocalStoreMappingTest {
             env.db.addOccurrence(id.value, cal, T0.toEpochMilli(), T0.toEpochMilli() + HOUR_MS)
             val counts = mutableListOf<Int>()
             val job = backgroundScope.launch(Dispatchers.Unconfined) {
-                env.store.observeOccurrences(rangeFrom, rangeTo, null).collect { counts += it.size }
+                env.store.observeOccurrences(rangeFrom, rangeTo).collect { counts += it.size }
             }
             env.db.calendarQueries.updateCalendarHidden(true, cal)
             env.db.calendarQueries.updateCalendarHidden(false, cal)
@@ -258,7 +258,7 @@ class LocalStoreMappingTest {
             assertEquals(1, seen.last().pendingCount)
             assertEquals(T0.plusSeconds(5), seen.last().oldestPendingAt)
 
-            env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, QueueOp.PUT, "s", "\"s\"", T0)
+            env.store.saveConflict(a, ConflictKind.MODIFIED_ON_SERVER, "s", "\"s\"", T0)
             assertEquals(1, seen.last().conflictCount)
             assertEquals(0, seen.last().pendingCount, "a blocked conflict is not a waiting upload")
             assertNull(seen.last().oldestPendingAt)

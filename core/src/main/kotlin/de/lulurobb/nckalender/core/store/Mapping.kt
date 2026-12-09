@@ -47,9 +47,12 @@ internal fun String.toObjectState(): ObjectState =
     enumValues<ObjectState>().firstOrNull { it.name == this }
         ?: throw IllegalStateException("Unknown object state in the database")
 
-internal fun String.toQueueOp(): QueueOp = toEnumOr(QueueOp.PUT)
+/** Like object states, queue operations and conflict kinds are written only by this module: unknown text fails loudly. */
+internal fun String.toQueueOp(): QueueOp =
+    enumValues<QueueOp>().firstOrNull { it.name == this } ?: throw IllegalStateException("Unknown queue operation in the database")
 
-internal fun String.toConflictKind(): ConflictKind = toEnumOr(ConflictKind.MODIFIED_ON_SERVER)
+internal fun String.toConflictKind(): ConflictKind =
+    enumValues<ConflictKind>().firstOrNull { it.name == this } ?: throw IllegalStateException("Unknown conflict kind in the database")
 
 /**
  * `"VEVENT,VTODO"` as a set. An empty text means "all components allowed" (RFC 4791, 5.2) and gives every
@@ -94,12 +97,12 @@ internal fun Calendar.toInfo(defaultCalendarHref: String?): CalendarInfo =
 /**
  * One row of the range query as an [Occurrence].
  *
- * The table holds no time zone of the event, so [zoneId] is whatever the caller passes (the device zone for the
- * calendar views, which show every event in the device zone). A missing title becomes an empty text, an empty
- * location becomes null. The occurrence is read only when the calendar is read only (TE-14) or the object is an
+ * The zone of a timed occurrence is `occurrence.zone_id`: null for a floating time, otherwise the zone of the event (TE-12).
+ * It is never replaced by the device zone, because the gesture code passes it back with a change (TE-13).
+ * A missing title becomes an empty text, an empty location becomes null. The occurrence is read only when the calendar is read only (TE-14) or the object is an
  * invitation (14.1 Nr. 7).
  */
-internal fun SelectInRange.toOccurrence(zoneId: String?): Occurrence =
+internal fun SelectInRange.toOccurrence(): Occurrence =
     Occurrence(
         ref = OccurrenceRef(ObjectId(object_id), recurrence_key),
         calendarId = CalendarId(calendar_id),
@@ -108,7 +111,7 @@ internal fun SelectInRange.toOccurrence(zoneId: String?): Occurrence =
         time = if (all_day) {
             EventTime.AllDay(LocalDate.ofEpochDay(start_day), LocalDate.ofEpochDay(end_day))
         } else {
-            EventTime.Timed(Instant.ofEpochMilli(start_utc), Instant.ofEpochMilli(end_utc), zoneId)
+            EventTime.Timed(Instant.ofEpochMilli(start_utc), Instant.ofEpochMilli(end_utc), zone_id)
         },
         color = color_override?.toArgb() ?: server_color?.toArgb() ?: CalendarPalette.colorFor(calendar_id),
         isRecurring = is_recurring,

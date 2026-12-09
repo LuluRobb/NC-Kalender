@@ -17,7 +17,7 @@ import kotlin.test.assertFailsWith
 class SettingsServiceTest {
 
     private class RecordingScheduler : SyncScheduler {
-        val intervals = mutableListOf<SyncInterval>()
+        val intervals: MutableList<SyncInterval> = java.util.Collections.synchronizedList(mutableListOf())
         override fun requestSoon(trigger: SyncTrigger) = Unit
         override fun setInterval(interval: SyncInterval) {
             intervals += interval
@@ -121,6 +121,33 @@ class SettingsServiceTest {
         service.setLastUpdateCheckAt(null)
         assertEquals(false, service.settings.value.wipeNoticePending)
         assertEquals(null, service.settings.value.lastUpdateCheckAt)
+    }
+
+    @Test
+    fun `update sanitises the result and hands a changed interval to the scheduler`() {
+        service.update { it.copy(defaultDurationMinutes = 50, hourHeightDp = 999, syncInterval = SyncInterval.MIN_15) }
+        val s = service.settings.value
+        assertEquals(45, s.defaultDurationMinutes)
+        assertEquals(160, s.hourHeightDp)
+        assertEquals(listOf(SyncInterval.MIN_15), scheduler.intervals)
+        service.update { it.copy(weekStart = WeekStart.SUNDAY) }
+        assertEquals(listOf(SyncInterval.MIN_15), scheduler.intervals, "an unchanged interval is not handed over again")
+    }
+
+    @Test
+    fun `concurrent updates are not lost and the scheduler ends at the stored interval`() {
+        val threads = (0 until 8).map { t ->
+            Thread {
+                repeat(200) { i ->
+                    service.update { it.copy(lastUpdateCheckAt = (it.lastUpdateCheckAt ?: 0L) + 1) }
+                    service.setSyncInterval(if ((i + t) % 2 == 0) SyncInterval.MIN_15 else SyncInterval.HOUR_1)
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals(1600L, service.settings.value.lastUpdateCheckAt)
+        assertEquals(service.settings.value.syncInterval, scheduler.intervals.last())
     }
 
     @Test

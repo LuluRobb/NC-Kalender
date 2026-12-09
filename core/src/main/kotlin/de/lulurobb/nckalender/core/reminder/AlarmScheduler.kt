@@ -14,7 +14,7 @@ interface AlarmScheduler {
     fun exactAllowed(): Boolean
 }
 
-/** Schedules nothing and reports exact alarms as allowed. */
+/** Schedules nothing and reports exact alarms as allowed. For tests and the UI-only phase only; the final wiring must not use it. */
 object NoOpAlarmScheduler : AlarmScheduler {
     override fun scheduleNext(at: Instant?) = Unit
 
