@@ -53,8 +53,10 @@ class IcsRoundTripTest {
             val lf = IcsFixtures.read(name)
             val cr = lf.replace("\n", "\r")
             assertEquals(lf.withCrlf(), IcsWriter.write(IcsParser.parse(cr)), "$name with CR")
-            val mixed = lf.lines().mapIndexed { i, l -> l + if (i % 3 == 0) "\r\n" else "\n" }.joinToString("")
-            assertEquals(lf.withCrlf().trimEnd(), IcsWriter.write(IcsParser.parse(mixed)).trimEnd(), "$name mixed")
+            // Alternate CRLF and LF; the end of the text stays as it is.
+            val parts = lf.split("\n")
+            val mixed = parts.mapIndexed { i, l -> if (i == parts.lastIndex) l else l + if (i % 3 == 0) "\r\n" else "\n" }.joinToString("")
+            assertEquals(lf.withCrlf(), IcsWriter.write(IcsParser.parse(mixed)), "$name mixed")
         }
     }
 
@@ -94,12 +96,13 @@ class IcsRoundTripTest {
             val event = assertNotNull(document.events.firstOrNull(), name)
             val added = IcsProperty("X-ADDED", listOf(IcsParameter("X-P", "a:b")), "added")
             event.addProperty(added)
-            val written = IcsWriter.write(document)
-            assertEquals(
-                original.physicalLines().size + 1,
-                written.physicalLines().size,
-                name,
-            )
+            val written = IcsWriter.write(document).physicalLines()
+            val addedLines = IcsWriter.propertyLines(added)
+            val index = written.indexOf(addedLines.first())
+            assertTrue(index > 0, name)
+            assertEquals(addedLines, written.subList(index, index + addedLines.size), name)
+            // Without the new lines the text is exactly the original.
+            assertEquals(original.physicalLines(), written.take(index) + written.drop(index + addedLines.size), name)
             // Removing it again restores the original text exactly.
             event.removeProperties("X-ADDED")
             assertEquals(original, IcsWriter.write(document), name)

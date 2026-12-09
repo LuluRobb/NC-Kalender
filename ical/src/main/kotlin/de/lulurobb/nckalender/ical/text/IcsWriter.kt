@@ -5,7 +5,8 @@ package de.lulurobb.nckalender.ical.text
  *
  * Unchanged nodes are written with their original physical lines (old folding stays). New or changed
  * properties are serialized as `NAME;PARAM=value:VALUE`, parameter values containing `:`, `;` or `,` in double
- * quotes, folded after 75 octets without splitting a UTF-8 character. Line ends are always CRLF.
+ * quotes (RFC 6868 caret encoding for caret, double quote and line break), folded after 75 octets without
+ * splitting a UTF-8 character. Line ends are always CRLF.
  */
 object IcsWriter {
 
@@ -93,11 +94,25 @@ object IcsWriter {
             append(property.value.replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n"))
         }
 
+    /** RFC 6868 encoding (caret, double quote, line break), then double quotes around values with `:`, `;` or `,`. */
     private fun quoteParamValue(value: String): String {
-        // A double quote cannot be represented inside a parameter value (RFC 5545), a line break neither.
-        val clean = value.replace('"', '\'').replace('\r', ' ').replace('\n', ' ')
-        val needsQuotes = clean.any { it == ':' || it == ';' || it == ',' }
-        return if (needsQuotes) "\"$clean\"" else clean
+        val clean = StringBuilder(value.length + 2)
+        var i = 0
+        while (i < value.length) {
+            when (val c = value[i]) {
+                '^' -> clean.append("^^")
+                '"' -> clean.append("^'")
+                '\n' -> clean.append("^n")
+                '\r' -> {
+                    clean.append("^n")
+                    if (i + 1 < value.length && value[i + 1] == '\n') i++
+                }
+                else -> clean.append(c)
+            }
+            i++
+        }
+        val text = clean.toString()
+        return if (text.any { it == ':' || it == ';' || it == ',' }) "\"$text\"" else text
     }
 
     private fun utf8Length(text: String): Int {

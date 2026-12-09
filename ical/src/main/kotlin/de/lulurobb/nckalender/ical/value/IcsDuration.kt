@@ -6,10 +6,13 @@ import java.time.LocalDateTime
 import java.time.ZonedDateTime
 
 /**
- * DURATION value (RFC 5545 3.3.6), also negative and in weeks.
+ * DURATION value (RFC 5545 3.3.6), also negative and in weeks (TE-01, ER-01, WH-01).
  *
- * The fields are kept as written (`PT90M` stays 90 minutes). Weeks and days are calendar days, hours, minutes
- * and seconds are exact time (m5): use the `addTo` functions, which respect that difference.
+ * The fields are kept as parsed (`PT90M` stays 90 minutes, not 1 hour 30 minutes). Each field is limited to
+ * [MAX_FIELD] so that no arithmetic can overflow; a larger value is rejected at parse time with
+ * [IcsValueException]. Weeks and days are calendar days, hours, minutes and seconds are exact time (m5): use
+ * the `addTo` functions, which respect that difference. They throw `java.time.DateTimeException` if the result
+ * leaves the range of `java.time`.
  */
 data class IcsDuration(
     val negative: Boolean = false,
@@ -20,7 +23,9 @@ data class IcsDuration(
     val seconds: Long = 0,
 ) {
     init {
-        require(weeks >= 0 && days >= 0 && hours >= 0 && minutes >= 0 && seconds >= 0) { "Fields must not be negative" }
+        require(weeks in 0..MAX_FIELD && days in 0..MAX_FIELD && hours in 0..MAX_FIELD && minutes in 0..MAX_FIELD && seconds in 0..MAX_FIELD) {
+            "Fields must be between 0 and $MAX_FIELD"
+        }
     }
 
     val isZero: Boolean get() = weeks == 0L && days == 0L && hours == 0L && minutes == 0L && seconds == 0L
@@ -34,7 +39,11 @@ data class IcsDuration(
     /** Same duration with the opposite sign. */
     fun negate(): IcsDuration = copy(negative = !negative)
 
-    /** The value text, e.g. `PT15M`, `-P1D`, `P2W`. Weeks are only written alone (RFC 5545), otherwise as days. */
+    /**
+     * The value text, e.g. `PT15M`, `-P1D`, `P2W`. Not a copy of the source text: a zero duration is always
+     * `PT0S` (without sign), weeks together with days are written as days only, a `+` sign and leading zeros
+     * are dropped. Weeks are only written alone (RFC 5545).
+     */
     fun format(): String {
         val sign = if (negative && !isZero) "-" else ""
         if (isZero) return "PT0S"
@@ -77,6 +86,9 @@ data class IcsDuration(
 
         val ZERO = IcsDuration()
 
+        /** Largest value of one field (a billion); keeps all sums and products far from overflow. */
+        const val MAX_FIELD = 1_000_000_000L
+
         /** Reads `-PT15M`, `P1D`, `P1W`, `PT0S` and, tolerantly, `P1W2D`. Throws [IcsValueException]. */
         fun parse(text: String): IcsDuration {
             val s = text.trim()
@@ -96,6 +108,8 @@ data class IcsDuration(
                 )
             } catch (_: NumberFormatException) {
                 throw IcsValueException("DURATION out of range: '$text'")
+            } catch (_: IllegalArgumentException) {
+                throw IcsValueException("DURATION out of range: '$text'")
             }
         }
 
@@ -107,6 +121,7 @@ data class IcsDuration(
                 null
             }
 
+        /** Throws `IllegalArgumentException` if the amount exceeds [MAX_FIELD]. */
         fun ofDays(days: Long): IcsDuration = IcsDuration(negative = days < 0, days = Math.abs(days))
 
         fun ofWeeks(weeks: Long): IcsDuration = IcsDuration(negative = weeks < 0, weeks = Math.abs(weeks))

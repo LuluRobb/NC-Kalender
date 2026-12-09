@@ -150,10 +150,21 @@ class IcsParserTest {
     }
 
     @Test
-    fun `an END without a matching BEGIN is ignored`() {
-        val doc = IcsParser.parse(wrap("BEGIN:VEVENT", "UID:x", "END:VTODO", "SUMMARY:After", "END:VEVENT"))
-        assertEquals("After", doc.events.single().property("SUMMARY")?.value)
-        assertEquals(wrap("BEGIN:VEVENT", "UID:x", "SUMMARY:After", "END:VEVENT"), IcsWriter.write(doc))
+    fun `an END without a matching BEGIN is kept as an unparsed line`() {
+        val text = wrap("BEGIN:VEVENT", "UID:x", "END:VTODO", "SUMMARY:After", "END:VEVENT")
+        val doc = IcsParser.parse(text)
+        val event = doc.events.single()
+        assertEquals("After", event.property("SUMMARY")?.value)
+        assertEquals(listOf(listOf("END:VTODO")), event.children.filterIsInstance<IcsUnparsed>().map { it.rawLines })
+        assertEquals(text, IcsWriter.write(doc))
+    }
+
+    @Test
+    fun `a BEGIN without a name stays unparsed and gets no invented END`() {
+        val text = wrap("BEGIN:VEVENT", "BEGIN:", "UID:x", "END:", "END:VEVENT")
+        val doc = IcsParser.parse(text)
+        assertEquals(listOf("BEGIN:", "END:"), doc.events.single().children.filterIsInstance<IcsUnparsed>().map { it.rawLines.single() })
+        assertEquals(text, IcsWriter.write(doc))
     }
 
     @Test
@@ -165,7 +176,7 @@ class IcsParserTest {
 
     @Test
     fun `a byte order mark is removed`() {
-        val text = "﻿" + wrap("BEGIN:VEVENT", "UID:x", "END:VEVENT")
+        val text = "\uFEFF" + wrap("BEGIN:VEVENT", "UID:x", "END:VEVENT")
         val doc = IcsParser.parse(text)
         assertEquals(wrap("BEGIN:VEVENT", "UID:x", "END:VEVENT"), IcsWriter.write(doc))
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + wrap("BEGIN:VEVENT", "END:VEVENT").toByteArray()
@@ -173,7 +184,7 @@ class IcsParserTest {
     }
 
     @Test
-    fun `invalid UTF-8 falls back to ISO-8859-1 without replacement characters`() {
+    fun `bytes that are not UTF-8 fall back to windows-1252 without replacement characters`() {
         val latin1 = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Grüße\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             .toByteArray(Charsets.ISO_8859_1)
         val doc = IcsParser.parse(latin1)

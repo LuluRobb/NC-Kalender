@@ -2,7 +2,7 @@ package de.lulurobb.nckalender.ical.value
 
 /**
  * TEXT value escaping (RFC 5545 3.3.11): backslash, semicolon and comma are escaped with a backslash, a line
- * break is written as backslash n (TE-01, TE-02, TE-03).
+ * break is written as backslash n (TE-01, TE-02, TE-03, TE-13).
  */
 object IcsText {
 
@@ -53,8 +53,12 @@ object IcsText {
         }
     }
 
-    /** Splits a value list (for example CATEGORIES) at unescaped commas and unescapes every element. */
+    /**
+     * Splits a value list (for example CATEGORIES) at unescaped commas and unescapes every element.
+     * An empty text is an empty list.
+     */
     fun splitList(raw: String): List<String> {
+        if (raw.isEmpty()) return emptyList()
         val parts = ArrayList<String>()
         var start = 0
         var i = 0

@@ -12,7 +12,8 @@ import java.time.ZoneOffset
  * DATE and DATE-TIME values (RFC 5545 3.3.4, 3.3.5) in the four forms of 6.3 (TE-12).
  *
  * The time zone of [Zoned] is only carried as text here; resolving a TZID to a zone is the job of the time
- * zone code (work package 07).
+ * zone code (`ical.zone`). Sub-second precision does not exist in iCalendar: a value text with a fraction is
+ * rejected, and an [Utc] instant with nanoseconds is written truncated to whole seconds (TE-12).
  */
 sealed interface IcsDateTime {
 
@@ -45,6 +46,10 @@ sealed interface IcsDateTime {
 
     /** Local time in the zone named by [tzid] (raw text of the `TZID` parameter). */
     data class Zoned(val dateTime: LocalDateTime, val tzid: String) : IcsDateTime {
+        init {
+            require(tzid.isNotBlank()) { "TZID must not be empty" }
+        }
+
         override fun format(): String = formatDateTime(dateTime)
         override fun parameters(): List<IcsParameter> = listOf(IcsParameter("TZID", tzid))
     }
@@ -52,20 +57,19 @@ sealed interface IcsDateTime {
     companion object {
 
         /**
-         * Reads one value. [isDate] is true for `VALUE=DATE`; a text of 8 digits is a date anyway. A `Z` suffix
-         * gives [Utc] (also if [tzid] is set), otherwise [tzid] gives [Zoned], otherwise [Floating].
-         * Throws [IcsValueException].
+         * Reads one value. [isDate] is true for `VALUE=DATE` and then the text must be exactly 8 digits; a text of
+         * 8 digits is a date anyway. A `Z` suffix gives [Utc] (also if [tzid] is set), otherwise [tzid] gives
+         * [Zoned] (an empty [tzid] is rejected), otherwise [Floating]. Second 60 (leap second) is read as 59;
+         * seconds 61 to 99 are rejected. Throws [IcsValueException].
          */
         fun parse(text: String, tzid: String? = null, isDate: Boolean = false): IcsDateTime {
             val s = text.trim()
-            if (isDate || s.length == 8) {
-                if (s.length < 8) throw IcsValueException("Not a DATE: '$text'")
-                return Date(parseDate(s.substring(0, 8), text))
-            }
+            if (isDate || s.length == 8) return Date(parseDate(s, text))
             val utc = s.endsWith("Z") || s.endsWith("z")
             val body = if (utc) s.substring(0, s.length - 1) else s
             if (body.length != 15 || (body[8] != 'T' && body[8] != 't')) throw IcsValueException("Not a DATE-TIME: '$text'")
             val dateTime = LocalDateTime.of(parseDate(body.substring(0, 8), text), parseTime(body.substring(9), text))
+            if (!utc && tzid != null && tzid.isBlank()) throw IcsValueException("Empty TZID for '$text'")
             return when {
                 utc -> Utc(dateTime.toInstant(ZoneOffset.UTC))
                 tzid != null -> Zoned(dateTime, tzid)
@@ -112,7 +116,7 @@ sealed interface IcsDateTime {
             )
 
         private fun parseDate(digits: String, original: String): LocalDate {
-            if (!digits.all { it in '0'..'9' }) throw IcsValueException("Not a DATE: '$original'")
+            if (digits.length != 8 || !digits.all { it in '0'..'9' }) throw IcsValueException("Not a DATE: '$original'")
             try {
                 return LocalDate.of(digits.substring(0, 4).toInt(), digits.substring(4, 6).toInt(), digits.substring(6, 8).toInt())
             } catch (_: java.time.DateTimeException) {
@@ -124,8 +128,9 @@ sealed interface IcsDateTime {
             if (digits.length != 6 || !digits.all { it in '0'..'9' }) throw IcsValueException("Not a TIME: '$original'")
             val hour = digits.substring(0, 2).toInt()
             val minute = digits.substring(2, 4).toInt()
-            // A leap second (60) is clamped to 59.
-            val second = minOf(digits.substring(4, 6).toInt(), 59)
+            // Only a leap second (60) is clamped to 59; LocalTime rejects 61 to 99.
+            val rawSecond = digits.substring(4, 6).toInt()
+            val second = if (rawSecond == 60) 59 else rawSecond
             try {
                 return LocalTime.of(hour, minute, second)
             } catch (_: java.time.DateTimeException) {

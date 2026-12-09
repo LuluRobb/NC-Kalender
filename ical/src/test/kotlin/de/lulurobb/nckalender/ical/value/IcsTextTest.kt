@@ -44,7 +44,7 @@ class IcsTextTest {
     @Test
     fun `value lists split at unescaped commas only`() {
         assertEquals(listOf("Work", "Planning, Q4", "Review"), IcsText.splitList("Work,Planning\\, Q4,Review"))
-        assertEquals(listOf(""), IcsText.splitList(""))
+        assertEquals(emptyList(), IcsText.splitList(""))
         assertEquals(listOf("a", ""), IcsText.splitList("a,"))
         assertEquals("Work,Planning\\, Q4", IcsText.joinList(listOf("Work", "Planning, Q4")))
     }

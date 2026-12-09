@@ -3,7 +3,7 @@ package de.lulurobb.nckalender.ical.value
 import java.time.ZoneOffset
 import java.util.Locale
 
-/** UTC-OFFSET values (RFC 5545 3.3.14) as used in `TZOFFSETFROM` and `TZOFFSETTO`. */
+/** UTC-OFFSET values (RFC 5545 3.3.14) as used in `TZOFFSETFROM` and `TZOFFSETTO` (TE-12). */
 object IcsUtcOffset {
 
     private val pattern = Regex("""([+-])(\d{2}):?(\d{2})(?::?(\d{2}))?""")
