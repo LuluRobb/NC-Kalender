@@ -21,6 +21,7 @@ import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
 import de.lulurobb.nckalender.remote.dav.FetchedObject
 import de.lulurobb.nckalender.remote.dav.MkcalendarOutcome
+import de.lulurobb.nckalender.remote.dav.MultigetEntry
 import de.lulurobb.nckalender.remote.dav.PrincipalType
 import de.lulurobb.nckalender.remote.dav.ShareSet
 import de.lulurobb.nckalender.remote.dav.Precondition
@@ -472,25 +473,49 @@ class WriteChecks {
             throw ServerCheckError("Server-Cache des Abos nicht lesbar (SERVER_CACHE geht nicht)")
         }
         expect(!cached.rights.canCreate && !cached.rights.canModify && !cached.rights.canDelete, "Abo ist beschreibbar: ${cached.rights}")
-        // The server fills the cache with a background job (cron), not at MKCOL: look for events for a short while.
+        // Count the events through the path the app uses for subscriptions (CalendarDownloader): ETag listing (calendar-query) plus
+        // multiget, both with the caching header. The server may fill the cache with a background job, so poll for up to 30 s.
         var events = 0
+        var listed = 0
         var reads = 0
+        var syncCollectionObjects = -1
+        var syncCollectionToken: String? = null
         val failures = ArrayList<String>()
         for (attempt in 1..6) {
-            when (val r = runBlocking { s1().dav.syncCollection(path, null) }) {
+            when (val r = runBlocking { s1().dav.objectEtags(path) }) {
                 is DavResult.Ok -> {
                     reads++
-                    events = r.value.changed.size
+                    listed = r.value.size
+                    events = 0
+                    if (listed > 0) {
+                        when (val m = runBlocking { s1().dav.multiget(path, r.value.map { it.href }) }) {
+                            is DavResult.Ok -> events = m.value.count { e ->
+                                e is MultigetEntry.Found && String(e.value.ics, Charsets.UTF_8).contains("BEGIN:VEVENT")
+                            }
+                            is DavResult.Failed -> failures += "multiget: " + m.failure
+                        }
+                    }
                 }
-                is DavResult.Failed -> failures += r.failure.toString()
+                is DavResult.Failed -> failures += "objectEtags: " + r.failure
             }
             if (events > 0 || attempt == 6) break
             Thread.sleep(5000)
         }
-        expect(reads > 0, "sync-collection auf dem Abo nie erfolgreich: $failures")
+        // A fact, not a failure: Nextcloud keeps no sync-changes log for subscription objects, so sync-collection is always empty.
+        when (val r = runBlocking { s1().dav.syncCollection(path, null) }) {
+            is DavResult.Ok -> {
+                syncCollectionObjects = r.value.changed.size
+                syncCollectionToken = r.value.newToken
+            }
+            is DavResult.Failed -> failures += "syncCollection: " + r.failure
+        }
+        expect(reads > 0, "ETag-Liste auf dem Abo nie erfolgreich: $failures")
         if (failures.isNotEmpty()) add("einzelne Lesefehler des Servers beim Abo: $failures (Leseversuche ok: $reads)")
-        add("ERGEBNIS: SERVER_CACHE geht technisch (Kalender, nur lesen, sync-token=${cached.syncToken != null}); Termine im Server-Cache nach bis zu 30 s: $events" +
-            (if (events == 0) " (0: der Hintergrundjob des Servers hat das Abo noch nicht geladen, das ist Sache des Servers und kein Fehler der App)" else ""))
+        add("Fakt: sync-collection auf dem Abo liefert ${if (syncCollectionObjects >= 0) "$syncCollectionObjects Objekte" else "keine Antwort"}, " +
+            "sync-token=$syncCollectionToken (der Server fuehrt fuer Abos kein Aenderungsprotokoll, die App liest Abos deshalb nicht damit)")
+        add("ERGEBNIS: SERVER_CACHE geht technisch (Kalender, nur lesen, sync-token=${cached.syncToken != null}); ETag-Liste plus multiget mit Caching-Header (Weg der App): " +
+            "$listed Objekte gelistet, $events Termine gelesen nach bis zu 30 s" +
+            (if (events == 0) " (0: der Server-Cache des Abos ist noch leer, das ist Sache des Servers und kein Fehler der App)" else ""))
         // Removing a subscription is the app's DELETE of the collection (cleanup does it again as a safety net).
         val removed = runBlocking { s1().dav.deleteCalendar(path) }.need("DELETE Abo (App)")
         expect(removed == DeleteOutcome.Deleted, "DELETE Abo: $removed")
