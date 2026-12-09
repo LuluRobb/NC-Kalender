@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026, abends (Stand am Ende der Sitzung: alle Arbeitspakete AP-01 bis AP-27 erledigt, AP-11 zurückgestellt; die MVP-Fassung ist bereit für den ersten Test gegen einen echten Server und ein echtes Gerät; vorher Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen und am Morgen fortgesetzt)
+# NC Kalender - Projektstand vom 09.12.2026, abends (Stand am Ende von Stufe 2: alle SOLL-Anforderungen bis auf FR-03 gegen Mocks gebaut und getestet, Stufe 1 (AP-01 bis AP-27) unverändert; die Prüfung gegen den echten Server folgt am Abend des 09.12.2026 mit dem Testserver des Projektinhabers; vorher Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen und am Morgen fortgesetzt)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -22,6 +22,8 @@
 | 12. Verdrahtung und zweite Emulator-Prüfung | Stand 09.12.2026 abends: alle Arbeitspakete AP-01 bis AP-26 sind committet, jeweils mit unabhängiger Durchsicht und Korrekturen (AP-11 zurückgestellt, Stufe 2). Die App ist an die echten Dienste verdrahtet (Commits c1e5476 und 762c337), Import und Aufrufe anderer Apps ("Mit NC Kalender öffnen", "Zum Kalender hinzufügen") sind vorhanden. Zweite Emulator-Prüfung auf `nck_api36` erledigt: 137 Screenshots hell und 29 dunkel (Angabe des Orchestrators, nicht aus einer Commit-Meldung); der echte Start erreicht im Hoch- und im Querformat die Einrichtung (Serveradresse). Die Design-Durchsicht ist erledigt (Zeile 14) |
 | 13. Gerätetests (AP-27) | Erledigt am 09.12.2026. Erster Lauf auf `nck_api36`: 10 Fehlschläge. Zweiter Lauf nach den Korrekturen: instrumentierte Tests der App 10 von 10 grün (Wochen-Gesten, Monats- und Tagesgesten, Start-Rauchtest), Plattform-Gerätetests 37 von 37 grün. Zwei echte Fehler gefunden und behoben: Wochenblöcke waren etwa eine Stunde zu tief gezeichnet, ein Tippen traf deshalb die freie Zeit darunter; die Zeit des langen Drückens nutzte die falsche Uhr (nur in den Tests sichtbar). Außerdem löscht der Alarm-Planer seinen PendingIntent jetzt vollständig. Lint und Release-Build sind in dieser Sitzung nicht gelaufen |
 | 14. Design-Durchsicht der zweiten Prüfung | Urteil: wirkt wie der Dummy und wie eine ruhige Android-App. Behoben: Seitenleiste und Sheets deckend, eine Feldbeschriftung eingerückt, Breitenbegrenzung 560 dp im Querformat, Wortlaut von Knöpfen, Hinweisen und Wiederholung. Geprüft mit 20 Screenshots in `emulator-shots/check3`. Offen: Die Navigationsleiste zeigt einen schwachen Schimmer der Termine dahinter, die Chipzeile der Wiederholung scrollt |
+| 15. Stufe 2 (S2-0 bis S2-8) | Stand 09.12.2026 abends: gebaut gegen Mocks und committet (632164f, 43fc267, 9c8d5a0, daf6126, fdc542b, jeweils mit unabhängiger Durchsicht und Korrekturen). Inhalt: Server-Prüflauf `:servercheck` (S2-0), Terminfarbe, Sichtbarkeit, Ortsvorschläge, Duplizieren, Teilen (S2-1), Suche (S2-2), Kalender anlegen, umbenennen, löschen und Kalender-Einstellungen (S2-3), Monats- und Wochen-Widget (S2-4), Freigaben und Abos (S2-5), Teilnehmer und Einladungen (S2-6), Änderungsbenachrichtigungen (S2-7), Englisch (S2-8, DA-04). Stand je Anforderung in Abschnitt 12. Wie bei Stufe 1 hat kein Test je einen echten Nextcloud-Server gesehen. Der Server-Prüflauf (Plan: `docs/servertest-plan.md`) läuft erst am Abend mit dem Testserver des Projektinhabers. Ergebnis der Emulator-Prüfung Stufe 2: siehe Abschnitt 1 |
+| 16. Datenbank Schema 2 | Migration von Schema 1 auf 2 in `store/src/main/sqldelight/migrations/1.sqm`: `occurrence.event_color` (Terminfarbe), `calendar.notify_changes` (Änderungsbenachrichtigungen, Standard aus), `calendar.subscription_source` (Adresse eines Abos). Getestet mit `MigrationEventColorTest` und `MigrationNotifyChangesTest`. **Der Projektinhaber soll nur die endgültige APK von Stufe 2 installieren.** Sobald ein Stand mit Schema 2 auf einem Gerät installiert ist, muss `1.sqm` eingefroren sein; jede weitere Schemaänderung kommt dann in `2.sqm` (Schema 3) |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
 
@@ -76,18 +78,18 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-**Was es pro Modul gibt (Stand am Ende der Sitzung am 09.12.2026; Testzahlen aus dem Gesamtlauf `test`, summiert aus den Ergebnisdateien: 2967 Tests, 0 Fehlschläge, 0 Fehler, 0 übersprungen; dazu 10 instrumentierte Tests der App und 37 Plattform-Gerätetests auf dem Emulator):**
+**Was es pro Modul gibt (Stand am Ende der Sitzung am 09.12.2026. Stufe 1 hatte im Gesamtlauf `test` 2967 Tests, 0 Fehlschläge, dazu 10 instrumentierte Tests der App und 37 Plattform-Gerätetests auf dem Emulator. Die Zahlen unten für `:ical`, `:remote`, `:store`, `:core`, `:platform` und `:app` sind der letzte Teillauf nach Stufe 2, nicht der Gesamtlauf; der endgültige Gesamtlauf folgt. `:model` und `:viewlogic` stehen noch auf dem Stufe-1-Wert, ihr Teillauf liegt nicht vor):**
 
 | Modul | Inhalt | Tests |
 |---|---|---|
-| `:model` | gemeinsame Domänentypen, Modelltests je Paket | 35 (Testlauf am 09.12.2026) |
-| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen (Ausnahmen werden übernommen), Import-Aufteilung mit Versionsschutz | 456 (Testlauf am 09.12.2026) |
-| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 299 (Testlauf am 09.12.2026) |
-| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 102 (Testlauf am 09.12.2026) |
-| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Testlauf am 09.12.2026) |
-| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 766 (Testlauf am 09.12.2026) |
-| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18), Fassade `NcPlatform` mit Startablauf, Neustart nach Abmelden und Wipe, Sync beim Öffnen (Verdrahtung, AP-26) | 187 (Testlauf am 09.12.2026) |
-| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Anmeldung und Berechtigungen (AP-21), Hauptansicht, Seitenleiste, Konfliktdialog (AP-22), Detail, Formular, Wiederholung (AP-23), Import und Aufrufe von außen (AP-24), Einstellungen (AP-25), Verdrahtung mit `NcPlatformAdapter` (AP-26), Debug-Galerie; `MainActivity` und `ExternalEventActivity` an den echten Diensten | 830 (Testlauf am 09.12.2026) |
+| `:model` | gemeinsame Domänentypen, Modelltests je Paket | 35 (Stufe-1-Lauf am 09.12.2026) |
+| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen (Ausnahmen werden übernommen), Import-Aufteilung mit Versionsschutz | 481 (letzter Teillauf Stufe 2) |
+| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 336 (letzter Teillauf Stufe 2) |
+| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 106 (letzter Teillauf Stufe 2) |
+| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Stufe-1-Lauf am 09.12.2026) |
+| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 860 (letzter Teillauf Stufe 2) |
+| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18), Fassade `NcPlatform` mit Startablauf, Neustart nach Abmelden und Wipe, Sync beim Öffnen (Verdrahtung, AP-26) | 199 (letzter Teillauf Stufe 2) |
+| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Anmeldung und Berechtigungen (AP-21), Hauptansicht, Seitenleiste, Konfliktdialog (AP-22), Detail, Formular, Wiederholung (AP-23), Import und Aufrufe von außen (AP-24), Einstellungen (AP-25), Verdrahtung mit `NcPlatformAdapter` (AP-26), Debug-Galerie; `MainActivity` und `ExternalEventActivity` an den echten Diensten | 934 (letzter Teillauf Stufe 2) |
 
 Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App ist verdrahtet und startet auf dem Emulator bis zur Einrichtung; ob die Anmeldung und der Abgleich gegen einen echten Nextcloud-Server funktionieren, ist nicht geprüft (Abschnitt 11, Liste "Was den echten Server oder ein Gerät braucht").
 
@@ -227,7 +229,29 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - Sollen fremde Einladungen auch nach dem Import nur lesbar bleiben? (Annahme: ja, bis Stufe 2 mit TN-03; siehe oben.)
   - Soll `x-nc-scheduling` auch bei eigenen Terminen mit Teilnehmern gesetzt werden (Import, Kalenderwechsel), damit der Server keine Mails verschickt? (Annahme: nein, nur bei fremden Einladungen.)
   - Abmelden-Dialog auch bei 0 wartenden Änderungen zeigen? (Annahme: ja, immer.)
+  - Stufe 2: Teilnehmer auch in geteilten Kalendern zulassen? (Annahme: nein, bis geprüft.)
+  - Stufe 2: Glocke (Änderungsbenachrichtigung) auch für eigene Kalender, die mit anderen geteilt sind? (Annahme: nur für Kalender, die andere mit dir geteilt haben.)
+  - Stufe 2: Einfache `http`-Abos wirklich ablehnen? (Annahme: ja, nur `https` und `webcal`.)
+  - Stufe 2: Englische Begriffe prüfen: "Busy only", "Teal", Wochennummern "W". (Annahme: so stehen lassen.)
+  - Stufe 2: Eine Serie als .ics mit allen Teilnehmern teilen, in Ordnung? (Annahme: ja.)
   - Weiter offen aus der Nachtsitzung: Spuren bei drei überlappenden Terminen (oben), Kennzeichnung nur lesbarer Termine in der Tagesliste (oben), erster Termin einer Serie mit zwei gleichwertigen Optionen (oben), Entwicklerverifizierung von Google (oben), Layout-Befund im Panel "Bedienhilfe" (oben).
+
+- **Annahmen von Stufe 2 (S2-1 bis S2-8, 09.12.2026; Format "Frage - Annahme"; umgesetzt wird die Annahme):**
+  - Terminfarbe (TE-05): Welche Farbwerte? - Annahme: CSS3-Namen im `COLOR` des Termins, die App bildet sie auf ihre Palette ab (Palette-Zuordnung in `EventColors`), damit Nextcloud und andere Programme die Farbe lesen.
+  - Sichtbarkeit (TE-06): Annahme: nur in eigenen Kalendern einstellbar, in fremden Kalendern nicht.
+  - Duplizieren (TE-09): Annahme: auch aus nur lesbaren Terminen, die Kopie landet im Standardkalender.
+  - Teilen als .ics (TE-10): Annahme: Die Datei enthält die Teilnehmer und die ganze Serie.
+  - Suche (SU-01): Annahme: pro Termin-Objekt, auch alte Termine (nicht je Vorkommen einer Serie).
+  - Widgets (WI-01 bis WI-04): Annahme: folgen dem Nachtmodus des Systems; ein Tippen auf das Widget bei offenem Formular wartet, bis das Formular geschlossen ist.
+  - Kalender-Einstellungen (KA-08): Annahme: Farbe des Geräts plus eine optionale Serverfarbe.
+  - Kalender löschen (KA-05): Annahme: Der Dialog erwähnt den Papierkorb im Webkalender.
+  - Systemkalender (Geburtstage, von Apps erzeugte): Annahme: nicht verwaltbar (kein Umbenennen, Löschen oder Teilen).
+  - Kalender-Aktionen (KA-04 bis KA-06): Annahme: warten höchstens 10 Sekunden auf einen laufenden Abgleich (`SyncGate`), danach Hinweis.
+  - Freigaben (FR-01, FR-02): Annahme: neue Freigaben sind nur lesend; bestehende Empfänger werden nie herabgestuft; andere Freigabearten werden nur lesend aufgelistet.
+  - Abonnements (FR-04, FR-05): Annahme: nur `https` und `webcal`, keine Erinnerungen, Termine aus dem Server-Zwischenspeicher, Anzeige "Zuletzt aktualisiert".
+  - Teilnehmer (TN-01 bis TN-04): Annahme: nur bei eigenen Terminen in eigenen Kalendern (geteilte Kalender bleiben ausgeblendet, bis geprüft); Organisator ist die erste Adresse des Kontos; Antworten gelten für die ganze Serie.
+  - Änderungsbenachrichtigungen (ER-08, ER-09): Annahme: nur für geteilte Kalender, Standard aus; mehr als 5 Änderungen je Kalender werden zu einer Sammelmeldung; eigene Änderungen werden am ETag-Echo und über die Activity-API erkannt.
+  - Englisch (DA-04): Annahme: folgt der Gerätesprache oder der Sprache für diese App; in Englisch folgt 12 oder 24 Stunden dem Gerät.
 
 - **To-dos (vom Projektinhaber am 09.12.2026 nach dem ersten Blick auf das Gerät festgehalten, nicht jetzt umsetzen):**
   - **App-Icon entwerfen:** ein richtiges, ordentlich aussehendes Icon (adaptiv, mit Vorder- und Hintergrund und monochromer Variante für Android 13+), statt des bisherigen Platzhalters.
@@ -335,6 +359,24 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 25b | Updates, Über die App, Lizenzen | `:app` | erledigt, committet (9f8862a), Korrekturen committet (c1e5476) |
 | 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | erledigt, committet (9174b20, c1e5476), Korrekturen committet (a6fe684, 762c337) |
 | 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | erledigt: Gesamtlauf `test` 2967 Tests grün, Debug-APK gebaut, Gerätetests und Design-Durchsicht erledigt (Abschnitt 1, Zeilen 13 und 14); Lint und Release-Build nicht gelaufen |
+
+### Stufe 2: Arbeitspakete S2-0 bis S2-8 (09.12.2026)
+
+Grundlage: `ANFORDERUNGEN.md` Abschnitt 18. Alle Pakete sind committet, jeweils mit unabhängiger Durchsicht und Korrekturen. Emulator-Prüfung und Design-Durchsicht von Stufe 2 laufen. Ergebnis der Emulator-Prüfung Stufe 2: siehe Abschnitt 1.
+
+| Paket | Titel | Anforderungen | Stand |
+|---|---|---|---|
+| S2-0 | Server-Prüflauf `:servercheck` mit Testplan | - | erledigt, committet (632164f), Korrekturen committet (9f06f73); läuft erst gegen den Testserver des Projektinhabers |
+| S2-1 | Terminfarbe, Sichtbarkeit, Ortsvorschläge, Duplizieren, Teilen | TE-04, TE-05, TE-06, TE-09, TE-10 | erledigt, committet (43fc267), Korrekturen committet (daf6126) |
+| S2-2 | Suche | SU-01, SU-02 | erledigt, committet (43fc267), Korrekturen committet (daf6126) |
+| S2-3 | Kalender anlegen, umbenennen, löschen, Kalender-Einstellungen | KA-04, KA-05, KA-06, KA-08 | erledigt, committet (43fc267), Korrekturen committet (fdc542b) |
+| S2-4 | Monats- und Wochen-Widget | WI-01 bis WI-04 | erledigt, committet (43fc267), Korrekturen committet (9c8d5a0) |
+| S2-5 | Freigaben und Abonnements | FR-01, FR-02, FR-04, FR-05 | erledigt, committet (daf6126), Korrekturen committet (fdc542b) |
+| S2-6 | Teilnehmer und Einladungen | TN-01 bis TN-04 | erledigt, committet (daf6126), Korrekturen committet (fdc542b) |
+| S2-7 | Änderungsbenachrichtigungen | ER-08, ER-09 | erledigt, committet (daf6126), Korrekturen committet (fdc542b) |
+| S2-8 | Englisch mit Sprachwahl pro App | DA-04 | erledigt, committet (fdc542b) |
+
+Nicht gebaut: FR-03 (öffentlicher Link) und alle KANN-Punkte, beides bewusst außerhalb von Stufe 2.
 
 ## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht) - historisch
 
@@ -490,3 +532,40 @@ Die vollständigen Listen mit Prüfanweisungen stehen in `docs/prototyp-ergebnis
 - **Gerät:** genaue Alarme, Neuplanung, Akku (Nr. 1 bis 5) für ER-03 bis ER-05, ER-07; Unschärfe und Akzentfarbe (Nr. 6, 7) für DA-01; .ics und "Zum Kalender hinzufügen" (Nr. 8) für IM-01, IM-03, IM-05; Update per PackageInstaller (Nr. 9) für UP-02, UP-03, UP-05; WorkManager-Takt (Nr. 10) für SY-06; Zeitzonennamen (Nr. 12) für TE-12; Rückkehr aus dem Browser (Nr. 13) für KO-02.
 - **Zusätzlich, nicht in jener Datei:** Keystore auf dem Gerät (KO-03, `KeystoreDeviceTest`), Datensicherung abgeschaltet (SE-04, Manifest und `bmgr`), Gesten mit echten Touch-Ereignissen (AN-08, GE-01 bis GE-15, `*GesturesInstrumentedTest`; Wochen-, Monats- und Tagesgesten am 09.12.2026 auf dem Emulator grün, Rest siehe Zeilen oben), Querformat und Drehen (AN-11), Neustart nach Abmelden und Wipe im eigenen Prozess (KO-06, `WiringDeviceTest`).
 - **Entscheidung des Projektinhabers nötig:** Name des öffentlichen GitHub-Repositories (UP-01), Release-Schlüssel und Signierung wie bei KeyPass Mobile (UP-02), Entwicklerverifizierung von Google (Abschnitt 5).
+
+## 12. Stand der SOLL-Anforderungen (Stufe 2)
+
+Stand: 09.12.2026, nach Commit fdc542b (Stufe 2, gebaut gegen Mocks). Grundlage: `ANFORDERUNGEN.md` (Spalte "Prio" = SOLL). Eine Zeile je SOLL-Anforderung, 26 Zeilen. Bedeutung von "Stand" wie in Abschnitt 11. "Gegen Mocks getestet" heißt: mindestens ein JVM-Test prüft das Verhalten gegen Attrappen (`FakeDavServer`, `MockWebServer`); "Prüfung nur mit Server/Gerät" heißt: der entscheidende Teil ist nicht geprüft. Kein Test hat je einen echten Nextcloud-Server gesehen; die Prüfung bringt `:servercheck` (Plan: `docs/servertest-plan.md`).
+
+Nicht in dieser Tabelle: FR-03 (öffentlicher Link) und alle KANN-Punkte, beide außerhalb von Stufe 2.
+
+**Zählung:** 14 umgesetzt und gegen Mocks getestet, 11 umgesetzt, Prüfung nur mit Server/Gerät, 1 teilweise (KA-08, ohne FR-03), 0 offen.
+
+| ID | Kurztitel | Stand | Nachweis | Was der Server oder ein Gerät noch bestätigen muss |
+|---|---|---|---|---|
+| TE-04 | Ortsvorschläge | umgesetzt und gegen Mocks getestet | `LocationSuggestions`, `EventQueries` / `EventComfortCoreTest`, `EventComfortModelTest`, `FormComfortTest` | Nur Darstellung der Auswahlliste auf dem Gerät. |
+| TE-05 | Eigene Farbe pro Termin | umgesetzt und gegen Mocks getestet | `EventColors`, `EditEngine`, `OccurrenceMaterializer` / `EventComfortCoreTest`, `MigrationEventColorTest`, `DetailComfortTest` | Dass Nextcloud und der Webkalender die geschriebenen CSS3-Farbnamen so anzeigen; Farben anderer Programme außerhalb der Palette. |
+| TE-06 | Sichtbarkeit | umgesetzt, Prüfung nur mit Server/Gerät | `EventFields`, `FormModel`, `LocalStore` / `EventComfortCoreTest`, `FormComfortTest` | Dass Nextcloud die Klasse (`CLASS`) beim Empfänger eines geteilten Kalenders wirklich als belegt oder unsichtbar zeigt (Konto 2). |
+| TE-09 | Duplizieren | umgesetzt und gegen Mocks getestet | `EventService`, `DetailModel` / `EventServiceTest`, `DetailComfortTest`, `SyncUploadTest` | Menü "Mehr" auf dem Gerät. |
+| TE-10 | Termin teilen | umgesetzt, Prüfung nur mit Server/Gerät | `EventSharing` (`:ical`), `ShareSheet`, `ShareText` / `EventComfortTest`, `DetailComfortTest` | Android-Teilen-Menü, Dateiübergabe (`share_paths.xml`) und Annahme der .ics in einer anderen App nur auf dem Gerät. |
+| TN-01 | Teilnehmer einladen | umgesetzt, Prüfung nur mit Server/Gerät | `AttendeeLines`, `EventService`, `ContactSearch`, `AttendeeSearch` / `AttendeeServiceTest`, `AttendeeEditingTest`, `ContactSearchTest`, `AttendeeSearchTest` | Dass der Server für ORGANIZER und ATTENDEE wie geschrieben Einladungen verschickt, bei Entfernen eines Teilnehmers CANCEL sendet, und die CardDAV-Kontaktsuche (Adressbuch) auf dem echten Server (Servercheck b15). Nutzersuche über Principals siehe FR-01. |
+| TN-02 | Antworten sehen | umgesetzt und gegen Mocks getestet | `Attendees`, `AttendeeViews`, `DetailModel` / `AttendeeEditingTest`, `DetailInvitationTest` | Dass die Antworten anderer (PARTSTAT) nach einem Abgleich vom Server tatsächlich ankommen. |
+| TN-03 | Auf Einladungen antworten | umgesetzt, Prüfung nur mit Server/Gerät | `EventService`, `AttendeeLines`, `DetailModel` / `AttendeeServiceTest`, `DetailInvitationTest` | Dass die Antwort (PARTSTAT) beim Organisator ankommt (Servercheck b15); Warteschlange offline ist gegen Mocks getestet. |
+| TN-04 | Fremde Einladung nur lesbar | umgesetzt und gegen Mocks getestet | `Invitations`, `EventFields`, `EventService` / `AttendeeEditingTest`, `DetailInvitationTest` | - |
+| KA-04 | Kalender anlegen und umbenennen | umgesetzt und gegen Mocks getestet | `CalendarAdminService`, `CalendarSlug`, `DavClient` (MKCALENDAR, PROPPATCH) / `CalendarAdminServiceTest`, `DavCalendarAdminTest`, `CalendarAdminModelTest` | 405 oder 409 bei vergebenem oder im Papierkorb gehaltenem Namen (Servercheck b1b), Farbformat, das Nextcloud akzeptiert. |
+| KA-05 | Kalender löschen | umgesetzt und gegen Mocks getestet | `CalendarAdminService`, `SyncGate`, `DavClient` (DELETE) / `CalendarAdminServiceTest`, `DavCalendarAdminTest`, `CalendarAdminModelTest` | Dass der gelöschte Kalender im Papierkorb von Nextcloud landet und der Dialogtext dazu stimmt (Servercheck b17). |
+| KA-06 | Verwaltung nur online | umgesetzt und gegen Mocks getestet | `OnlineActions`, `CalendarAdminService` / `CalendarAdminServiceTest`, `CalendarAdminModelTest`, `SubscriptionServiceTest` | - |
+| KA-08 | Kalender-Einstellungen | teilweise | `CalendarAdminScreens`, `CalendarAdminModel` / `CalendarAdminModelTest` | Ohne den öffentlichen Link (FR-03, nicht gebaut); Darstellung auf dem Gerät noch in der Emulator-Prüfung. |
+| FR-01 | Kalender teilen (Nutzer und Gruppen) | umgesetzt, Prüfung nur mit Server/Gerät | `CalendarSharingService`, `SharePrincipals`, `DavRequests` (principal-property-search) / `CalendarSharingServiceTest`, `DavSharingTest`, `SharingModelTest` | Dass die Principal-Suche auf dem echten Server Nutzer und Gruppen findet, und das Escaping von `+` und `%20` in den Principal-Adressen (Servercheck b11). |
+| FR-02 | Berechtigung je Freigabe | umgesetzt und gegen Mocks getestet | `CalendarSharingService`, `DavClient` (POST), `CalendarParsing` (`oc:invite`) / `CalendarSharingServiceTest`, `DavSharingTest`, `SharingModelTest` | Dass nach Ändern und Entfernen die Rechte beim Empfänger stimmen (Servercheck b12, b13). |
+| FR-04 | Abonnements anzeigen | umgesetzt, Prüfung nur mit Server/Gerät | `SubscriptionPolicy`, `SubscriptionService`, `DavClient` / `SubscriptionServiceTest`, `SubscriptionSyncTest`, `DavSharingTest` | Ob der Server die Termine eines Abos mit dem Header `X-NC-CalDAV-Webcal-Caching: On` aus seinem Zwischenspeicher liefert (Servercheck b14). Wenn nicht: Rückfall `LIST_ONLY` in `SubscriptionPolicy.STRATEGY`. |
+| FR-05 | Neues ICS-Abonnement | umgesetzt und gegen Mocks getestet | `SubscriptionService`, `DavClient` / `SubscriptionServiceTest`, `DavSharingTest`, `SharingModelTest` | Dass das Abo mit Adresse, Name und Farbe wirklich angelegt wird und im Webkalender erscheint (Servercheck b14, nur mit `subscriptionUrl`). |
+| ER-08 | Änderungsbenachrichtigungen | umgesetzt, Prüfung nur mit Server/Gerät | `ChangeNotificationService`, `ChangeNotifications`, `ActivityEntry`, `AndroidChangeNotifier` / `ChangeNotificationTest`, `ChangeNotificationModelTest`, `DavActivityTest`, `MigrationNotifyChangesTest` | Felder der echten Activity-API (`subject_rich`, `user` und `affecteduser`, `*_self`) und ihre Zuordnung zu Terminen (Servercheck b16); die Benachrichtigung selbst auf dem Gerät. |
+| ER-09 | Eigene Änderungen ohne Meldung | umgesetzt, Prüfung nur mit Server/Gerät | `ChangeNotificationService`, `SyncEngine` (ETag-Echo), `DavClient` / `ChangeNotificationTest`, `DavActivityTest` | Ob die Activity-API Änderungen aus Webkalender und anderen Geräten sicher dem eigenen Konto zuordnet (Servercheck b16); ohne diese Bestätigung ist ER-09 für fremde Geräte nicht belegt. |
+| SU-01 | Suche | umgesetzt und gegen Mocks getestet | `EventSearch`, `SearchLogic` / `EventSearchTest`, `SearchLogicTest`, `SearchModelTest` | Nur Handhabung der Tastatur auf dem Gerät. |
+| SU-02 | Trefferliste | umgesetzt und gegen Mocks getestet | `SearchItems`, `SearchScreen` / `EventSearchTest`, `SearchModelTest` | - |
+| WI-01 | Monats-Widget | umgesetzt, Prüfung nur mit Server/Gerät | `MonthWidget` (Glance), `WidgetBuilders` / `WidgetBuildersTest` | Das Zeichnen des Widgets auf dem Startbildschirm (Glance) und im Nachtmodus nur auf dem Gerät; getestet ist nur das Datenmodell. |
+| WI-02 | Wochen-Widget | umgesetzt, Prüfung nur mit Server/Gerät | `WeekWidget` (Glance), `WidgetBuilders` / `WidgetBuildersTest` | Wie WI-01. |
+| WI-03 | Widgets bleiben aktuell | umgesetzt, Prüfung nur mit Server/Gerät | `WidgetRefresher` (nur mit platziertem Widget), Mitternachtsalarm / `WidgetRefresherTest` | Aktualisierung nach Abgleich, nach eigener Änderung und um Mitternacht auf dem Gerät (Alarm, Energiesparen). |
+| WI-04 | Tippen auf das Widget | umgesetzt und gegen Mocks getestet | `WidgetIntents`, `WidgetTargets`, `MainActivity` / `WidgetTargetsTest`, `AppScreensWidgetTest` | Der echte Tipp auf dem Startbildschirm; offenes Formular wartet (Annahme in Abschnitt 5). |
+| DA-04 | Englisch | umgesetzt und gegen Mocks getestet | `AppLocale`, `generateLocaleConfig`, `strings*.xml` / `AppLocaleTest`, `TranslationCompletenessTest`, `ReminderTextFormatterEnglishTest` | Sprachwahl pro App in den Android-Einstellungen und 12/24 Stunden in Englisch nur auf dem Gerät. |
