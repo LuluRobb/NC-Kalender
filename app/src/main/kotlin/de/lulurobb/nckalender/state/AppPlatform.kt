@@ -131,6 +131,27 @@ interface AppPlatform {
      */
     fun startRelogin()
 
+    /**
+     * One-shot event "open this login URL in the browser now" (KO-02, 7.2 step 5). Emitted exactly once when a new
+     * login was started and stored; not when a stored login is continued after a restart (the `WaitingForBrowser`
+     * state still carries the URL for the "open again" button). Conflated: the last undelivered event is kept until a
+     * collector takes it. Maps to `SetupFlow.openBrowser`.
+     */
+    val openBrowser: Flow<String>
+
+    /**
+     * True when the last login ended after the server had handed out its one-time answer, but the answer is lost or
+     * could not be stored: an unused device entry may remain in the Nextcloud security settings (KO-02). Reset by the
+     * next attempt. Maps to `SetupFlow.deviceEntryMayRemain`.
+     */
+    val deviceEntryMayRemain: StateFlow<Boolean>
+
+    /** The app is visible: polling of a waiting login goes on (7.2 step 6). Maps to `SetupFlow.onForeground()`. */
+    fun onSetupForeground()
+
+    /** The app is not visible: polling stops, the login stays stored. Maps to `SetupFlow.onBackground()`. */
+    fun onSetupBackground()
+
     /** Number of changes that were not uploaded yet, for the warning of the log out dialog (KO-06). */
     suspend fun pendingChangesForLogout(): Int
 

@@ -30,9 +30,11 @@ import de.lulurobb.nckalender.model.sync.SyncReport
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.model.system.PermissionState
 import de.lulurobb.nckalender.model.update.UpdateState
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -51,7 +53,9 @@ import java.time.LocalDateTime
  *   all occurrences of the object (delete: from the given occurrence on for THIS_AND_FOLLOWING). With
  *   [changeResult] set, every change call only returns that result and changes nothing.
  * - Setup: [submitServer], [cancelLogin], [startRelogin] and [logout] move [setup] through the states the
- *   contract of [AppPlatform] describes; [completeLogin] and [failLogin] finish a login from a test.
+ *   contract of [AppPlatform] describes; [completeLogin] and [failLogin] finish a login from a test. A started login
+ *   also sends its address through [openBrowser] (once, like the real flow); [deviceEntryMayRemain] is set by
+ *   [failLogin] and reset by the next attempt.
  * - Sync: [requestSync] clears waiting changes unless offline or the login is rejected; [retryRejected] and
  *   [takeServerVersion] shrink [rejectedList].
  * There is no built-in sample data.
@@ -68,6 +72,14 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     override val permissions = MutableStateFlow(PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true))
     override val update = MutableStateFlow<UpdateState>(UpdateState.NotConfigured)
     override var versionName: String = "0.1.0-dev"
+
+    private val browserEvents = Channel<String>(Channel.CONFLATED)
+
+    /** Like the real flow: one conflated event per started login, kept until a collector takes it. */
+    override val openBrowser: Flow<String> = browserEvents.receiveAsFlow()
+
+    /** A test or a gallery scenario sets it; [submitServer], [cancelLogin] and [logout] reset it like the real flow. */
+    override val deviceEntryMayRemain = MutableStateFlow(false)
 
     /** Occurrences returned by [occurrences] (filtered by the requested range). */
     val occurrenceList = MutableStateFlow<List<Occurrence>>(emptyList())
@@ -106,6 +118,11 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     val takenServerVersions = mutableListOf<ObjectId>()
     val committedImports = mutableListOf<Pair<Long, CalendarId>>()
     var cancelLoginCalls = 0
+
+    /** Number of [onSetupForeground] and [onSetupBackground] calls, and whether the last one was the foreground. */
+    var setupForegroundCalls = 0
+    var setupBackgroundCalls = 0
+    var setupVisible = true
     var reloginCalls = 0
     var logoutCalls = 0
     var permissionRefreshes = 0
@@ -434,6 +451,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override fun submitServer(address: String) {
         submittedServers += address
+        deviceEntryMayRemain.value = false
         val relogin = currentRelogin()
         val trimmed = address.trim()
         val error = when {
@@ -445,17 +463,34 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             SetupView.EnterServer(prefill = trimmed, error = error, relogin = relogin)
         } else {
             SetupView.WaitingForBrowser(
-                loginUrl = "https://nextcloud.example.org/index.php/login/v2/flow/demo",
+                loginUrl = DEMO_LOGIN_URL,
                 expiresAt = time.now().plus(Duration.ofMinutes(LOGIN_MINUTES)),
                 relogin = relogin,
             )
         }
+        if (error == null) browserEvents.trySend(DEMO_LOGIN_URL)
     }
 
     override fun cancelLogin() {
         cancelLoginCalls++
+        deviceEntryMayRemain.value = false
         val relogin = currentRelogin()
         setup.value = SetupView.EnterServer(prefill = if (relogin) account.value?.server.orEmpty() else "", error = null, relogin = relogin)
+    }
+
+    override fun onSetupForeground() {
+        setupForegroundCalls++
+        setupVisible = true
+    }
+
+    override fun onSetupBackground() {
+        setupBackgroundCalls++
+        setupVisible = false
+    }
+
+    /** Test helper: the platform asks the UI to open [url] in the browser, as after a started login. */
+    fun emitOpenBrowser(url: String) {
+        browserEvents.trySend(url)
     }
 
     override fun startRelogin() {
@@ -475,10 +510,15 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         }
     }
 
-    /** Test helper: the running flow failed with [error] and shows the server entry again. */
-    fun failLogin(error: SetupError) {
+    /**
+     * Test helper: the running flow failed with [error] and shows the server entry again, with the stored address (a
+     * re-login) or the last submitted one. [deviceEntryMayRemain] is what the real flow reports for a lost answer.
+     */
+    fun failLogin(error: SetupError, deviceEntryMayRemain: Boolean = false) {
         val relogin = currentRelogin()
-        setup.value = SetupView.EnterServer(prefill = account.value?.server.orEmpty(), error = error, relogin = relogin)
+        this.deviceEntryMayRemain.value = deviceEntryMayRemain
+        val address = account.value?.server ?: submittedServers.lastOrNull().orEmpty()
+        setup.value = SetupView.EnterServer(prefill = address, error = error, relogin = relogin)
     }
 
     override suspend fun pendingChangesForLogout(): Int = pendingForLogout
@@ -486,6 +526,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     override suspend fun logout() {
         logoutCalls++
         reloginFlow = false
+        deviceEntryMayRemain.value = false
         account.value = null
         setup.value = SetupView.EnterServer(prefill = "", error = null, relogin = false)
         calendars.value = emptyList()
@@ -522,6 +563,9 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     companion object {
         private const val LOGIN_MINUTES = 20L
+
+        /** The login address of the fake flow, also sent through [openBrowser]. */
+        const val DEMO_LOGIN_URL = "https://nextcloud.example.org/index.php/login/v2/flow/demo"
 
         /** A sync overview with nothing to report. */
         val IDLE_OVERVIEW = SyncOverview(
