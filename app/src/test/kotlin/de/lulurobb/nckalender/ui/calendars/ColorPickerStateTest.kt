@@ -90,6 +90,16 @@ class ColorPickerStateTest {
     }
 
     @Test
+    fun `a hash is only kept at the first place and an eight digit paste takes the first six`() {
+        val state = ColorPickerState.of(blue)
+        assertEquals("12AB", state.withHex("12#AB").hex, "no second hash")
+        assertEquals("#123456", state.withHex("#12345678").hex, "#RRGGBBAA")
+        assertEquals("123456", state.withHex("12345678").hex, "RRGGBBAA")
+        assertEquals(0xFF123456.toInt(), state.withHex("#12345678").color)
+        assertEquals("#123456", state.withHex("##123456").hex)
+    }
+
+    @Test
     fun `the confirmed colour is exactly the typed hex`() {
         // The sliders round, the hex does not: 7 digit steps of the sliders would give a neighbour colour.
         for (hex in listOf("#123457", "#FEDCBA", "#010203", "#7F7F80")) {

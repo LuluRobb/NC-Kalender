@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.ui.calendars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +60,7 @@ import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.components.showsFocusRing
 import de.lulurobb.nckalender.ui.components.outlineIfLight
 import de.lulurobb.nckalender.ui.drawer.CIRCLE_MARGIN
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -88,9 +95,16 @@ data class ColorPickerState(val hue: Float, val saturation: Float, val value: Fl
 
     fun withValue(newValue: Float): ColorPickerState = fromSliders(hue, saturation, newValue.coerceIn(0f, 1f))
 
-    /** The user typed [text] into the hex field: only `#` and hex digits stay, at most 7 characters, upper case. */
+    /**
+     * The user typed or pasted [text] into the hex field: only hex digits and a `#` at the first place stay, upper case (the
+     * length does not change by that, so the cursor stays where it is). More than 6 digits, for example a pasted `#RRGGBBAA`,
+     * are cut to the first 6, so the text is at most 7 characters.
+     */
     fun withHex(text: String): ColorPickerState {
-        val clean = text.filter { it == '#' || it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }.take(HEX_MAX).uppercase(java.util.Locale.ROOT)
+        val kept = text.filter { it == '#' || it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        val hash = kept.startsWith("#")
+        val digits = kept.filter { it != '#' }.take(HEX_DIGITS)
+        val clean = ((if (hash) "#" else "") + digits).uppercase(java.util.Locale.ROOT)
         val parsed = ColorHsv.parseHex(clean) ?: return copy(hex = clean)
         val hsv = ColorHsv.toHsv(parsed)
         val grey = hsv[1] == 0f
@@ -107,7 +121,10 @@ data class ColorPickerState(val hue: Float, val saturation: Float, val value: Fl
 
     companion object {
         const val MAX_HUE = 360f
-        const val HEX_MAX = 7
+        const val HEX_DIGITS = 6
+
+        /** Length of a complete `#RRGGBB`: the hex field shows its error from this length on. */
+        const val HEX_COMPLETE = 7
 
         fun of(argb: Int): ColorPickerState {
             val hsv = ColorHsv.toHsv(argb)
@@ -201,6 +218,8 @@ private val INNER_ICON = 18.dp
 internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     var state by rememberSaveable(stateSaver = ColorPickerState.Saver) { mutableStateOf(ColorPickerState.of(initial)) }
     val focus = LocalFocusManager.current
+    // The error shows at 7 characters, or once the field was left or Done was pressed while the text is invalid.
+    var hexTouched by rememberSaveable { mutableStateOf(false) }
     val picked = state.color
     NcDialog(
         title = stringResource(R.string.calsettings_color_custom),
@@ -217,6 +236,7 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                     .fillMaxWidth()
                     .height(PREVIEW_HEIGHT)
                     .background(Color(preview), NcShapes.event)
+                    .outlineIfLight(preview, NcShapes.event, NcTheme.colors.glassSolid)
                     .padding(horizontal = 12.dp)
                     .clearAndSetSemantics { },
                 contentAlignment = Alignment.CenterStart,
@@ -258,14 +278,22 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                 onValueChange = { state = state.withHex(it) },
                 label = stringResource(R.string.colorpicker_hex),
                 placeholder = stringResource(R.string.colorpicker_hex_placeholder),
-                error = if (state.hexInvalid) stringResource(R.string.colorpicker_hex_error) else null,
+                error = if (state.hexInvalid && (state.hex.length >= ColorPickerState.HEX_COMPLETE || hexTouched)) {
+                    stringResource(R.string.colorpicker_hex_error)
+                } else {
+                    null
+                },
+                modifier = Modifier.onFocusChanged { if (!it.hasFocus && state.hexInvalid) hexTouched = true },
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Ascii,
                     imeAction = ImeAction.Done,
                 ),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (state.hexInvalid) hexTouched = true
+                    focus.clearFocus()
+                }),
             )
         }
     }
@@ -286,6 +314,11 @@ private fun PickerSlider(
     onChange: (Float) -> Unit,
 ) {
     val colors = NcTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val ring = showsFocusRing(focused, LocalInputModeManager.current.inputMode == InputMode.Keyboard)
+    // The slider runs from right to left in a right-to-left layout: the gradient of the track runs with it.
+    val stops = if (LocalLayoutDirection.current == LayoutDirection.Rtl) track.reversed() else track
     Column {
         Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = NcTheme.type.bodySmallMedium, color = colors.label2, modifier = Modifier.weight(1f))
@@ -295,6 +328,7 @@ private fun PickerSlider(
             value = value,
             onValueChange = onChange,
             valueRange = range,
+            interactionSource = interaction,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = NcTheme.dimens.touchTarget)
@@ -303,13 +337,21 @@ private fun PickerSlider(
                     stateDescription = stateText
                 },
             thumb = {
+                // The same 2 dp accent ring as the other controls while the slider has keyboard focus.
                 Box(
                     Modifier
-                        .size(THUMB)
-                        .shadow(NcTheme.elevation.el1, NcShapes.circle)
-                        .background(colors.bg, NcShapes.circle)
-                        .border(2.dp, colors.label, NcShapes.circle),
-                )
+                        .size(THUMB + 8.dp)
+                        .then(if (ring) Modifier.border(2.dp, colors.accent, NcShapes.circle) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(THUMB)
+                            .shadow(NcTheme.elevation.el1, NcShapes.circle)
+                            .background(colors.bg, NcShapes.circle)
+                            .border(2.dp, colors.label, NcShapes.circle),
+                    )
+                }
             },
             track = {
                 val shape = RoundedCornerShape(TRACK_HEIGHT / 2)
@@ -318,7 +360,7 @@ private fun PickerSlider(
                         .fillMaxWidth()
                         .height(TRACK_HEIGHT)
                         .clip(shape)
-                        .background(Brush.horizontalGradient(track), shape)
+                        .background(Brush.horizontalGradient(stops), shape)
                         .border(1.dp, colors.outline, shape),
                 )
             },
