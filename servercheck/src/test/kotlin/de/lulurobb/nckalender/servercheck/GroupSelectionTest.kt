@@ -44,4 +44,32 @@ class GroupSelectionTest {
         val pick = GroupSelection.select(listOf(group("Familie%20M", null)), "familie m")
         assertEquals(GroupSelection.Pick.Found("principal:principals/groups/Familie%20M"), pick)
     }
+
+    @Test
+    fun `a malformed escape does not throw and compares as the raw id`() {
+        val pick = GroupSelection.select(listOf(group("bad%zz", null)), "bad%zz")
+        assertEquals(GroupSelection.Pick.Found("principal:principals/groups/bad%zz"), pick)
+        assertTrue(GroupSelection.select(listOf(group("bad%", null)), "other") is GroupSelection.Pick.Skipped)
+    }
+
+    @Test
+    fun `a plus in the id is a plus and not a space`() {
+        assertEquals(
+            GroupSelection.Pick.Found("principal:principals/groups/a+b"),
+            GroupSelection.select(listOf(group("a+b", null)), "a+b"),
+        )
+        assertTrue(GroupSelection.select(listOf(group("a+b", null)), "a b") is GroupSelection.Pick.Skipped)
+    }
+
+    @Test
+    fun `a trailing slash after the id is ignored`() {
+        val pick = GroupSelection.select(listOf(group("team-a/", null)), "team-a")
+        assertEquals(GroupSelection.Pick.Found("principal:principals/groups/team-a/"), pick)
+    }
+
+    @Test
+    fun `the same principal twice counts once`() {
+        val hit = group("team-a", "Team A")
+        assertEquals(GroupSelection.Pick.Found("principal:principals/groups/team-a"), GroupSelection.select(listOf(hit, hit), "team-a"))
+    }
 }

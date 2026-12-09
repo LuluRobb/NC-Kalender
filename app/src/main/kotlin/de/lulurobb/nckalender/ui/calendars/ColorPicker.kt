@@ -135,6 +135,10 @@ data class ColorPickerState(val hue: Float, val saturation: Float, val value: Fl
         fun cleanCursor(text: String, cursor: Int): Int =
             cleanHex(text.substring(0, cursor.coerceIn(0, text.length))).length.coerceAtMost(cleanHex(text).length)
 
+        /** The selection range of the typed [text] mapped onto the cleaned text, end points as in [cleanCursor]. */
+        fun cleanSelection(text: String, selection: TextRange): TextRange =
+            TextRange(cleanCursor(text, selection.start), cleanCursor(text, selection.end))
+
         fun of(argb: Int): ColorPickerState {
             val hsv = ColorHsv.toHsv(argb)
             return ColorPickerState(hsv[0], hsv[1], hsv[2], ColorHsv.formatHex(argb))
@@ -294,10 +298,8 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                 onValueChange = {
                     val next = state.withHex(it.text)
                     state = next
-                    hexField = TextFieldValue(
-                        next.hex,
-                        TextRange(ColorPickerState.cleanCursor(it.text, it.selection.start), ColorPickerState.cleanCursor(it.text, it.selection.end)),
-                    )
+                    // Unchanged text keeps the incoming value (IME composition and selection); only a cleaned text maps the selection.
+                    hexField = if (next.hex == it.text) it else TextFieldValue(next.hex, ColorPickerState.cleanSelection(it.text, it.selection))
                     if (next.color != null) hexTouched = false
                 },
                 label = stringResource(R.string.colorpicker_hex),

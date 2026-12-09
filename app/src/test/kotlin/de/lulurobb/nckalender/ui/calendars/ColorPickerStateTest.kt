@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.calendars
 
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.text.TextRange
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 import de.lulurobb.nckalender.viewlogic.color.ColorHsv
 import org.junit.jupiter.api.Test
@@ -109,6 +110,14 @@ class ColorPickerStateTest {
         assertEquals("#1B", ColorPickerState.cleanHex("#1b"))
         assertEquals(7, ColorPickerState.cleanCursor("#12345678", 9), "cut to six digits")
         assertEquals(0, ColorPickerState.cleanCursor("", 0))
+    }
+
+    @Test
+    fun `a selection range is mapped at both ends`() {
+        // Typed "#1Z2|34|5": the selection covers "34"; the dropped Z before it moves both ends one place to the left.
+        assertEquals(TextRange(3, 5), ColorPickerState.cleanSelection("#1Z2345", TextRange(4, 6)))
+        assertEquals(TextRange(2, 2), ColorPickerState.cleanSelection("#1Z2345", TextRange(2, 2)), "a collapsed cursor stays collapsed")
+        assertEquals(TextRange(0, 6), ColorPickerState.cleanSelection("#1Z2345", TextRange(0, 99)), "ends are coerced")
     }
 
     @Test

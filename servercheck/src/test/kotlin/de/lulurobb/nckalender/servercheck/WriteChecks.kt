@@ -458,18 +458,23 @@ class WriteChecks {
      */
     private fun Facts.groupColourProbe() {
         var group: String? = null
+        var skipReason: String? = null
         val wanted = Env.config!!.shareGroup
         if (wanted == null) {
-            add("ERGEBNIS Farbe b13 Gruppe: UEBERSPRUNGEN, Schluessel shareGroup fehlt in der Konfiguration")
+            add("ERGEBNIS Farbe b13 Gruppe: UEBERSPRUNGEN (Schluessel shareGroup fehlt in der Konfiguration)")
             return
         }
         colourProbe("b13 Gruppe finden") {
             val hits = runBlocking { s1().dav.searchPrincipals(wanted) }.need("principal-property-search (Gruppe)")
             when (val pick = GroupSelection.select(hits, wanted)) {
                 is GroupSelection.Pick.Found -> group = pick.principal
-                is GroupSelection.Pick.Skipped -> throw ServerCheckError("UEBERSPRUNGEN: ${pick.reason}")
+                is GroupSelection.Pick.Skipped -> skipReason = pick.reason
             }
             "Gruppe gefunden"
+        }
+        skipReason?.let {
+            add("ERGEBNIS Farbe b13 Gruppe: UEBERSPRUNGEN ($it)")
+            return
         }
         val principal = group ?: return
         shareStage = "grp"

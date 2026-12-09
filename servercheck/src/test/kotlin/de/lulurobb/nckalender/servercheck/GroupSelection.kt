@@ -18,7 +18,7 @@ object GroupSelection {
     }
 
     fun select(hits: List<PrincipalMatch>, wanted: String): Pick {
-        val groups = hits.filter { it.type == PrincipalType.GROUP }
+        val groups = hits.filter { it.type == PrincipalType.GROUP }.distinctBy { it.principal }
         val exact = groups.filter { idOf(it.principal).equals(wanted, ignoreCase = true) || it.displayName?.trim().equals(wanted, ignoreCase = true) }
         return when {
             exact.size == 1 -> Pick.Found(exact.single().principal)
@@ -27,7 +27,12 @@ object GroupSelection {
         }
     }
 
-    /** The last path segment of a principal address, decoded (`principal:principals/groups/<id>`). */
-    private fun idOf(principal: String): String =
-        URLDecoder.decode(principal.trimEnd('/').substringAfterLast('/').replace("+", "%2B"), StandardCharsets.UTF_8)
+    /**
+     * The last path segment of a principal address, decoded (`principal:principals/groups/<id>`). A plus stays a plus, and a
+     * malformed escape leaves the raw segment instead of throwing.
+     */
+    private fun idOf(principal: String): String {
+        val raw = principal.trimEnd('/').substringAfterLast('/')
+        return runCatching { URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8) }.getOrDefault(raw)
+    }
 }
