@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.verticalScrollAxisRange
@@ -65,6 +67,7 @@ import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.grid.GridBar
+import de.lulurobb.nckalender.viewlogic.grid.GridEvent
 import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
 import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
@@ -101,6 +104,10 @@ val DefaultBottomPadding: Dp = 160.dp
  * @param days the visible days (five or seven)
  * @param shadeWeekend Saturday and Sunday are shaded, only in the week (AN-14)
  * @param ghost the event or bar that is selected: its regular block stays faded where it was (DESIGN 7)
+ * @param ghostEvent the selected event at its original position, when its time was changed: it is drawn faded there, and the
+ *   block of the layout (which already has the new time) is not drawn; null while the time is unchanged
+ * @param ghostBar the same for a selected bar of the all-day strip
+ * @param onOpenEvent the screen reader action "Termin öffnen" of a block or bar (A5); a finger opens through the gesture adapter
  * @param calendarNames names of the calendars, read to screen readers with each event
  * @param bottomPadding empty space below the 24 hours: the height of the bar at the bottom plus the plus button (AN-07)
  */
@@ -114,6 +121,9 @@ fun WeekPage(
     modifier: Modifier = Modifier,
     shadeWeekend: Boolean = days.size == 7,
     ghost: OccurrenceRef? = null,
+    ghostEvent: GridEvent? = null,
+    ghostBar: GridBar? = null,
+    onOpenEvent: (OccurrenceRef) -> Unit = {},
     calendarNames: Map<CalendarId, String> = emptyMap(),
     bottomPadding: Dp = DefaultBottomPadding,
     pageModifier: @Composable (geometry: () -> GridGeometry) -> Modifier = { Modifier },
@@ -146,9 +156,9 @@ fun WeekPage(
             Column(Modifier.fillMaxSize().then(pageModifier(provider))) {
                 DayHeaderRow(grid.days, today, geometry)
                 if (grid.barRows > 0) {
-                    AllDayStrip(grid.bars, geometry, now, zone, ghost, calendarNames)
+                    AllDayStrip(grid.bars, geometry, now, zone, ghost, ghostBar, calendarNames, onOpenEvent)
                 }
-                TimeGrid(grid, geometry, shadeWeekend, now, zone, ghost, calendarNames, Modifier.weight(1f))
+                TimeGrid(grid, geometry, shadeWeekend, now, zone, ghost, ghostEvent, calendarNames, onOpenEvent, Modifier.weight(1f))
             }
             Box(Modifier.fillMaxSize()) { selectionLayer(provider) }
         }
@@ -182,7 +192,9 @@ private fun TimeGrid(
     now: Instant,
     zone: ZoneId,
     ghost: OccurrenceRef?,
+    ghostEvent: GridEvent?,
     calendarNames: Map<CalendarId, String>,
+    onOpenEvent: (OccurrenceRef) -> Unit,
     modifier: Modifier,
 ) {
     val axis = geometry.axis
@@ -192,6 +204,11 @@ private fun TimeGrid(
         val new = (old - delta).coerceIn(0f, maxScroll())
         axis.scrollTo(new)
         old - new
+    }
+    // The gesture adapter asks this scroll state whether a fling is running when a touch starts (A1).
+    DisposableEffect(scrollable, axis) {
+        axis.scrollable = scrollable
+        onDispose { if (axis.scrollable === scrollable) axis.scrollable = null }
     }
     val description = stringResource(R.string.calendar_cd_time_axis)
     Box(
@@ -209,7 +226,7 @@ private fun TimeGrid(
             .scrollable(scrollable, Orientation.Vertical),
     ) {
         GridBackground(geometry, shadeWeekend, now, zone, Modifier.fillMaxSize())
-        EventsLayer(grid.events, geometry, now, zone, ghost = ghost, calendarNames = calendarNames)
+        EventsLayer(grid.events, geometry, now, zone, ghost = ghost, ghostOriginal = ghostEvent, calendarNames = calendarNames, onOpen = onOpenEvent)
         NowLine(geometry, now, zone, Modifier.fillMaxSize())
     }
 }
@@ -285,11 +302,14 @@ private fun AllDayStrip(
     now: Instant,
     zone: ZoneId,
     ghost: OccurrenceRef?,
+    ghostBar: GridBar?,
     calendarNames: Map<CalendarId, String>,
+    onOpenEvent: (OccurrenceRef) -> Unit,
 ) {
     val colors = NcTheme.colors
     val density = LocalDensity.current
     val texts = rememberEventTexts()
+    val openLabel = rememberOpenEventLabel()
     val line = colors.sep
     val thickness = max(1f, round(geometry.density))
     val strip = geometry.strip
@@ -299,15 +319,20 @@ private fun AllDayStrip(
             .exactSize(null, strip.allDayHeight)
             .drawBehind { drawRect(line, Offset(0f, size.height - thickness), Size(size.width, thickness)) },
     ) {
-        for (bar in bars) {
-            key(bar.ref) {
+        // The selected bar whose days were changed is drawn faded at its original days; the layout bar (new days) is under the
+        // lifted bar of the selection layer and not drawn.
+        val shownBars = bars.filter { !(ghostBar != null && it.ref == ghost) } + listOfNotNull(ghostBar)
+        for (bar in shownBars) {
+            key(bar.ref, bar === ghostBar) {
                 val box = BlockBox.barBox(strip.barRect(bar), density.density)
                 val past = EventSpan.isPast(bar.occurrence.time, now, zone)
                 val name = calendarNames[bar.occurrence.calendarId]
                 AllDayBar(
                     bar = bar,
                     past = past,
-                    faded = bar.ref == ghost,
+                    faded = bar === ghostBar || bar.ref == ghost,
+                    openLabel = openLabel,
+                    onOpen = { onOpenEvent(bar.ref) },
                     description = remember(bar, past, zone, texts, name) {
                         val occ = bar.occurrence
                         texts.describe(occ.title, occ.time, occ.location, name, occ.readOnly, occ.hasConflict, past, zone)
@@ -322,7 +347,7 @@ private fun AllDayStrip(
 }
 
 @Composable
-private fun AllDayBar(bar: GridBar, past: Boolean, faded: Boolean, description: String, modifier: Modifier) {
+private fun AllDayBar(bar: GridBar, past: Boolean, faded: Boolean, openLabel: String, onOpen: () -> Unit, description: String, modifier: Modifier) {
     val colors = NcTheme.colors
     val occurrence = bar.occurrence
     val look = remember(occurrence.color, past, colors.bg, colors.pastFade) {
@@ -340,7 +365,13 @@ private fun AllDayBar(bar: GridBar, past: Boolean, faded: Boolean, description: 
     Row(
         modifier
             .then(if (faded) Modifier.graphicsLayer { alpha = GHOST_ALPHA } else Modifier)
-            .clearAndSetSemantics { contentDescription = description }
+            .clearAndSetSemantics {
+                contentDescription = description
+                onClick(label = openLabel) {
+                    onOpen()
+                    true
+                }
+            }
             .background(look.fill, shape)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

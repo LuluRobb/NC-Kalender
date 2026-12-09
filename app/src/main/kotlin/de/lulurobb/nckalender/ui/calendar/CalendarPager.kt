@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -48,19 +49,27 @@ internal fun pagingTransition(initial: Period, target: Period, reducedMotion: Bo
  * slides and fades the old and the new page ([pagingTransition]). [content] draws one page for the period it gets.
  * [dragOffset] shifts the container sideways while a swipe is in progress (the content follows the finger damped to
  * 40 % of the way, GE-10); the gesture package supplies it, the default is no offset. It is read in the draw phase.
+ *
+ * [gestures] is the pointer input of the views (the gesture adapters). It sits on a box around the moving container, not
+ * on the pages: a pointer input below the translated layer would measure the finger relative to the page that follows it,
+ * so the swipe distance shrank with the offset it caused (a feedback loop). Here the positions are those of the page at
+ * rest, and there is exactly one handler while two pages are in transition.
  */
 @Composable
 fun CalendarPager(
     period: Period,
     modifier: Modifier = Modifier,
     dragOffset: () -> Float = { 0f },
+    gestures: Modifier = Modifier,
     content: @Composable (Period) -> Unit,
 ) {
     val reduced = NcTheme.reducedMotion
-    AnimatedContent(
-        targetState = period,
-        modifier = modifier.fillMaxSize().graphicsLayer { translationX = dragOffset() },
-        transitionSpec = { pagingTransition(initialState, targetState, reduced) },
-        label = "calendar-page",
-    ) { page -> content(page) }
+    Box(modifier.fillMaxSize().then(gestures)) {
+        AnimatedContent(
+            targetState = period,
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationX = dragOffset() },
+            transitionSpec = { pagingTransition(initialState, targetState, reduced) },
+            label = "calendar-page",
+        ) { page -> content(page) }
+    }
 }

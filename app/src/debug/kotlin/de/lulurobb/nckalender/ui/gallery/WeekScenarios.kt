@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -200,18 +201,20 @@ private fun WeekRouteScenario() {
         platform.occurrenceList.value = FakeWeek.normalWeek(LocalDate.of(2026, 12, 7)) + FakeWeek.normalWeek(LocalDate.of(2026, 12, 14))
         CalendarModel(platform, scope, time, initialMode = CalendarMode.WorkWeek(LocalDate.of(2026, 12, 7)), computeDispatcher = Dispatchers.Default)
     }
+    val probe = remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         CalendarRoute(
             model = model,
             syncHint = null,
             onMenu = {},
             onSyncHint = {},
-            onAdd = {},
-            onOpenDetail = {},
-            onOpenNewForm = { _, _, _ -> },
+            onAdd = { probe.value = "Plus-Button: ${it.start} bis ${it.end}" },
+            onOpenDetail = { probe.value = "Detail: Termin ${it.objectId.value}" },
+            onOpenNewForm = { start, end, allDay -> probe.value = "Formular: $start bis $end" + if (allDay) " (ganztägig)" else "" },
             bottomBarHeight = bottomBarHeight(),
         )
         Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(tabItems(), 0, {}) }
+        ProbeBanner(probe.value, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = bottomBarHeight() + 16.dp))
     }
 }
 

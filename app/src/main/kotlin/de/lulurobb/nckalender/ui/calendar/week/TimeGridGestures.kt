@@ -72,6 +72,17 @@ class WeekGestureController(
         return result.consume
     }
 
+    /** True while the time axis still flings: the touch that stops the fling is no tap on the grid (it is not given to the machine). */
+    val isFlinging: Boolean get() = axis.isScrolling
+
+    /** Applies an effect of a call without a pointer event, for example `AutoScroll(0)` after ending a selection by back (9.7). */
+    fun applyExternal(effect: GestureEffect) = apply(effect)
+
+    /** Stops the auto-scroll, when the touch ends or the adapter leaves the composition. */
+    fun stopAutoScroll() {
+        autoScrollSpeed = 0f
+    }
+
     private fun apply(effect: GestureEffect) {
         when (effect) {
             is GestureEffect.Haptic -> haptic(effect.kind)
@@ -94,8 +105,10 @@ class WeekGestureController(
     fun autoScrollFrame(dtMs: Long, nowMs: Long, geometry: () -> GridGeometry) {
         val speed = autoScrollSpeed
         if (speed == 0f || dtMs <= 0L) return
+        // A frame after a pause (the app was in the background) must not jump: at most 50 ms count.
+        val step = dtMs.coerceAtMost(MAX_FRAME_MS)
         val before = geometry()
-        val next = (before.scrollY + speed * dtMs / 1000f).coerceIn(0f, before.maxScrollY)
+        val next = (before.scrollY + speed * step / 1000f).coerceIn(0f, before.maxScrollY)
         axis.scrollTo(next)
         dispatch(GestureInput.Frame(nowMs), geometry())
     }
@@ -108,6 +121,9 @@ class WeekGestureController(
     companion object {
         /** The pager follows the finger by this share of its way (9.6). */
         const val SWIPE_DAMPING = 0.4f
+
+        /** The longest step of one auto-scroll frame in ms. */
+        const val MAX_FRAME_MS = 50L
     }
 }
 
@@ -126,107 +142,128 @@ class WeekGestureController(
  * [geometry] must return a fresh geometry with the current scroll offset and hour height on every call.
  */
 @Composable
-fun Modifier.timeGridGestures(controller: WeekGestureController, geometry: () -> GridGeometry): Modifier {
+fun Modifier.timeGridGestures(
+    controller: WeekGestureController,
+    enabled: () -> Boolean = { true },
+    geometry: () -> GridGeometry,
+): Modifier {
     val currentGeometry by rememberUpdatedState(geometry)
+    val currentEnabled by rememberUpdatedState(enabled)
     return pointerInput(controller) {
-        coroutineScope {
-            launch {
-                snapshotFlow { controller.autoScrollSpeed != 0f }.collectLatest { active ->
-                    if (!active) return@collectLatest
-                    var last = SystemClock.uptimeMillis()
-                    while (true) {
-                        withFrameMillis { }
-                        val now = SystemClock.uptimeMillis()
-                        controller.autoScrollFrame(now - last, now) { currentGeometry() }
-                        last = now
+        try {
+            coroutineScope {
+                launch {
+                    snapshotFlow { controller.autoScrollSpeed != 0f }.collectLatest { active ->
+                        if (!active) return@collectLatest
+                        var last = SystemClock.uptimeMillis()
+                        while (true) {
+                            withFrameMillis { }
+                            val now = SystemClock.uptimeMillis()
+                            controller.autoScrollFrame(now - last, now) { currentGeometry() }
+                            last = now
+                        }
                     }
                 }
-            }
-            awaitEachGesture {
-                val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val primary = first.id
-                val downTime = first.uptimeMillis
-                var finished = false
-                var timerArmed = true
-                var pinchPair: Pair<PointerId, PointerId>? = null
-                var afterPinch = false
-                try {
-                    controller.dispatch(GestureInput.Down(first.position.toOffset2(), downTime), currentGeometry())
-                    while (true) {
-                        val event = if (timerArmed) {
-                            val remaining = (downTime + controller.longPressMs - SystemClock.uptimeMillis()).coerceAtLeast(1L)
-                            withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
-                        } else {
-                            awaitPointerEvent(PointerEventPass.Initial)
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    // Not the page of this adapter (another view or a page in transition), or a touch that stops a fling: the touch
+                    // is no gesture of the grid. Nothing is given to the machine and nothing is consumed (A1, A7).
+                    if (!currentEnabled() || controller.isFlinging) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.none { it.pressed }) break
                         }
-                        if (event == null) {
-                            timerArmed = false
-                            val at = maxOf(SystemClock.uptimeMillis(), downTime + controller.longPressMs)
-                            controller.dispatch(GestureInput.LongPressTimeout(at), currentGeometry())
-                            continue
-                        }
-                        val changes = event.changes
-                        val allUp = changes.none { it.pressed }
-
-                        val pair = pinchPair
-                        if (pair != null) {
-                            val a = changes.firstOrNull { it.id == pair.first }
-                            val b = changes.firstOrNull { it.id == pair.second }
-                            if (a == null || b == null || !a.pressed || !b.pressed) {
-                                controller.dispatch(GestureInput.PinchEnd, currentGeometry())
-                                controller.pinchFinished()
-                                pinchPair = null
-                                afterPinch = true
+                        return@awaitEachGesture
+                    }
+                    val primary = first.id
+                    val downTime = first.uptimeMillis
+                    var finished = false
+                    var timerArmed = true
+                    var pinchPair: Pair<PointerId, PointerId>? = null
+                    var afterPinch = false
+                    try {
+                        controller.dispatch(GestureInput.Down(first.position.toOffset2(), downTime), currentGeometry())
+                        while (true) {
+                            val event = if (timerArmed) {
+                                val remaining = (downTime + controller.longPressMs - SystemClock.uptimeMillis()).coerceAtLeast(1L)
+                                withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
                             } else {
-                                controller.dispatch(GestureInput.PinchMove(a.position.toOffset2(), b.position.toOffset2()), currentGeometry())
+                                awaitPointerEvent(PointerEventPass.Initial)
                             }
-                            changes.forEach { it.consume() }
-                            if (allUp) {
-                                finished = true
-                                break
+                            if (event == null) {
+                                timerArmed = false
+                                val at = maxOf(SystemClock.uptimeMillis(), downTime + controller.longPressMs)
+                                controller.dispatch(GestureInput.LongPressTimeout(at), currentGeometry())
+                                continue
                             }
-                            continue
-                        }
-                        if (afterPinch) {
-                            if (allUp) {
-                                finished = true
-                                break
-                            }
-                            continue
-                        }
+                            val changes = event.changes
+                            val allUp = changes.none { it.pressed }
 
-                        val main = changes.firstOrNull { it.id == primary }
-                        val extra = changes.firstOrNull { it.id != primary && it.changedToDownIgnoreConsumed() }
-                        if (main != null && main.pressed && extra != null) {
-                            val claimed = controller.dispatch(
-                                GestureInput.ExtraPointerDown(main.position.toOffset2(), extra.position.toOffset2(), extra.uptimeMillis),
-                                currentGeometry(),
-                            )
-                            if (claimed) {
-                                pinchPair = primary to extra.id
+                            val pair = pinchPair
+                            if (pair != null) {
+                                val a = changes.firstOrNull { it.id == pair.first }
+                                val b = changes.firstOrNull { it.id == pair.second }
+                                if (a == null || b == null || !a.pressed || !b.pressed) {
+                                    controller.dispatch(GestureInput.PinchEnd, currentGeometry())
+                                    controller.pinchFinished()
+                                    pinchPair = null
+                                    afterPinch = true
+                                } else {
+                                    controller.dispatch(GestureInput.PinchMove(a.position.toOffset2(), b.position.toOffset2()), currentGeometry())
+                                }
                                 changes.forEach { it.consume() }
+                                if (allUp) {
+                                    finished = true
+                                    break
+                                }
+                                continue
                             }
-                            continue
-                        }
-                        if (main == null) {
-                            if (allUp) break
-                            continue
-                        }
-                        when {
-                            main.changedToUpIgnoreConsumed() -> {
-                                if (controller.dispatch(GestureInput.Up(main.position.toOffset2(), main.uptimeMillis), currentGeometry())) main.consume()
-                                finished = true
-                                break
+                            if (afterPinch) {
+                                if (allUp) {
+                                    finished = true
+                                    break
+                                }
+                                continue
                             }
-                            main.positionChangedIgnoreConsumed() -> {
-                                if (controller.dispatch(GestureInput.Move(main.position.toOffset2(), main.uptimeMillis), currentGeometry())) main.consume()
+
+                            val main = changes.firstOrNull { it.id == primary }
+                            val extra = changes.firstOrNull { it.id != primary && it.changedToDownIgnoreConsumed() }
+                            if (main != null && main.pressed && extra != null) {
+                                val claimed = controller.dispatch(
+                                    GestureInput.ExtraPointerDown(main.position.toOffset2(), extra.position.toOffset2(), extra.uptimeMillis),
+                                    currentGeometry(),
+                                )
+                                if (claimed) {
+                                    pinchPair = primary to extra.id
+                                    changes.forEach { it.consume() }
+                                }
+                                continue
+                            }
+                            if (main == null) {
+                                if (allUp) break
+                                continue
+                            }
+                            when {
+                                main.changedToUpIgnoreConsumed() -> {
+                                    if (controller.dispatch(GestureInput.Up(main.position.toOffset2(), main.uptimeMillis), currentGeometry())) main.consume()
+                                    finished = true
+                                    break
+                                }
+                                main.positionChangedIgnoreConsumed() -> {
+                                    if (controller.dispatch(GestureInput.Move(main.position.toOffset2(), main.uptimeMillis), currentGeometry())) main.consume()
+                                }
                             }
                         }
+                    } finally {
+                        if (!finished) controller.dispatch(GestureInput.Cancel, currentGeometry())
+                        // A pinch that was cancelled still stores the hour height it reached (A6); the auto-scroll never outlives a touch.
+                        if (pinchPair != null) controller.pinchFinished()
+                        controller.stopAutoScroll()
                     }
-                } finally {
-                    if (!finished) controller.dispatch(GestureInput.Cancel, currentGeometry())
                 }
             }
+        } finally {
+            controller.stopAutoScroll()
         }
     }
 }

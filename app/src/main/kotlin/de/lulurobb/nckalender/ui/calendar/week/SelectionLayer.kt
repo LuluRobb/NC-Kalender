@@ -3,11 +3,17 @@ package de.lulurobb.nckalender.ui.calendar.week
 import android.graphics.Paint as FrameworkPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -15,7 +21,14 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -46,6 +59,11 @@ import kotlin.math.min
  * [selection] is read in the draw phase, so each drag step redraws this one layer and recomposes nothing. [geometry]
  * is the page geometry provider (scroll and hour height are read at draw time as well). [draftColor] is the colour of
  * the preselected calendar (TE-15).
+ *
+ * Screen readers (A5): the layer has a node with a live region, whose state description names the selection and its time
+ * and changes with the time steps. DECISION: the accessible way to change the time of an event is the edit form (the
+ * detail view opens through the action "Termin öffnen" of a block); the drag handles are for touch only, so there is no
+ * custom action to move or resize. While a bar is selected its handles are excluded from the system back gesture (A9).
  */
 @Composable
 internal fun SelectionLayer(
@@ -62,9 +80,87 @@ internal fun SelectionLayer(
     val titleStyle = remember(type) { type.labelStrong.copy(lineHeight = 15.sp) }
     val pillStyle = remember(type) { type.captionStrong.copy(lineHeight = 18.sp) }
     val hintStyle = remember(type) { type.label.copy(lineHeight = 16.sp) }
-    val palette = SelectionPalette(colors.bg, colors.accentFill, colors.onAccent, colors.inverse, colors.onInverse, colors.isDark)
+    val paints = remember { SelectionPaints() }
+    val palette = SelectionPalette(colors.bg, colors.accentFill, colors.onAccent, colors.inverse, colors.onInverse, colors.isDark, paints)
+    val months = stringArrayResource(R.array.calendar_months_long).toList()
+    val dateFormat = stringResource(R.string.calendar_cd_date)
+    val draftFormat = stringResource(R.string.calendar_cd_selection_draft)
+    val eventFormat = stringResource(R.string.calendar_cd_selection_event)
+    val barFormat = stringResource(R.string.calendar_cd_selection_bar)
+    // Read in composition: recomposes only when the spoken text changes (a step of 15 minutes), not on every drag move.
+    val spoken by remember(selection, months, dateFormat, draftFormat, eventFormat, barFormat, draftTitle) {
+        derivedStateOf { describeSelection(selection.value, draftTitle, draftFormat, eventFormat, barFormat, dateFormat, months) }
+    }
+    Box(modifier) {
+        SelectionCanvas(selection, geometry, draftColor, measurer, draftTitle, hintText, titleStyle, pillStyle, hintStyle, palette)
+        spoken?.let { text ->
+            Box(
+                Modifier.fillMaxSize().semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    stateDescription = text.state
+                    contentDescription = text.title
+                },
+            )
+        }
+    }
+}
 
-    Canvas(modifier) {
+/** What a screen reader hears of a selection: its [title] and the [state] with the time. */
+internal class SelectionSpeech(val title: String, val state: String)
+
+/** The spoken form of [selection], null without one. The times are those of the selection now, so each step is announced. */
+internal fun describeSelection(
+    selection: ActiveSelection?,
+    draftTitle: String,
+    draftFormat: String,
+    eventFormat: String,
+    barFormat: String,
+    dateFormat: String,
+    months: List<String>,
+): SelectionSpeech? = when (selection) {
+    null -> null
+    is ActiveSelection.Draft ->
+        SelectionSpeech(draftTitle, draftFormat.format(WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)))
+    is ActiveSelection.Event -> SelectionSpeech(
+        selection.occurrence.title,
+        eventFormat.format(selection.occurrence.title, WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)),
+    )
+    is ActiveSelection.Bar -> SelectionSpeech(
+        selection.occurrence.title,
+        barFormat.format(
+            selection.occurrence.title,
+            dateFormat.format(selection.firstDay.dayOfMonth, months[selection.firstDay.monthValue - 1]),
+            dateFormat.format(selection.lastDay.dayOfMonth, months[selection.lastDay.monthValue - 1]),
+        ),
+    )
+}
+
+@Composable
+private fun SelectionCanvas(
+    selection: State<ActiveSelection?>,
+    geometry: () -> GridGeometry,
+    draftColor: Int,
+    measurer: TextMeasurer,
+    draftTitle: String,
+    hintText: String,
+    titleStyle: TextStyle,
+    pillStyle: TextStyle,
+    hintStyle: TextStyle,
+    palette: SelectionPalette,
+) {
+    val lines = remember { LineCache() }
+    val reach = with(LocalDensity.current) { HANDLE_REACH.toPx() }
+    Canvas(
+        Modifier.fillMaxSize().systemGestureExclusion { _ ->
+            // The handles of a selected bar sit at its ends, so near the screen edge: the back gesture must not take them (A9).
+            val bar = selection.value as? ActiveSelection.Bar ?: return@systemGestureExclusion Rect.Zero
+            val g = geometry()
+            val first = ChronoDays.between(g.days.first(), bar.firstDay).coerceIn(0, g.columnCount - 1)
+            val last = ChronoDays.between(g.days.first(), bar.lastDay).coerceIn(0, g.columnCount - 1)
+            val r = g.barRect(first, last, bar.row)
+            Rect(r.left - reach, r.top - reach, r.right + reach, r.bottom + reach)
+        },
+    ) {
         val current = selection.value ?: return@Canvas
         val g = geometry()
         val d = density
@@ -76,8 +172,8 @@ internal fun SelectionLayer(
                 val box = BlockBox.eventBox(lane, d, g.metrics.minBlockHeight)
                 val color = current.occurrence.color
                 clipRect(0f, g.gridTop, size.width, g.gridTop + g.viewportHeight) {
-                    drawBlock(box, color, current.occurrence.title, current.startMinute, current.endMinute, measurer, titleStyle, palette, d)
-                    drawHandles(box, color, top = true)
+                    drawBlock(box, color, current.occurrence.title, current.startMinute, current.endMinute, measurer, titleStyle, palette, d, lines)
+                    drawHandles(box, color, top = true, palette.paints)
                 }
                 drawPill(g, current.edgeMinute, measurer, pillStyle, palette, d)
             }
@@ -87,8 +183,8 @@ internal fun SelectionLayer(
                 val lane = g.blockRect(column, current.startMinute, current.endMinute, 0, 1)
                 val box = BlockBox.eventBox(lane, d, g.metrics.minBlockHeight)
                 clipRect(0f, g.gridTop - 40f * d, size.width, g.gridTop + g.viewportHeight) {
-                    drawBlock(box, draftColor, draftTitle, current.startMinute, current.endMinute, measurer, titleStyle, palette, d)
-                    drawHandles(box, draftColor, top = true)
+                    drawBlock(box, draftColor, draftTitle, current.startMinute, current.endMinute, measurer, titleStyle, palette, d, lines)
+                    drawHandles(box, draftColor, top = true, palette.paints)
                     if (current.showHint) drawHint(box, hintText, measurer, hintStyle, palette, d, size.width)
                 }
                 drawPill(g, current.edgeMinute, measurer, pillStyle, palette, d)
@@ -111,7 +207,34 @@ private class SelectionPalette(
     val hint: Color,
     val onHint: Color,
     val dark: Boolean,
+    val paints: SelectionPaints,
 )
+
+/** The paints of the selection layer, made once: a draw step (a drag frame) allocates none. */
+internal class SelectionPaints {
+    val shadow = FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG)
+    val handle = FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG)
+}
+
+/** The word-wise lines of the title of the selected block, kept while their inputs stay the same (a drag changes only the time). */
+private class LineCache {
+    private data class Key(val text: String, val style: TextStyle, val maxLines: Int, val inner: Int)
+
+    private var key: Key? = null
+    private var value: List<androidx.compose.ui.text.TextLayoutResult> = emptyList()
+
+    fun get(text: String, style: TextStyle, maxLines: Int, inner: Int, measure: () -> List<androidx.compose.ui.text.TextLayoutResult>): List<androidx.compose.ui.text.TextLayoutResult> {
+        val k = Key(text, style, maxLines, inner)
+        if (k != key) {
+            value = measure()
+            key = k
+        }
+        return value
+    }
+}
+
+/** Reach of the touch area around a handle, 22 dp (the hit area of 44). */
+private val HANDLE_REACH = 22.dp
 
 private object ChronoDays {
     fun between(from: java.time.LocalDate, to: java.time.LocalDate): Int = java.time.temporal.ChronoUnit.DAYS.between(from, to).toInt()
@@ -127,13 +250,14 @@ private fun DrawScope.drawBlock(
     titleStyle: TextStyle,
     palette: SelectionPalette,
     d: Float,
+    lines: LineCache,
 ) {
     val size = Size(box.width, box.height)
     val radius = NcShapes.event.topStart.toPx(size, this)
     val fill = Color(colorArgb)
     val ink = Color(ColorMath.inkFor(colorArgb))
     val topLeft = Offset(box.left, box.top)
-    liftShadow(topLeft, size, radius, fill, palette.dark)
+    liftShadow(topLeft, size, radius, fill, palette.dark, palette.paints)
     // Rings: 3.5 dp in the darker calendar colour, 2 dp in the page colour, then the block.
     val dark = Color(ColorMath.mix(colorArgb, 0xFF000000.toInt(), 0.30))
     drawRoundRect(dark, topLeft - Offset(3.5f * d, 3.5f * d), Size(size.width + 7f * d, size.height + 7f * d), CornerRadius(radius + 3.5f * d))
@@ -148,16 +272,16 @@ private fun DrawScope.drawBlock(
         fontSize = look.titleSizeSp.sp,
         letterSpacing = if (look.tight) (-0.01).em else titleStyle.letterSpacing,
     )
-    val titleLayout = measurer.measure(
-        text = title,
-        style = style,
-        overflow = TextOverflow.Ellipsis,
-        softWrap = look.titleLines > 1,
-        maxLines = look.titleLines,
-        constraints = Constraints(maxWidth = inner),
-    )
+    val titleLines = lines.get(title, style, look.titleLines, inner) {
+        measureLines(measurer, title, style, look.titleLines, inner.toFloat(), inner.toFloat())
+    }
     clipRect(box.left, box.top, box.right, box.bottom) {
-        drawText(titleLayout, ink, Offset(box.left + padStart, box.top + padTop))
+        var lineTop = box.top + padTop
+        for (line in titleLines) {
+            drawText(line, ink, Offset(box.left + padStart, lineTop))
+            lineTop += line.size.height
+        }
+        val titleHeight = lineTop - (box.top + padTop)
         if (look.showTime) {
             val timeLayout = measurer.measure(
                 text = WeekTimeText.minuteRange(startMinute, endMinute),
@@ -167,7 +291,7 @@ private fun DrawScope.drawBlock(
                 maxLines = 1,
                 constraints = Constraints(maxWidth = inner),
             )
-            val top = box.top + padTop + titleLayout.size.height + 1.dp.toPx()
+            val top = box.top + padTop + titleHeight + 1.dp.toPx()
             if (top + timeLayout.size.height <= box.bottom) drawText(timeLayout, ink.copy(alpha = 0.85f), Offset(box.left + padStart, top))
         }
     }
@@ -187,7 +311,7 @@ private fun DrawScope.drawBar(
     val size = Size(box.width, box.height)
     val radius = NcShapes.bar.topStart.toPx(size, this)
     val topLeft = Offset(box.left, box.top)
-    liftShadow(topLeft, size, radius, fill, palette.dark)
+    liftShadow(topLeft, size, radius, fill, palette.dark, palette.paints)
     val dark = Color(ColorMath.mix(colorArgb, 0xFF000000.toInt(), 0.30))
     drawRoundRect(dark, topLeft - Offset(3.5f * d, 3.5f * d), Size(size.width + 7f * d, size.height + 7f * d), CornerRadius(radius + 3.5f * d))
     drawRoundRect(palette.surface, topLeft - Offset(2f * d, 2f * d), Size(size.width + 4f * d, size.height + 4f * d), CornerRadius(radius + 2f * d))
@@ -204,22 +328,21 @@ private fun DrawScope.drawBar(
         drawText(layout, ink, Offset(box.left + 6f * d, box.top + (box.height - layout.size.height) / 2f))
     }
     val centerY = box.top + box.height / 2f
-    if (bar.hasStartHandle) drawHandle(Offset(box.left, centerY), colorArgb)
-    if (bar.hasEndHandle) drawHandle(Offset(box.right, centerY), colorArgb)
+    if (bar.hasStartHandle) drawHandle(Offset(box.left, centerY), colorArgb, palette.paints)
+    if (bar.hasEndHandle) drawHandle(Offset(box.right, centerY), colorArgb, palette.paints)
 }
 
 /** The two shadows of the raised block (`--lift-shadow`), stronger in the dark theme. */
-private fun DrawScope.liftShadow(topLeft: Offset, size: Size, radius: Float, fill: Color, dark: Boolean) {
+private fun DrawScope.liftShadow(topLeft: Offset, size: Size, radius: Float, fill: Color, dark: Boolean, paints: SelectionPaints) {
     val d = density
     val near = Color.Black.copy(alpha = if (dark) 0.50f else 0.10f)
     val far = Color.Black.copy(alpha = if (dark) 0.55f else 0.18f)
-    shadowedRoundRect(topLeft, size, radius, fill, blur = 4f * d * 0.6f, dy = 2f * d, shadow = near)
-    shadowedRoundRect(topLeft, size, radius, fill, blur = 24f * d * 0.6f, dy = 10f * d, shadow = far)
+    shadowedRoundRect(topLeft, size, radius, fill, blur = 4f * d * 0.6f, dy = 2f * d, shadow = near, paint = paints.shadow)
+    shadowedRoundRect(topLeft, size, radius, fill, blur = 24f * d * 0.6f, dy = 10f * d, shadow = far, paint = paints.shadow)
 }
 
-private fun DrawScope.shadowedRoundRect(topLeft: Offset, size: Size, radius: Float, fill: Color, blur: Float, dy: Float, shadow: Color) {
+private fun DrawScope.shadowedRoundRect(topLeft: Offset, size: Size, radius: Float, fill: Color, blur: Float, dy: Float, shadow: Color, paint: FrameworkPaint) {
     drawIntoCanvas { canvas ->
-        val paint = FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG)
         paint.color = fill.toArgb()
         paint.setShadowLayer(blur, 0f, dy, shadow.toArgb())
         canvas.nativeCanvas.drawRoundRect(topLeft.x, topLeft.y, topLeft.x + size.width, topLeft.y + size.height, radius, radius, paint)
@@ -227,17 +350,17 @@ private fun DrawScope.shadowedRoundRect(topLeft: Offset, size: Size, radius: Flo
 }
 
 /** Handles on the middle of the top and bottom edge (DESIGN 7). */
-private fun DrawScope.drawHandles(box: Rect2, colorArgb: Int, top: Boolean) {
-    if (top) drawHandle(Offset(box.centerX, box.top), colorArgb)
-    drawHandle(Offset(box.centerX, box.bottom), colorArgb)
+private fun DrawScope.drawHandles(box: Rect2, colorArgb: Int, top: Boolean, paints: SelectionPaints) {
+    if (top) drawHandle(Offset(box.centerX, box.top), colorArgb, paints)
+    drawHandle(Offset(box.centerX, box.bottom), colorArgb, paints)
 }
 
 /** A handle: 12 dp, white, 2 dp ring in the calendar colour, a small shadow. */
-private fun DrawScope.drawHandle(center: Offset, colorArgb: Int) {
+private fun DrawScope.drawHandle(center: Offset, colorArgb: Int, paints: SelectionPaints) {
     val r = 6.dp.toPx()
     val ring = 2.dp.toPx()
     drawIntoCanvas { canvas ->
-        val paint = FrameworkPaint(FrameworkPaint.ANTI_ALIAS_FLAG)
+        val paint = paints.handle
         paint.color = Color.White.toArgb()
         paint.setShadowLayer(3.dp.toPx() * 0.6f, 0f, 1.dp.toPx(), Color.Black.copy(alpha = 0.30f).toArgb())
         canvas.nativeCanvas.drawCircle(center.x, center.y, r, paint)

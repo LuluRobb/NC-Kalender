@@ -45,15 +45,39 @@ class WeekStyleTest {
     }
 
     @Test
-    fun `narrow means a content width of 63 dp or less`() {
+    fun `narrow means a content width of 63 dp or less and has the small title`() {
         val narrow = EventBlockLook.of(widthDp = 72f, heightDp = 120f, laneWidthDp = 75f)
         assertEquals(11f, narrow.titleSizeSp)
         assertTrue(narrow.tight)
-        assertFalse(narrow.showTime)
         val wide = EventBlockLook.of(widthDp = 73f, heightDp = 120f, laneWidthDp = 76f)
         assertEquals(12f, wide.titleSizeSp)
         assertFalse(wide.tight)
         assertTrue(wide.showTime)
+    }
+
+    @Test
+    fun `the time line goes at a content width of 44 dp or less (DESIGN 5-3), not at 63`() {
+        // Content width = block width minus 5 + 4 dp of padding.
+        assertFalse(EventBlockLook.of(widthDp = 53f, heightDp = 120f, laneWidthDp = 56f).showTime)
+        assertTrue(EventBlockLook.of(widthDp = 54f, heightDp = 120f, laneWidthDp = 57f).showTime)
+        // Narrow in the title sense, but with a time line.
+        assertTrue(EventBlockLook.of(widthDp = 60f, heightDp = 120f, laneWidthDp = 63f).showTime)
+    }
+
+    /**
+     * The sizes of the gallery scenario `week-hour-large` on a 411 dp wide phone (E1): the work week has five columns of
+     * (411 - 50) / 5 = 72.2 dp, the block 3 dp less ([BlockBox.eventBox]); "Teamrunde" 09:00 to 09:45 at 120 dp per hour is 90 dp
+     * high. It is a single lane, so it has a time line; in the week (seven columns of 51.6 dp, blocks of 48.6) it has not.
+     */
+    @Test
+    fun `a tall single lane block of the work week on a phone has the time line`() {
+        val column = (411f - 50f) / 5f
+        val look = EventBlockLook.of(widthDp = column - 3f, heightDp = 90f - 1f, laneWidthDp = column)
+        assertTrue(look.showTime)
+        assertEquals(2, look.titleLines)
+        assertEquals(11f, look.titleSizeSp)
+        val week = (411f - 50f) / 7f
+        assertFalse(EventBlockLook.of(widthDp = week - 3f, heightDp = 89f, laneWidthDp = week).showTime)
     }
 
     @Test

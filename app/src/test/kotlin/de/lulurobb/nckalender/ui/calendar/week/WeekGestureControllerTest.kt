@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.ui.calendar.GestureEnv
 import de.lulurobb.nckalender.ui.calendar.GestureEnv.Companion.FREE
 import de.lulurobb.nckalender.ui.calendar.GestureEnv.Companion.WED
 import de.lulurobb.nckalender.ui.calendar.GestureEnv.Companion.block
+import de.lulurobb.nckalender.viewlogic.gesture.GestureEffect
 import de.lulurobb.nckalender.viewlogic.gesture.GestureInput
 import de.lulurobb.nckalender.viewlogic.gesture.HapticKind
 import de.lulurobb.nckalender.viewlogic.grid.Offset2
@@ -132,5 +133,68 @@ class WeekGestureControllerTest {
         rig.send(GestureInput.Move(Offset2(FREE.x - 100f, FREE.y), 100))
         rig.send(GestureInput.Cancel)
         assertEquals(0f, rig.controller.swipeOffset)
+    }
+
+    @Test
+    fun `a tap on the draft opens the form with its range and the draft is gone (E3)`() = withRig { rig ->
+        // A long press on free time (Tuesday 8 December, 12:00) makes a draft of one hour; the finger lifts, the draft stays.
+        rig.send(GestureInput.Down(FREE, 0))
+        rig.send(GestureInput.LongPressTimeout(400))
+        rig.send(GestureInput.Up(FREE, 450))
+        assertTrue(rig.env.model.selection.value != null)
+        // A tap in the middle of the draft (12:00 to 13:00 is y = 376 to 436) asks the app for the form.
+        val middle = Offset2(FREE.x, 406f)
+        rig.send(GestureInput.Down(middle, 1000))
+        assertTrue(rig.send(GestureInput.Up(middle, 1040)))
+        assertEquals(
+            listOf(Triple(LocalDateTime.of(2026, 12, 8, 12, 0), LocalDateTime.of(2026, 12, 8, 13, 0), false)),
+            rig.forms,
+        )
+        assertEquals(null, rig.env.model.selection.value)
+    }
+
+    @Test
+    fun `a frame after a long pause scrolls by at most 50 ms of the speed (A3)`() = withRig { rig ->
+        rig.send(GestureInput.Down(WED, 0))
+        rig.send(GestureInput.LongPressTimeout(400))
+        val g = rig.env.geometry()
+        rig.send(GestureInput.Move(Offset2(WED.x, g.gridTop + g.viewportHeight - 5f), 500))
+        val speed = rig.controller.autoScrollSpeed
+        assertTrue(speed > 0f)
+        val before = rig.axis.explicitScroll
+        // Three seconds after the last frame (the app was in the background): the step is 50 ms, not 3 s.
+        rig.controller.autoScrollFrame(3_000, 3_500) { rig.env.geometry() }
+        val after = rig.axis.explicitScroll!!
+        assertTrue(after - (before ?: g.scrollY) <= speed * 0.05f + 0.01f, "jumped by ${after - (before ?: g.scrollY)}")
+    }
+
+    @Test
+    fun `effects of a call without a pointer event are applied, the auto-scroll can be stopped (A3)`() = withRig { rig ->
+        rig.controller.applyExternal(GestureEffect.AutoScroll(120f))
+        assertEquals(120f, rig.controller.autoScrollSpeed)
+        rig.controller.applyExternal(GestureEffect.AutoScroll(0f))
+        assertEquals(0f, rig.controller.autoScrollSpeed)
+        rig.controller.applyExternal(GestureEffect.AutoScroll(80f))
+        rig.controller.stopAutoScroll()
+        assertEquals(0f, rig.controller.autoScrollSpeed)
+    }
+
+    @Test
+    fun `a running fling of the time axis is known to the adapter (A1)`() = withRig { rig ->
+        assertFalse(rig.controller.isFlinging)
+        val flinging = object : androidx.compose.foundation.gestures.ScrollableState {
+            override val isScrollInProgress: Boolean = true
+            override val canScrollForward: Boolean = true
+            override val canScrollBackward: Boolean = true
+            override fun dispatchRawDelta(delta: Float): Float = delta
+            override suspend fun scroll(
+                scrollPriority: androidx.compose.foundation.MutatePriority,
+                block: suspend androidx.compose.foundation.gestures.ScrollScope.() -> Unit,
+            ) = Unit
+        }
+        rig.axis.scrollable = flinging
+        assertTrue(rig.controller.isFlinging)
+        rig.axis.scrollable = null
+        assertFalse(rig.controller.isFlinging)
     }
 }

@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.calendar.week
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -38,6 +39,12 @@ class TimeAxisState(
         private set
 
     internal var explicitScroll: Float? by mutableStateOf(explicitScroll)
+
+    /** The scroll state of the visible time grid, registered by it: tells the gesture adapter that a fling is running. */
+    internal var scrollable: ScrollableState? = null
+
+    /** True while the time grid scrolls or flings. A touch that starts then only stops the fling (A1). */
+    val isScrolling: Boolean get() = scrollable?.isScrollInProgress == true
 
     /** Sets the hour height (clamped to 14..160 dp). The scroll offset stays as it is; a zoom gesture adjusts it. */
     fun setHourHeight(dp: Float) {

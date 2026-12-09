@@ -92,6 +92,9 @@ sealed interface UiMessage {
     /** The undo failed with an unexpected error (the platform threw). */
     data object UndoFailed : UiMessage
 
+    /** A change made by a gesture failed with an unexpected error (the platform threw); the change is dropped. */
+    data object ChangeFailed : UiMessage
+
     companion object {
         const val PLAIN_MILLIS: Long = 4_000
         const val UNDO_MILLIS: Long = 8_000
@@ -127,6 +130,7 @@ fun UiMessage.text(): String = when (this) {
     UiMessage.Synced -> stringResource(R.string.msg_synced)
     UiMessage.ServerUnreachable -> stringResource(R.string.msg_server_unreachable)
     UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)
+    UiMessage.ChangeFailed -> stringResource(R.string.calendar_change_failed)
 }
 
 @Composable

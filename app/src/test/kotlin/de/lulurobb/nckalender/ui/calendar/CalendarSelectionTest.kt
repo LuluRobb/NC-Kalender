@@ -214,12 +214,15 @@ class CalendarSelectionTest {
     }
 
     @Test
-    fun `the saved time stays in the layout until the data arrives or the override expires`() = withEnv(block(1, 9)) { env ->
+    fun `the saved time stays in the layout until the data arrives or the safety timer expires`() = withEnv(block(1, 9)) { env ->
         env.platform.changeResult = ChangeResult.Saved(UndoToken(7))
         env.dragEvent(WED, dy = 60f)
         env.model.endSelection()
         assertEquals(11 * 60, env.model.state.value.page!!.grid!!.events.single().placement.startMinute)
-        advanceTimeBy(2_500)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(11 * 60, env.model.state.value.page!!.grid!!.events.single().placement.startMinute)
+        advanceTimeBy(5_500)
         runCurrent()
         assertEquals(10 * 60, env.model.state.value.page!!.grid!!.events.single().placement.startMinute)
         assertEquals(UiMessage.EventChanged(UndoToken(7)), env.messages.message.value)

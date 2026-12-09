@@ -13,8 +13,10 @@ import kotlin.math.sqrt
  * How the text of an event block is laid out for a block of a given size (DESIGN 5.3 and the final container queries of
  * the click-dummy). The queries compare the content box, that is the block size minus the padding: one title line up to a
  * content height of 34 dp or a content width of 20 dp or less, four lines from a content height of 90 dp, else two; the
- * time line only above a content height of 50 and a content width above 63 dp; title 11 with letter spacing -0.01 em at a
- * content width of 63 dp or less. Padding is 2 / 4 / 2 / 5 dp (top, end, bottom, start), 2 / 1 / 2 / 2 dp in a lane under
+ * time line only above a content height of 50 and a content width above 44 dp (DESIGN 5.3: "schmal, unter 44 breit: ohne
+ * Uhrzeit"; the dummy's last query hides it already at 63 dp, which on a 411 dp phone removes the time from every block of
+ * the work week, so the text of DESIGN 5.3 wins, E1); title 11 with letter spacing -0.01 em at a content width of 63 dp or
+ * less. Words are never broken inside ([WordWrap]). Padding is 2 / 4 / 2 / 5 dp (top, end, bottom, start), 2 / 1 / 2 / 2 dp in a lane under
  * 44 dp. Sizes in dp.
  */
 data class EventBlockLook(
@@ -33,6 +35,9 @@ data class EventBlockLook(
         const val NO_TIME_HEIGHT_DP = 50f
         const val FOUR_LINES_HEIGHT_DP = 90f
         const val NARROW_WIDTH_DP = 63f
+
+        /** At this content width or less the time line is dropped (DESIGN 5.3). */
+        const val NO_TIME_WIDTH_DP = 44f
         const val VERY_NARROW_WIDTH_DP = 20f
         const val NARROW_LANE_DP = 44f
 
@@ -55,7 +60,7 @@ data class EventBlockLook(
                 },
                 titleSizeSp = if (narrow) 11f else 12f,
                 tight = narrow,
-                showTime = contentHeight > NO_TIME_HEIGHT_DP && !narrow,
+                showTime = contentHeight > NO_TIME_HEIGHT_DP && contentWidth > NO_TIME_WIDTH_DP,
                 padStartDp = padStart,
                 padTopDp = padTop,
                 padEndDp = padEnd,

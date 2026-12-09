@@ -14,11 +14,14 @@ import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.CalendarMode
 import de.lulurobb.nckalender.state.SelectionHandler
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.calendar.month.MonthData
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 import de.lulurobb.nckalender.viewlogic.gesture.ActiveSelection
 import de.lulurobb.nckalender.viewlogic.gesture.EndReason
+import de.lulurobb.nckalender.viewlogic.gesture.GestureEffect
 import de.lulurobb.nckalender.viewlogic.gesture.GestureInput
 import de.lulurobb.nckalender.viewlogic.gesture.GestureResult
+import de.lulurobb.nckalender.viewlogic.month.MonthGeometry
 import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
 import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.LaneLayout
@@ -29,6 +32,8 @@ import de.lulurobb.nckalender.viewlogic.period.PeriodSelection
 import de.lulurobb.nckalender.viewlogic.period.PeriodTitle
 import de.lulurobb.nckalender.viewlogic.period.Periods
 import de.lulurobb.nckalender.viewlogic.period.TodayAction
+import de.lulurobb.nckalender.viewlogic.period.NewEventTimes
+import de.lulurobb.nckalender.viewlogic.period.NewEventDefaults
 import de.lulurobb.nckalender.viewlogic.period.TodayState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -57,9 +63,15 @@ import kotlin.math.roundToInt
 
 /**
  * The data of one period for the views: the occurrences of its data span and, for the week types, the lane and
- * bar layout of `:viewlogic` (AN-10, AN-12). [grid] is null for month and day, whose layouts come with their packages.
+ * bar layout of `:viewlogic` (AN-10, AN-12). [grid] is null for month and day; the month has its bar inputs in [month],
+ * the day list is built from [occurrences] and the clock by the page (it changes every minute).
  */
-data class PageData(val period: Period, val occurrences: List<Occurrence>, val grid: WeekGridLayout?)
+data class PageData(
+    val period: Period,
+    val occurrences: List<Occurrence>,
+    val grid: WeekGridLayout?,
+    val month: MonthData? = null,
+)
 
 /**
  * Everything the calendar views need to draw one frame (9.6). [pages] holds the visible period and its two
@@ -144,6 +156,15 @@ class CalendarModel(
 
     private val mutableState = MutableStateFlow(initialState(initialMode))
     private val selectionPart = CalendarSelectionPart(platform, scope, time, messages) { pageFromGesture(it) }
+    private val browsePart = CalendarBrowsePart(
+        platform = platform,
+        time = time,
+        selectDay = ::selectDay,
+        openDay = ::openDay,
+        pageBy = ::pageFromGesture,
+        selectedDay = { selectedDay(mutableState.value.mode) },
+        daysWithEvents = { mutableState.value.page?.month?.daysWithEvents ?: emptySet() },
+    )
 
     /** The state for the views. */
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
@@ -151,8 +172,20 @@ class CalendarModel(
     /** The draft, event or bar to draw, null without one (GE-02, GE-03, GE-09). Separate from [state], it changes while dragging. */
     val selection: StateFlow<ActiveSelection?> get() = selectionPart.selection
 
+    /** The optimistic times that the layout applies before the data arrives (9.7): for tests. */
+    internal val pendingOverrides: StateFlow<Map<OccurrenceRef, EventTime>> get() = selectionPart.overrides
+
     /** The open question "which events of the series?" (WH-05), null without one. */
     val seriesQuestion: StateFlow<SeriesQuestion?> get() = selectionPart.seriesQuestion
+
+    /**
+     * The effects for the screen of calls without a pointer event: ending a selection by back, tab, background or a view
+     * change can stop the auto-scroll or give a haptic. The route hands them to the gesture adapter.
+     */
+    val gestureEffects: SharedFlow<GestureEffect> get() = selectionPart.effects
+
+    /** The days that are dragged over in the month (GE-07), first and last day in order; null without a drag. */
+    val dayRange: StateFlow<Pair<LocalDate, LocalDate>?> get() = browsePart.range
 
     init {
         scope.launch { platform.settings.collect(::onSettings) }
@@ -198,6 +231,7 @@ class CalendarModel(
     fun setMode(mode: CalendarMode) {
         if (mode == mutableState.value.mode) return
         selectionPart.end(EndReason.VIEW_CHANGE)
+        browsePart.cancel()
         pendingSwitch?.cancel()
         pendingTarget = null
         commitMode(mode)
@@ -228,6 +262,7 @@ class CalendarModel(
     private fun navigate(mode: CalendarMode) {
         if (mode == mutableState.value.mode && pendingTarget == null) return
         selectionPart.end(EndReason.VIEW_CHANGE)
+        browsePart.cancel()
         pendingSwitch?.cancel()
         if (mode.period in mutableState.value.pages) {
             pendingTarget = null
@@ -281,7 +316,29 @@ class CalendarModel(
         applySelection(Periods.leaveDay(Period.Day(day.date)))
     }
 
+    /** Tap on a day of the month (GE-05): the day gets the tinted circle. Nothing happens outside the month view. */
+    fun selectDay(day: LocalDate) {
+        val mode = mutableState.value.mode as? CalendarMode.Month ?: return
+        if (mode.selected == day) return
+        mutableState.update { it.copy(mode = mode.copy(selected = day)) }
+    }
+
     private fun selectedDay(mode: CalendarMode): LocalDate? = (mode as? CalendarMode.Month)?.selected
+
+    /**
+     * The times of the plus button (GE-08): the day is the selected one of the month, the shown day in the day view, in the
+     * week views today when it is visible, else the first visible day; the start is the next full hour, the length the
+     * default duration (ES-04). The caller opens the form with them after it ended a selection.
+     */
+    fun plusButtonTimes(): NewEventTimes {
+        val current = mutableState.value
+        return NewEventDefaults.plusButton(
+            current.period,
+            selectedDay(current.mode),
+            time.localNow(),
+            platform.settings.value.defaultDurationMinutes,
+        )
+    }
 
     /** The page effect of a swipe: no selection exists then, so nothing has to end first. */
     private fun pageFromGesture(delta: Int) {
@@ -324,8 +381,32 @@ class CalendarModel(
 
     fun detachGeometry(provider: () -> GridGeometry) = selectionPart.detachGeometry(provider)
 
+    /**
+     * Feeds one input of the month adapter (9.7, GE-05 to GE-07, GE-10): selecting a day, opening the day view, the day range
+     * and paging are applied here; the result holds what the adapter does (haptics, swipe offset, opening the form).
+     * [geometry] is the month page of this very moment, [densityPx] the display density.
+     */
+    fun onMonthInput(input: GestureInput, geometry: MonthGeometry, densityPx: Float): GestureResult =
+        browsePart.onMonthInput(input, geometry, densityPx)
+
+    /** Feeds one input of the day adapter: the swipe to the neighbouring day (GE-10, AN-19), nothing else. */
+    fun onDayInput(input: GestureInput, densityPx: Float): GestureResult = browsePart.onDayInput(input, densityPx)
+
     /** Ends the selection for [reason]: a draft is dropped, an unchanged event just ends, a changed one is saved (GE-01, GE-03). */
     fun endSelection(reason: EndReason) = selectionPart.end(reason)
+
+    /**
+     * Ends the selection for [reason] and runs [action] afterwards: at once, or, when the change of a recurring event asks the
+     * series question first (WH-05), after the question was answered or cancelled. The menu and the plus button use it, so
+     * they do not navigate away from an open question (9.7).
+     */
+    fun endSelectionThen(reason: EndReason, action: () -> Unit) {
+        selectionPart.end(reason)
+        selectionPart.whenSettled(action)
+    }
+
+    /** The undo of a change was done ("Rückgängig"): a pending optimistic time is dropped, the data delivers the old one. */
+    fun onChangeUndone() = selectionPart.onUndone()
 
     /** Answer of the series question (WH-05). */
     fun answerSeriesQuestion(scope: SeriesScope) = selectionPart.answer(scope)
@@ -424,7 +505,10 @@ class CalendarModel(
         var delivered = false
         // A failing source must not crash the app: the last data stays, a source that never delivered shows an empty period.
         val source = platform.occurrences(from, to)
-            .onEach { delivered = true }
+            .onEach {
+                delivered = true
+                selectionPart.onOccurrences(it)
+            }
             .catch { if (!delivered) emit(emptyList()) }
         return scope.launch {
             combine(source, hidden, minVisual, overrides) { occurrences, hiddenIds, minutes, changed ->
@@ -432,7 +516,7 @@ class CalendarModel(
             }
                 // Only the newest input is built: a pinch or a drag can deliver faster than a layout is computed.
                 .conflate()
-                .map { inputs -> buildPage(period, inputs.occurrences, inputs.minVisualMinutes, zone, inputs.overrides) }
+                .map { inputs -> buildPage(period, inputs.occurrences, inputs.minVisualMinutes, zone, inputs.overrides, weekStart) }
                 .flowOn(computeDispatcher)
                 .conflate()
                 .collect { data ->
@@ -459,12 +543,14 @@ class CalendarModel(
             minVisualMinutes: Int,
             zone: ZoneId,
             overrides: Map<OccurrenceRef, EventTime>,
+            weekStart: WeekStart,
         ): PageData {
             val grid = when (period) {
                 is Period.WorkWeek, is Period.Week -> WeekGridLayout.build(period.days, occurrences, zone, minVisualMinutes, overrides)
                 is Period.Month, is Period.Day -> null
             }
-            return PageData(period, occurrences, grid)
+            val month = (period as? Period.Month)?.let { MonthData.build(it.month, weekStart, occurrences, zone) }
+            return PageData(period, occurrences, grid, month)
         }
     }
 }

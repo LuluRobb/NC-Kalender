@@ -106,7 +106,7 @@ internal object Scenarios {
         Scenario("menu", "Überlagerungen", "Menü (drei Punkte)") { MenuScenario() },
         Scenario("snackbar", "Überlagerungen", "Snackbar und Tooltip") { SnackbarScenario() },
         Scenario("app-root", "Gerüst", "AppRoot: Routen, Zurück, Snackbar, Überlagerungen") { AppRootScenario() },
-    ) + WeekScenarios.all
+    ) + WeekScenarios.all + MonthDayScenarios.all
 
     fun find(id: String): Scenario? = all.firstOrNull { it.id == id }
 }
@@ -340,8 +340,8 @@ private fun ChipsScenario() = GalleryPage("Chips, Pillen, Umschalter") {
             NcChoiceChip("Gesperrt", selected = false, onClick = {}, enabled = false)
         }
     }
-    Demo("Kalender-Chips in einer scrollbaren Reihe") {
-        NcChipRow(Modifier.padding(horizontal = 0.dp)) {
+    Demo("Kalender-Chips in einer scrollbaren Reihe", fullWidth = true) {
+        NcChipRow {
             FakeData.demoCalendars.take(5).forEachIndexed { i, cal ->
                 NcCalendarChip(cal.name, Color(cal.color), calendar == i, { calendar = i })
             }
