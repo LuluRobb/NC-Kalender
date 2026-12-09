@@ -7,7 +7,7 @@ import de.lulurobb.nckalender.model.event.RecurrenceEnd
 import de.lulurobb.nckalender.model.event.RecurrenceSpec
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDateTime
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,7 +25,7 @@ class InsertIntentMapperTest {
     private fun map(vararg extras: Pair<String, Any?>) = InsertIntentMapper.map(mapOf(*extras), berlin, now)
 
     @Test
-    fun `title, description, location and times of a timed event are taken over in the device zone`() {
+    fun `title, description, location and times of a timed event are taken over as instants`() {
         val request = map(
             "title" to "Dentist",
             "description" to "Bring the card",
@@ -37,18 +37,28 @@ class InsertIntentMapperTest {
         assertEquals("Dentist", request.title)
         assertEquals("Bring the card", request.description)
         assertEquals("Main Street 1", request.location)
-        // 08:00 UTC is 09:00 in Berlin (CET).
-        assertEquals(LocalDateTime.parse("2026-03-10T09:00"), request.start)
-        assertEquals(LocalDateTime.parse("2026-03-10T10:30"), request.end)
+        assertEquals(Instant.parse("2026-03-10T08:00:00Z"), request.start)
+        assertEquals(Instant.parse("2026-03-10T09:30:00Z"), request.end)
+        assertNull(request.firstDay)
         assertFalse(request.allDay)
         assertEquals(RecurrenceChoice.None, request.recurrence)
+    }
+
+    @Test
+    fun `a time in the hour that happens twice keeps its instant`() {
+        // 2026-10-25: summer time ends at 03:00 CEST, so 02:30 Berlin is 00:30Z (CEST) and 01:30Z (CET). Both must survive.
+        val first = map("beginTime" to millis("2026-10-25T00:30:00Z"))
+        val second = map("beginTime" to millis("2026-10-25T01:30:00Z"))
+
+        assertEquals(Instant.parse("2026-10-25T00:30:00Z"), first.start)
+        assertEquals(Instant.parse("2026-10-25T01:30:00Z"), second.start)
     }
 
     @Test
     fun `a missing end is left out so the form uses the default duration`() {
         val request = map("beginTime" to millis("2026-03-10T08:00:00Z"))
 
-        assertEquals(LocalDateTime.parse("2026-03-10T09:00"), request.start)
+        assertEquals(Instant.parse("2026-03-10T08:00:00Z"), request.start)
         assertNull(request.end)
     }
 
@@ -81,27 +91,28 @@ class InsertIntentMapperTest {
         )
 
         assertTrue(request.allDay)
-        assertEquals(LocalDateTime.parse("2026-12-24T00:00"), request.start)
-        assertEquals(LocalDateTime.parse("2026-12-26T00:00"), request.end)
+        assertEquals(LocalDate.of(2026, 12, 24), request.firstDay)
+        assertEquals(LocalDate.of(2026, 12, 26), request.lastDay)
+        assertNull(request.start)
     }
 
     @Test
-    fun `an all-day event of one day has no end`() {
+    fun `an all-day event of one day has no last day`() {
         val exclusive = map("allDay" to true, "beginTime" to millis("2026-12-24T00:00:00Z"), "endTime" to millis("2026-12-25T00:00:00Z"))
         val same = map("allDay" to true, "beginTime" to millis("2026-12-24T00:00:00Z"), "endTime" to millis("2026-12-24T00:00:00Z"))
         val none = map("allDay" to true, "beginTime" to millis("2026-12-24T00:00:00Z"))
 
-        assertNull(exclusive.end)
-        assertNull(same.end)
-        assertNull(none.end)
-        assertEquals(LocalDateTime.parse("2026-12-24T00:00"), none.start)
+        assertNull(exclusive.lastDay)
+        assertNull(same.lastDay)
+        assertNull(none.lastDay)
+        assertEquals(LocalDate.of(2026, 12, 24), none.firstDay)
     }
 
     @Test
     fun `an all-day end at another time of the day names the last day itself`() {
         val request = map("allDay" to true, "beginTime" to millis("2026-12-24T00:00:00Z"), "endTime" to millis("2026-12-26T23:59:59Z"))
 
-        assertEquals(LocalDateTime.parse("2026-12-26T00:00"), request.end)
+        assertEquals(LocalDate.of(2026, 12, 26), request.lastDay)
     }
 
     @Test
@@ -112,7 +123,7 @@ class InsertIntentMapperTest {
             now,
         )
 
-        assertEquals(LocalDateTime.parse("2026-12-24T00:00"), west.start)
+        assertEquals(LocalDate.of(2026, 12, 24), west.firstDay)
     }
 
     @Test
@@ -156,18 +167,54 @@ class InsertIntentMapperTest {
             "allDay" to "false",
         )
         assertEquals("Typed", request.title)
-        assertEquals(LocalDateTime.parse("2026-03-10T09:00"), request.start)
-        assertEquals(LocalDateTime.parse("2026-03-10T10:00"), request.end)
+        assertEquals(Instant.parse("2026-03-10T08:00:00Z"), request.start)
+        assertEquals(Instant.parse("2026-03-10T09:00:00Z"), request.end)
         assertFalse(request.allDay)
 
         val strange = map("title" to 42, "description" to listOf("x"), "eventLocation" to null, "beginTime" to "soon", "endTime" to true, "allDay" to 1, "rrule" to 7)
         assertNull(strange.title)
         assertNull(strange.description)
         assertNull(strange.location)
-        assertNull(strange.start)
-        assertNull(strange.end)
+        assertNull(strange.firstDay)
+        assertNull(strange.lastDay)
         assertTrue(strange.allDay)
         assertEquals(RecurrenceChoice.None, strange.recurrence)
+    }
+
+    @Test
+    fun `times before 1970 or after 2100 and numbers that are not finite are dropped`() {
+        val begin = millis("2026-03-10T08:00:00Z")
+        val before = map("beginTime" to -1L)
+        val after = map("beginTime" to millis("2100-01-01T00:00:01Z"))
+        val huge = map("beginTime" to Long.MAX_VALUE, "endTime" to Long.MIN_VALUE)
+        val nan = map("beginTime" to Double.NaN, "endTime" to Double.POSITIVE_INFINITY)
+        val floatInfinity = map("beginTime" to Float.NEGATIVE_INFINITY)
+        val textual = map("beginTime" to "99999999999999999999999")
+        val endOutOfRange = map("beginTime" to begin, "endTime" to millis("2101-01-01T00:00:00Z"))
+        val fractional = map("beginTime" to begin.toDouble())
+
+        assertNull(before.start)
+        assertNull(after.start)
+        assertNull(huge.start)
+        assertNull(huge.end)
+        assertNull(nan.start)
+        assertNull(nan.end)
+        assertNull(floatInfinity.start)
+        assertNull(textual.start)
+        assertEquals(Instant.ofEpochMilli(begin), endOutOfRange.start)
+        assertNull(endOutOfRange.end)
+        assertEquals(Instant.ofEpochMilli(begin), fractional.start)
+        // The edges of the range are in.
+        assertEquals(Instant.EPOCH, map("beginTime" to 0L).start)
+        assertEquals(Instant.parse("2100-01-01T00:00:00Z"), map("beginTime" to millis("2100-01-01T00:00:00Z")).start)
+    }
+
+    @Test
+    fun `an all-day request with a time out of range has no day`() {
+        val request = map("allDay" to true, "beginTime" to Long.MAX_VALUE)
+
+        assertTrue(request.allDay)
+        assertNull(request.firstDay)
     }
 
     @Test
@@ -178,7 +225,7 @@ class InsertIntentMapperTest {
         assertNull(request.description)
         assertNull(request.start)
         assertFalse(request.allDay)
-        assertEquals(InsertEventRequest(null, null, null, null, null, false, RecurrenceChoice.None), map())
+        assertEquals(InsertEventRequest(null, null, null, false, null, null, null, null, RecurrenceChoice.None), map())
     }
 
     @Test

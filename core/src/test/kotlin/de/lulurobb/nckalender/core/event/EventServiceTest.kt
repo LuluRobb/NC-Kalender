@@ -128,10 +128,41 @@ class EventServiceCreateTest {
     }
 
     @Test
-    fun `a reminder of the wrong kind for the event is left out`() = runTest {
+    fun `a reminder of the wrong kind for the event is converted to the nearest one`() = runTest {
         withEvents { e ->
+            // "1 day before at 18:00" on a timed event: one day before; "1 day before" on an all-day event: the day before at 9:00.
             e.service.createEvent(e.fields(reminders = listOf(ReminderSpec.AllDayAt(1, LocalTime.of(18, 0)))))
-            assertFalse("VALARM" in e.text(e.allObjects().single()))
+            val allDay = EventTime.AllDay(LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 10))
+            e.service.createEvent(e.fields(time = allDay, reminders = listOf(ReminderSpec.BeforeStart(1440), ReminderSpec.BeforeStart(15))))
+
+            val (timed, wholeDay) = e.allObjects().map { e.text(it) }
+            assertContains(timed, "TRIGGER:-P1D")
+            assertContains(wholeDay, "TRIGGER:-PT15H")
+            assertContains(wholeDay, "TRIGGER:PT9H")
+        }
+    }
+
+    @Test
+    fun `an event cannot be created in a hidden calendar`() = runTest {
+        withEvents { e ->
+            val hidden = e.calendar("hidden")
+            e.hide(hidden)
+
+            assertEquals(ChangeResult.Rejected(ChangeRejection.READ_ONLY), e.service.createEvent(e.fields(calendarId = hidden)))
+            assertTrue(e.allObjects().isEmpty())
+        }
+    }
+
+    @Test
+    fun `a failing reminder hook or sync request does not turn a saved event into a failure`() = runTest {
+        withEvents { e ->
+            e.failHooks = true
+
+            val result = e.service.createEvent(e.fields())
+
+            assertTrue(result.isSavedWithoutToken())
+            assertEquals(1, e.allObjects().size)
+            assertEquals(1, e.queue().size)
         }
     }
 

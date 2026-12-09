@@ -7,11 +7,14 @@ import de.lulurobb.nckalender.core.addCalendar
 import de.lulurobb.nckalender.core.calendar.DefaultCalendarChooser
 import de.lulurobb.nckalender.core.importing.ImportService
 import de.lulurobb.nckalender.core.occurrence.OccurrenceMaterializer
+import de.lulurobb.nckalender.core.reminder.ReminderRefresher
 import de.lulurobb.nckalender.core.settings.InMemorySettingsStore
 import de.lulurobb.nckalender.core.settings.SettingsService
+import de.lulurobb.nckalender.core.store.ConflictKind
 import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.ObjectDerived
 import de.lulurobb.nckalender.core.store.QueueOp
+import de.lulurobb.nckalender.core.store.ReplaceGuard
 import de.lulurobb.nckalender.core.store.StoredObject
 import de.lulurobb.nckalender.core.sync.NoOpSyncScheduler
 import de.lulurobb.nckalender.ical.event.EventEditor
@@ -69,7 +72,18 @@ const val ALARM_15 = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\n
 class EventEnv(zone: ZoneId = BERLIN) : AutoCloseable {
     private var wired: OccurrenceMaterializer? = null
 
-    val env = TestEnv(listener = { id, ics -> wired?.objectWritten(id, ics) })
+    /** While true, every write of an object text fails inside the transaction (a failing commit). */
+    var failWrites = false
+
+    /** While true, the reminder hook and the sync request throw (they run after the commit). */
+    var failHooks = false
+
+    val env = TestEnv(
+        listener = { id, ics ->
+            check(!failWrites) { "write failed" }
+            wired?.objectWritten(id, ics)
+        },
+    )
     val db: NcDatabase get() = env.db
     val store: LocalStore get() = env.store
     val clock get() = env.clock
@@ -77,6 +91,18 @@ class EventEnv(zone: ZoneId = BERLIN) : AutoCloseable {
     val reader = EventReader(resolver)
     val reminders = RecordingReminderRefresher()
     val syncRequests = mutableListOf<SyncTrigger>()
+    private val hook = object : ReminderRefresher {
+        override fun objectsChanged(ids: Collection<ObjectId>) {
+            check(!failHooks) { "hook failed" }
+            reminders.objectsChanged(ids)
+        }
+
+        override fun allChanged() = reminders.allChanged()
+    }
+    private val sync: (SyncTrigger) -> Unit = {
+        check(!failHooks) { "sync failed" }
+        syncRequests += it
+    }
     val settingsStore = InMemorySettingsStore()
     val settings = SettingsService(settingsStore, NoOpSyncScheduler)
     val chooser = DefaultCalendarChooser(env.store)
@@ -100,8 +126,8 @@ class EventEnv(zone: ZoneId = BERLIN) : AutoCloseable {
             builder = NewEventBuilder(newUid = { "new-uid-${++uidCounter}" }),
             chooser = chooser,
             settings = settings,
-            reminders = reminders,
-            requestSync = { syncRequests += it },
+            reminders = hook,
+            requestSync = sync,
             time = env.clock,
             newFileName = { "moved-${++fileCounter}.ics" },
         )
@@ -109,8 +135,8 @@ class EventEnv(zone: ZoneId = BERLIN) : AutoCloseable {
             store = env.store,
             splitter = IcsImportSplitter(resolver, newUid = { "import-uid-${++uidCounter}" }),
             chooser = chooser,
-            reminders = reminders,
-            requestSync = { syncRequests += it },
+            reminders = hook,
+            requestSync = sync,
             time = env.clock,
             newFileName = { "imported-${++fileCounter}.ics" },
         )
@@ -211,6 +237,27 @@ class EventEnv(zone: ZoneId = BERLIN) : AutoCloseable {
             java.time.LocalDateTime.parse(end).atZone(BERLIN).toInstant(),
             zone.id,
         )
+
+    /** Puts a PENDING object into CONFLICT as an upload that met a changed server version does. */
+    fun makeConflict(id: ObjectId) {
+        check(store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, text(id), "\"server\"", clock.now())) { "not a pending object" }
+    }
+
+    /** What a sync does when the rights of a calendar change. */
+    fun setRights(calendar: CalendarId, canCreate: Boolean, canModify: Boolean, canDelete: Boolean) {
+        db.calendarQueries.updateCalendarRights(canCreate, canModify, canDelete, calendar.value)
+    }
+
+    fun hide(calendar: CalendarId) {
+        db.calendarQueries.updateCalendarHidden(true, calendar.value)
+    }
+
+    /** What a download does to an object that is in sync: the server text replaces the local one. */
+    fun downloaded(id: ObjectId, text: String) {
+        val obj = store.storedObject(id)!!
+        val etag = "\"server-" + clock.now().toEpochMilli() + "\""
+        check(store.replaceFromServer(id, obj.uid, ComponentType.VEVENT, etag, text, ObjectDerived(), clock.now(), ReplaceGuard.CleanOnly)) { "not clean" }
+    }
 
     override fun close() = env.close()
 }

@@ -5,7 +5,14 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 
 /** Why an import file cannot be imported (IM-01, IM-02). */
-enum class ImportProblem { NO_EVENTS, UNREADABLE, TOO_LARGE }
+enum class ImportProblem {
+    NO_EVENTS,
+    UNREADABLE,
+    TOO_LARGE,
+
+    /** The import session is gone (the app was restarted, the session was replaced by newer ones, or it was imported already). */
+    SESSION_GONE,
+}
 
 /** What importing one event does. */
 sealed interface ImportTarget {
@@ -32,6 +39,9 @@ data class ImportPreview(
     val items: List<ImportItem>,
     val skippedTasks: Int,
     val problem: ImportProblem?,
+    /** Events of the file whose stored copy is newer (higher SEQUENCE): they are shown as update but not applied (IM-04). */
+    val olderSkipped: Int = 0,
 )
 
-data class ImportResult(val created: Int, val updated: Int)
+/** [olderSkipped]: events not applied because the stored copy is newer (IM-04). */
+data class ImportResult(val created: Int, val updated: Int, val olderSkipped: Int = 0)

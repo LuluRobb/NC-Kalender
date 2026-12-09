@@ -723,6 +723,80 @@ class SyncUploadTest {
         }
     }
 
+    /** The undo of a split after the upload: the restored old series is queued after the DELETE of the new series (AP-15 m2). */
+    private suspend fun SyncEnv.undoOfSplit(): Pair<ObjectId, ObjectId> {
+        ready()
+        work.put("old.ics", siblingText("old", "Old series shortened", "new"))
+        work.put("new.ics", siblingText("new", "New series", "old"))
+        run()
+        val oldId = localId("old.ics")
+        val newId = localId("new.ics")
+        // Wrong order on purpose: the DELETE of the new series first, the restored old series after it.
+        store.deleteLocally(newId, clock.now(), QueuePosition.END)
+        store.applyLocalEdit(oldId, event("old", "Old series"), ObjectDerived(), clock.now(), QueuePosition.END)
+        return oldId to newId
+    }
+
+    @Test
+    fun `7-6 the tombstone of the new series of an undone split waits until the restored old series is uploaded`() = runTest {
+        withUploadSync { s ->
+            s.undoOfSplit()
+
+            val report = s.run()
+
+            assertEquals(2, report.uploaded)
+            assertEquals(listOf(s.work.hrefOf("old.ics")), s.putCalls().takeLast(1))
+            val calls = s.server.calls.filter { it.startsWith("put:") || it.startsWith("delete") }
+            assertTrue(calls.indexOfFirst { it.startsWith("put:") && it.endsWith("old.ics") } < calls.indexOfFirst { it.startsWith("delete") })
+            assertFalse(s.work.has("new.ics"))
+        }
+    }
+
+    @Test
+    fun `7-6 the tombstone of the new series is not sent while the restored old series is rejected`() = runTest {
+        withUploadSync { s ->
+            s.undoOfSplit()
+            s.server.failOn("put:${s.work.hrefOf("old.ics")}", RemoteFailure.Rejected(400))
+
+            s.run()
+
+            assertEquals(0, s.server.callCount("delete"))
+            assertTrue(s.work.has("new.ics"), "the new series stays on the server")
+            assertEquals(ObjectState.REJECTED, s.state("old.ics"))
+        }
+    }
+
+    /** AP-15 M3: an import onto a deleted copy is one object and one PUT with the ETag, never a second object with the same UID. */
+    @Test
+    fun `an import onto a tombstone is uploaded as one PUT with If-Match and leaves one object`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            s.work.put("t.ics", event("t", "Original"))
+            s.run()
+            val id = s.localId("t.ics")
+            s.store.deleteLocally(id, s.clock.now())
+            val importer = de.lulurobb.nckalender.core.importing.ImportService(
+                s.store,
+                de.lulurobb.nckalender.ical.importing.IcsImportSplitter(de.lulurobb.nckalender.ical.zone.TimeZoneResolver(de.lulurobb.nckalender.ical.zone.WindowsZoneMapper.NONE)),
+                de.lulurobb.nckalender.core.calendar.DefaultCalendarChooser(s.store),
+                de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher,
+                {},
+                s.clock,
+            )
+
+            val preview = importer.preview(event("t", "Imported"), "t.ics", s.calendarId())
+            importer.commit(preview.sessionId, s.calendarId())
+            val report = s.run()
+
+            assertEquals(1, report.uploaded)
+            assertEquals(listOf(s.work.hrefOf("t.ics")), s.putCalls())
+            assertEquals(0, s.server.callCount("delete"))
+            assertTrue(String(s.work.content(s.work.hrefOf("t.ics"))!!).contains("Imported"))
+            assertEquals(ObjectState.CLEAN, s.state("t.ics"))
+            assertEquals(1, s.store.database.calendarObjectQueries.objectsByUid("t").executeAsList().size)
+        }
+    }
+
     // ---- services (7.7) ----
 
     @Test

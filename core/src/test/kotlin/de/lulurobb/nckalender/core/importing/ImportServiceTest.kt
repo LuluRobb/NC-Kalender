@@ -18,10 +18,14 @@ import de.lulurobb.nckalender.model.importing.ImportProblem
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.importing.ImportTarget
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -220,18 +224,6 @@ class ImportServiceTest {
         }
     }
 
-    @Test
-    fun `a tombstone is not a copy`() = runTest {
-        withEvents { e ->
-            val stored = e.server(party().toIcs("Deleted copy"), e.work)
-            e.service.deleteEvent(e.ref(stored), SeriesScope.ALL)
-
-            val preview = e.importer.preview(file(party()), null, e.work)
-
-            assertEquals(ImportTarget.New, preview.items.single().target)
-        }
-    }
-
     // ---- versions ----
 
     @Test
@@ -243,7 +235,8 @@ class ImportServiceTest {
             val preview = e.importer.preview(file(party("party-1", "SEQUENCE:1")), null, e.work)
             val result = e.importer.commit(preview.sessionId, e.work)
 
-            assertEquals(ImportResult(created = 0, updated = 0), result)
+            assertEquals(1, preview.olderSkipped)
+            assertEquals(ImportResult(created = 0, updated = 0, olderSkipped = 1), result)
             assertEquals(before, e.text(stored))
             assertTrue(e.queue().isEmpty())
             assertTrue(e.syncRequests.isEmpty())
@@ -330,6 +323,7 @@ class ImportServiceTest {
             val preview = e.importer.preview("this is not a calendar", null, e.work)
             assertTrue(preview.items.isEmpty())
             assertNotNull(preview.problem)
+            assertEquals(0L, preview.sessionId, "a file with a problem gets no session")
             assertEquals(ImportResult(0, 0), e.importer.commit(preview.sessionId, e.work))
             assertTrue(e.allObjects().isEmpty())
         }
@@ -355,8 +349,8 @@ class ImportServiceTest {
             assertEquals(ImportResult(0, 0), e.importer.commit(preview.sessionId + 100, e.work))
 
             assertEquals(ImportResult(1, 0), e.importer.commit(preview.sessionId, e.work))
-            assertEquals(ImportResult(0, 0), e.importer.commit(preview.sessionId, e.work))
-            assertEquals(ImportProblem.UNREADABLE, e.importer.retarget(preview.sessionId, e.work).problem)
+            assertEquals(ImportResult(1, 0), e.importer.commit(preview.sessionId, e.work))
+            assertEquals(ImportProblem.SESSION_GONE, e.importer.retarget(preview.sessionId, e.work).problem)
             assertEquals(1, e.allObjects().size)
         }
     }
@@ -369,7 +363,7 @@ class ImportServiceTest {
             assertEquals(ImportResult(0, 0), e.importer.commit(cancelled.sessionId, e.work))
 
             val sessions = (1..5).map { e.importer.preview(file(party("s$it")), null, e.work).sessionId }
-            assertEquals(ImportProblem.UNREADABLE, e.importer.retarget(sessions.first(), e.work).problem)
+            assertEquals(ImportProblem.SESSION_GONE, e.importer.retarget(sessions.first(), e.work).problem)
             assertNull(e.importer.retarget(sessions.last(), e.work).problem)
         }
     }
@@ -397,6 +391,244 @@ class ImportServiceTest {
             e.importer.commit(preview.sessionId, chosen)
 
             assertNull(e.store.lastUsedCalendarHref())
+        }
+    }
+
+    // ---- M3: a tombstone or a copy in the chosen calendar is never answered with a second object ----
+
+    @Test
+    fun `a tombstone in the chosen calendar is an update target and comes back as the same object`() = runTest {
+        withEvents { e ->
+            val stored = e.server(party().toIcs("Deleted copy"), e.work)
+            e.service.deleteEvent(e.ref(stored), SeriesScope.ALL)
+            assertTrue(e.obj(stored)!!.deleted)
+            e.reminders.changedObjects.clear()
+
+            val preview = e.importer.preview(file(party()), null, e.work)
+            assertEquals(ImportTarget.Update(stored, e.work), preview.items.single().target)
+            val result = e.importer.commit(preview.sessionId, e.work)
+
+            assertEquals(ImportResult(created = 0, updated = 1), result)
+            assertEquals(listOf(stored), e.allObjects())
+            assertFalse(e.obj(stored)!!.deleted)
+            assertContains(e.text(stored), "SUMMARY:Party")
+            assertEquals(listOf(stored to QueueOp.PUT), e.queue())
+            assertEquals(ObjectState.PENDING, e.obj(stored)!!.state)
+            // The PUT goes out with the ETag of the object (If-Match), not as a create.
+            assertEquals("\"etag-1\"", e.store.database.calendarObjectQueries.selectObjectById(stored.value).executeAsOne().etag)
+            assertEquals(listOf(stored), e.reminders.changedObjects.flatten())
+        }
+    }
+
+    @Test
+    fun `a tombstone with the same content is lifted all the same`() = runTest {
+        withEvents { e ->
+            val first = e.importer.preview(file(party()), null, e.work)
+            e.importer.commit(first.sessionId, e.work)
+            val id = e.allObjects().single()
+            e.uploaded(id)
+            e.service.deleteEvent(e.ref(id), SeriesScope.ALL)
+            assertTrue(e.obj(id)!!.deleted)
+
+            val again = e.importer.preview(file(party()), null, e.work)
+            val result = e.importer.commit(again.sessionId, e.work)
+
+            assertEquals(ImportResult(created = 0, updated = 1), result)
+            assertFalse(e.obj(id)!!.deleted)
+            assertEquals(listOf(id to QueueOp.PUT), e.queue())
+            assertEquals(1, e.allObjects().size)
+        }
+    }
+
+    @Test
+    fun `a tombstone in another calendar does not count`() = runTest {
+        withEvents { e ->
+            val chosen = e.calendar("private")
+            val stored = e.server(party().toIcs("Deleted copy"), e.work)
+            e.service.deleteEvent(e.ref(stored), SeriesScope.ALL)
+
+            val preview = e.importer.preview(file(party()), null, chosen)
+
+            assertEquals(ImportTarget.New, preview.items.single().target)
+        }
+    }
+
+    @Test
+    fun `a copy in the chosen calendar that cannot be changed is shown as update and never answered with a second object`() = runTest {
+        withEvents { e ->
+            val addOnly = e.calendar("addonly", canModify = false)
+            val copy = e.server(party().toIcs("Locked copy"), addOnly)
+            val before = e.text(copy)
+
+            val preview = e.importer.preview(file(party()), null, addOnly)
+            assertEquals(ImportTarget.Update(copy, addOnly), preview.items.single().target)
+            val result = e.importer.commit(preview.sessionId, addOnly)
+
+            assertEquals(ImportResult(0, 0), result)
+            assertEquals(listOf(copy), e.allObjects())
+            assertEquals(before, e.text(copy))
+        }
+    }
+
+    // ---- m5, m12 ----
+
+    @Test
+    fun `an update with an invitation from someone else sets suppress scheduling on the stored object`() = runTest {
+        withEvents { e ->
+            val stored = e.server(eventIcs("invite-1", "SUMMARY:Old", "DTSTART;TZID=Europe/Berlin:20260310T080000", "DTEND;TZID=Europe/Berlin:20260310T090000"))
+            assertFalse(e.obj(stored)!!.suppressScheduling)
+
+            val invite = party("invite-1", "ORGANIZER:mailto:boss@example.org", "ATTENDEE;PARTSTAT=NEEDS-ACTION:$ME")
+            val preview = e.importer.preview(file(invite), null, e.work)
+            e.importer.commit(preview.sessionId, e.work)
+
+            assertTrue(e.obj(stored)!!.suppressScheduling)
+            assertContains(e.text(stored), "SUMMARY:Party")
+        }
+    }
+
+    @Test
+    fun `an update of an own event does not set suppress scheduling`() = runTest {
+        withEvents { e ->
+            val stored = e.server(eventIcs("own-1", "SUMMARY:Old", "DTSTART;TZID=Europe/Berlin:20260310T080000", "DTEND;TZID=Europe/Berlin:20260310T090000"))
+
+            val own = party("own-1", "ORGANIZER:$ME", "ATTENDEE:mailto:guest@example.org")
+            e.importer.commit(e.importer.preview(file(own), null, e.work).sessionId, e.work)
+
+            assertFalse(e.obj(stored)!!.suppressScheduling)
+        }
+    }
+
+    @Test
+    fun `while the account has no addresses an imported event with attendees counts as an invitation`() = runTest {
+        withEvents { e ->
+            e.account()
+            val withGuests = party("guests-1", "ORGANIZER:mailto:someone@example.org", "ATTENDEE:mailto:guest@example.org")
+            val plain = party("plain-1")
+
+            e.importer.commit(e.importer.preview(file(withGuests, plain), null, e.work).sessionId, e.work)
+
+            assertTrue(e.obj(ObjectId(e.copies("guests-1").single().id))!!.suppressScheduling)
+            assertFalse(e.obj(ObjectId(e.copies("plain-1").single().id))!!.suppressScheduling)
+        }
+    }
+
+    @Test
+    fun `a lost session gives its own problem and a file with a problem gets no session`() = runTest {
+        withEvents { e ->
+            assertEquals(ImportProblem.SESSION_GONE, e.importer.retarget(77, e.work).problem)
+
+            val none = e.importer.preview(file(), null, e.work)
+            assertEquals(ImportProblem.NO_EVENTS, none.problem)
+            assertEquals(0L, none.sessionId)
+        }
+    }
+
+    @Test
+    fun `only two sessions are kept`() = runTest {
+        withEvents { e ->
+            val ids = (1..3).map { e.importer.preview(file(party("s$it")), null, e.work).sessionId }
+
+            assertEquals(ImportProblem.SESSION_GONE, e.importer.retarget(ids[0], e.work).problem)
+            assertNull(e.importer.retarget(ids[1], e.work).problem)
+            assertNull(e.importer.retarget(ids[2], e.work).problem)
+        }
+    }
+
+    @Test
+    fun `a second commit of a session returns the first result and imports once`() = runTest {
+        withEvents { e ->
+            val preview = e.importer.preview(file(party("a"), party("b")), null, e.work)
+
+            val first = e.importer.commit(preview.sessionId, e.work)
+            val second = e.importer.commit(preview.sessionId, e.work)
+
+            assertEquals(ImportResult(2, 0), first)
+            assertEquals(first, second)
+            assertEquals(2, e.allObjects().size)
+            assertEquals(2, e.queue().size)
+        }
+    }
+
+    @Test
+    fun `two commits at the same time import once`() = runTest {
+        withEvents { e ->
+            val preview = e.importer.preview(file(party("a"), party("b")), null, e.work)
+
+            val results = coroutineScope {
+                listOf(async { e.importer.commit(preview.sessionId, e.work) }, async { e.importer.commit(preview.sessionId, e.work) }).awaitAll()
+            }
+
+            assertEquals(listOf(ImportResult(2, 0), ImportResult(2, 0)), results)
+            assertEquals(2, e.allObjects().size)
+        }
+    }
+
+    @Test
+    fun `a commit that fails leaves nothing behind and the session stays`() = runTest {
+        withEvents { e ->
+            val preview = e.importer.preview(file(party("a"), party("b")), null, e.work)
+            e.failWrites = true
+
+            assertFailsWith<IllegalStateException> { e.importer.commit(preview.sessionId, e.work) }
+
+            assertTrue(e.allObjects().isEmpty())
+            assertTrue(e.queue().isEmpty())
+            assertTrue(e.syncRequests.isEmpty())
+            e.failWrites = false
+            assertEquals(ImportResult(2, 0), e.importer.commit(preview.sessionId, e.work))
+        }
+    }
+
+    @Test
+    fun `a failing reminder hook or sync request does not turn a finished import into a failure`() = runTest {
+        withEvents { e ->
+            val preview = e.importer.preview(file(party()), null, e.work)
+            e.failHooks = true
+
+            assertEquals(ImportResult(1, 0), e.importer.commit(preview.sessionId, e.work))
+            assertEquals(1, e.allObjects().size)
+        }
+    }
+
+    @Test
+    fun `the limit of the file size counts bytes`() = runTest {
+        withEvents { e ->
+            // 6 million characters are 12 million bytes in UTF-8.
+            val text = "BEGIN:VCALENDAR\r\nX-FILL:" + "ä".repeat(6_000_000) + "\r\nEND:VCALENDAR\r\n"
+
+            val preview = e.importer.preview(text, null, e.work)
+
+            assertEquals(ImportProblem.TOO_LARGE, preview.problem)
+            assertEquals(0L, preview.sessionId)
+        }
+    }
+
+    @Test
+    fun `updates need no calendar that takes new events`() = runTest {
+        withEvents { e ->
+            val stored = e.server(party().toIcs("Old title"), e.work)
+            val readOnly = e.readOnlyCalendar("shared")
+
+            val preview = e.importer.preview(file(party()), null, readOnly)
+            // The copy lives in work, which allows changing: the read-only chip does not matter for an update.
+            assertEquals(ImportTarget.Update(stored, e.work), preview.items.single().target)
+            val result = e.importer.commit(preview.sessionId, readOnly)
+
+            assertEquals(ImportResult(0, 1), result)
+            assertContains(e.text(stored), "SUMMARY:Party")
+        }
+    }
+
+    @Test
+    fun `the preview counts the events whose stored copy is newer`() = runTest {
+        withEvents { e ->
+            e.server(eventIcs("old-1", "SUMMARY:Newer", "SEQUENCE:3", "DTSTART;TZID=Europe/Berlin:20260310T080000", "DTEND;TZID=Europe/Berlin:20260310T090000"))
+
+            val preview = e.importer.preview(file(party("old-1", "SEQUENCE:1"), party("fresh-1")), null, e.work)
+
+            assertEquals(1, preview.olderSkipped)
+            assertEquals(2, preview.items.size)
         }
     }
 

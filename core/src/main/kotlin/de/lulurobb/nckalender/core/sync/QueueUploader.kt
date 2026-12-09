@@ -123,7 +123,10 @@ class QueueUploader(
         private fun waitsForPartner(row: NextOps): Boolean {
             val partners = HashSet<String>()
             if (row.deleted) {
+                // A calendar move leaves a tombstone under the UID of the new copy. A tombstone of the new series of a split (the undo
+                // of a split) still carries RELATED-TO: its DELETE must not run before the restored old series was uploaded (AP-15 m2).
                 partners.add(row.uid)
+                partners.addAll(siblingUids(ObjectId(row.object_id)))
             } else if (row.etag != null) {
                 partners.addAll(siblingUids(ObjectId(row.object_id)))
             }

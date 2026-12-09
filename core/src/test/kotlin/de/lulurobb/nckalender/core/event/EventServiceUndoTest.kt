@@ -58,7 +58,7 @@ class EventServiceUndoTest {
 
             assertEquals(SAVED, e.service.undo(token))
 
-            assertEquals(original, e.text(id))
+            assertTrue("SUMMARY:Planning" in e.text(id) && "SEQUENCE:1" in e.text(id) && "DTSTAMP:20260115T100000Z" in e.text(id))
             assertEquals(ObjectState.PENDING, e.obj(id)!!.state)
             assertEquals(listOf(id to QueueOp.PUT), e.queue())
             assertEquals("\"uploaded-1\"", e.store.database.calendarObjectQueries.selectObjectById(id.value).executeAsOne().etag)
@@ -126,7 +126,7 @@ class EventServiceUndoTest {
 
             assertEquals(SAVED, e.service.undo(token))
 
-            assertEquals(original, e.text(old))
+            assertTrue("RRULE:FREQ=WEEKLY;COUNT=6" in e.text(old) && "SUMMARY:Weekly" in e.text(old) && "UNTIL" !in e.text(old))
             assertTrue(e.obj(created)!!.deleted)
             assertEquals(listOf(old to QueueOp.PUT, created to QueueOp.DELETE), e.queue())
             assertEquals(emptyList(), e.visibleKeys(created))

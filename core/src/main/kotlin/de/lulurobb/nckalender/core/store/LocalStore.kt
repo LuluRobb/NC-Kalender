@@ -484,6 +484,46 @@ class LocalStore(
             exists
         }
 
+    /**
+     * Lifts a local tombstone (undo of a delete, an import onto a deleted copy): the object is visible again with its text,
+     * `local_version` + 1 (a DELETE that is on its way no longer applies), state PENDING (a CONFLICT stays blocked and now
+     * remembers a PUT) and a PUT in the queue (an existing row keeps its place). The raw text is not changed, the listener
+     * is called with it so the occurrences are right at once, all in one transaction.
+     *
+     * The object does not go back to CLEAN even if nothing changed: the store cannot know whether the DELETE already reached the
+     * server, and a PUT with the old ETag is right in both cases (a 412 for a deleted object ends in the normal conflict
+     * dialog, nothing is lost silently).
+     *
+     * @return false if there is no such object or it is not a tombstone.
+     */
+    fun restoreTombstone(id: ObjectId, now: Instant): Boolean =
+        database.transactionWithResult {
+            val row = objects.selectObjectById(id.value).executeAsOneOrNull()
+            if (row == null || !row.deleted) {
+                false
+            } else {
+                val nowMs = now.toEpochMilli()
+                objects.restoreObjectTombstone(nowMs, id.value)
+                if (row.state.toObjectState() == ObjectState.CONFLICT) conflicts.updateConflictLocalOp(QueueOp.PUT.name, id.value)
+                queue.replaceOp(id.value, QueueOp.PUT.name, nowMs)
+                val text = try {
+                    readContent(id)?.content
+                } catch (_: ObjectContentUnavailableException) {
+                    null
+                }
+                if (text != null) listener.objectWritten(id, text)
+                true
+            }
+        }
+
+    /**
+     * Sets whether the next PUT of the object carries `x-nc-scheduling: false` (imported foreign invitations, 10.1 step 5). No new
+     * version and no queue change; call it in the transaction of the write that needs it.
+     */
+    fun setSuppressScheduling(id: ObjectId, suppress: Boolean) {
+        objects.setObjectSuppressScheduling(suppress, id.value)
+    }
+
     private fun enqueue(id: ObjectId, op: QueueOp, nowMs: Long, position: QueuePosition) {
         when (position) {
             QueuePosition.KEEP -> queue.replaceOp(id.value, op.name, nowMs)

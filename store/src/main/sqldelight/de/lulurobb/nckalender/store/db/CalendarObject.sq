@@ -142,6 +142,21 @@ UPDATE calendar_object SET occurrences_incomplete = 1 WHERE id = :id AND occurre
 selectOccurrencesIncomplete:
 SELECT occurrences_incomplete FROM calendar_object WHERE id = :id;
 
+-- Lifts a tombstone (undo of a local delete, import onto a deleted copy): the object is visible again, local_version + 1 (a DELETE
+-- in flight no longer applies), state PENDING (a CONFLICT stays blocked). The caller fixes the queue row (PUT).
+restoreObjectTombstone:
+UPDATE calendar_object
+SET deleted = 0,
+    local_version = local_version + 1,
+    state = CASE WHEN state = 'CONFLICT' THEN 'CONFLICT' ELSE 'PENDING' END,
+    reject_status = NULL,
+    updated_at = :updatedAt
+WHERE id = :id AND deleted = 1;
+
+-- Only decides the header of the next PUT (x-nc-scheduling: false); no new version, no queue change.
+setObjectSuppressScheduling:
+UPDATE calendar_object SET suppress_scheduling = :suppress WHERE id = :id;
+
 -- Local delete of an object the server may know (7.6): tombstone, hidden in the UI, DELETE waits in the queue.
 -- A CONFLICT stays blocked.
 markObjectDeleted:
