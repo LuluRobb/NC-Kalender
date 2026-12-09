@@ -11,6 +11,7 @@ import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.remote.dav.CalendarNames
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
 import de.lulurobb.nckalender.remote.dav.RemoteRights
@@ -133,7 +134,10 @@ internal class CalendarListSync(
         val own = calendar.ownerPrincipal == null || calendar.isOwnedBy(account.principalHref)
         val kind = if (own) CalendarKind.OWN else CalendarKind.SHARED
         val canEvent = calendar.components.isEmpty() || "VEVENT" in calendar.components
-        val name = calendar.displayName?.takeIf { it.isNotBlank() } ?: fallbackName(calendar.href)
+        val listedName = calendar.displayName?.takeIf { it.isNotBlank() } ?: fallbackName(calendar.href)
+        // The server shows the copy of a shared calendar as "<name> (<owner>)"; the owner is shown separately ("Geteilt von").
+        // Own calendars keep their name as it is. Shared copies are never renamed by the app, so the stripped name is never written back.
+        val name = if (own) listedName else CalendarNames.stripOwnerSuffix(listedName, calendar.ownerDisplayName)
         calendars.upsertCalendar(
             href = calendar.href,
             displayName = name,

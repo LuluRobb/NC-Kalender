@@ -104,6 +104,7 @@ class FakeDavServer : DavClient {
         var supportsSync = true
         var rights: RemoteRights = RemoteRights.ALL
         var ownerPrincipal: String? = null
+        var ownerDisplayName: String? = null
         var color: Int? = 0x3366CC
 
         /** FR-04: set for a subscription (`cs:source`); it is then listed as a subscription, not as a calendar. */
@@ -176,7 +177,7 @@ class FakeDavServer : DavClient {
             RemoteCalendar(
                 href = href, displayName = displayName, ctag = ctag.toString(), syncToken = if (supportsSync) token else null,
                 components = setOf("VEVENT"), colorRgb = color, order = null, rights = shown, ownerPrincipal = ownerPrincipal,
-                ownerDisplayName = null, readOnlyFlag = null,
+                ownerDisplayName = ownerDisplayName, readOnlyFlag = null,
             )
 
         internal fun putFromClient(href: String, ics: String, precondition: Precondition): PutOutcome {

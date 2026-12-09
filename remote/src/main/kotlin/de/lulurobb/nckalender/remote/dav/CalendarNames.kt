@@ -7,6 +7,17 @@ package de.lulurobb.nckalender.remote.dav
 object CalendarNames {
 
     /**
+     * [name] without a trailing ` (<ownerDisplayName>)`. Only that exact suffix is removed, and never down to an empty name;
+     * everything else (no owner known, other brackets) stays as it is. Call it for the copy of a shared calendar only: the server
+     * adds the suffix there, while an own calendar may well be called `Trip (Anna Example)` by its owner.
+     */
+    fun stripOwnerSuffix(name: String, ownerDisplayName: String?): String {
+        val owner = ownerDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: return name
+        val suffix = " ($owner)"
+        return if (name.endsWith(suffix) && name.length > suffix.length) name.removeSuffix(suffix) else name
+    }
+
+    /**
      * True if a calendar stored as [localName] is the one the server calls [serverName] (for example in an Activity entry). The
      * local name may still carry the owner suffix of a shared copy (stored before the suffix was removed), so a trailing
      * bracket group after the server's name counts as the same calendar.

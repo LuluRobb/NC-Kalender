@@ -60,6 +60,27 @@ class SyncEngineCalendarsTest {
     }
 
     @Test
+    fun `a shared calendar is stored without the owner suffix of the server, an own calendar keeps its name`() = runTest {
+        withSync { s ->
+            val shared = s.server.calendar("team", "Team (Anna Example)")
+            shared.ownerPrincipal = "/remote.php/dav/principals/users/other/"
+            shared.ownerDisplayName = "Anna Example"
+            val other = s.server.calendar("plain", "Plain (Someone Else)")
+            other.ownerPrincipal = "/remote.php/dav/principals/users/other/"
+            other.ownerDisplayName = "Anna Example"
+            s.work.displayName = "Trip (Test User)"
+            s.work.ownerDisplayName = "Test User"
+
+            s.run()
+
+            assertEquals("Team", s.row(shared).display_name)
+            assertEquals("Anna Example", s.row(shared).owner_display_name)
+            assertEquals("Plain (Someone Else)", s.row(other).display_name, "another bracket group is a part of the name")
+            assertEquals("Trip (Test User)", s.row().display_name, "an own calendar is never stripped")
+        }
+    }
+
+    @Test
     fun `KA-02 and KA-03 hidden and colour override survive the update, a hidden calendar keeps syncing`() = runTest {
         withSync { s ->
             s.work.put("a.ics", event("a", "Mine", "20260310"))
