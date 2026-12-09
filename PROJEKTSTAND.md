@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026, später Vormittag (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: 17 Pakete committet, Durchsichten zum Teil abgeschlossen; Sync-Download, Erinnerungen, Hintergrund und Wochengesten in Arbeit)
+# NC Kalender - Projektstand vom 09.12.2026, früher Nachmittag (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: Pakete bis AP-20 committet, AP-01 bis AP-19b mit Durchsicht-Korrekturen; erste Emulator-Prüfung erledigt; Oberfläche ab AP-21 und Verdrahtung in Arbeit)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -17,7 +17,8 @@
 | 7. Recherche Stufe 0 | Schreibtischrecherche fertig, `docs/prototyp-ergebnisse.md`: Antworten auf die Risikofragen aus öffentlicher Dokumentation und öffentlichem Quelltext, mit Listen "Was den echten Server braucht" und "Was ein Gerät braucht". Die Code-Prototypen auf der JVM gegen Mocks (iCalendar-Rundlauf, Zeitzonen und Wiederholungen, Login Flow, CalDAV-Abgleich, Gesten, Datenbank) sind dort im Abschnitt "Code-Prototypen" ausgewertet. Was den Server oder ein Gerät braucht, bleibt offen |
 | 8. Git-Repository | lokal angelegt im Projektordner, Branch `development`, kein Remote, kein Push. Erste Commits: Dokumente und Klickdummy, Recherche, Architekturplan. Commit-Identität: siehe Abschnitt 5 und 7 |
 | 9. Projektgerüst (AP-01) | gebaut, getestet, committet und durchgesehen (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`, Quelltext- und Lizenzprüfung). Die Debug-APK baut mit dem Paketnamen `de.lulurobb.nckalender`, minSdk 33, targetSdk 36 |
-| 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen, noch nicht gestartet. Die AVDs anderer Projekte wurden nicht angefasst |
+| 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen. Die AVDs anderer Projekte wurden nicht angefasst |
+| 11. Erste Emulator-Prüfung | erledigt am 09.12.2026 auf `nck_api36`: 126 Screenshots der Debug-Galerie (Angabe des Orchestrators, nicht aus einer Commit-Meldung). Urteil: "wirkt wie der Klickdummy und wie eine ruhige Android-App". Die gefundenen Abweichungen sind seitdem behoben (Commits 3aab439 und 934251c): Schichtung der Sheets (jetzt über der Navigationsleiste, immer deckend gemalt), Farbwolken in den durchscheinenden Flächen (keine Sättigungsverstärkung mehr, Seitenleiste und Sheets 94 % / 92 % deckend), fehlende Zeitzeile und Umbruch mitten im Wort in den Wochenblöcken, Einzelheiten an Chipzeile und Feldbeschriftung. Weitere Prüfungen folgen mit der Verdrahtung |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
 
@@ -72,20 +73,20 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-**Was es pro Modul gibt (Stand der Commits am 09.12.2026 vormittags, jeweils letzte Testzahl aus den Commit-Meldungen):**
+**Was es pro Modul gibt (Stand der Commits am 09.12.2026 früh nachmittags, jeweils letzte Testzahl aus den Commit-Meldungen, sonst gekennzeichnet):**
 
 | Modul | Inhalt | Tests |
 |---|---|---|
 | `:model` | gemeinsame Domänentypen, Modelltests je Paket | 32 (im Quelltext gezählt, keine Zahl in einer Commit-Meldung) |
-| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen, Import-Aufteilung | 426 |
-| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 278 |
-| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 91 |
-| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 |
-| `:core` | Ports mit No-op-Umsetzungen, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen (AP-12, AP-14) | 309 |
-| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17) | 97 |
-| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche in der Darstellung (AP-19a), Debug-Galerie; Platzhalter-Activity, noch nicht verdrahtet | ca. 200 (nicht aus einer Commit-Meldung, Zählung des Orchestrators) |
+| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen (Ausnahmen werden übernommen), Import-Aufteilung mit Versionsschutz | 455 (Commit 6cf87f5) |
+| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 299 (Commit e21fa33) |
+| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 91 laut letzter Commit-Meldung (aca1be5); ca. 102 laut Zählung des Orchestrators, nicht aus dem Log |
+| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Commit 94384f4) |
+| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 665 laut Commit 4c07435 ("665 Tests im Kern"); der Orchestrator nannte ca. 765, das Log widerspricht, spätere Core-Commits nennen keine Zahl |
+| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18) | 144 (Commit 8c61727) |
+| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Debug-Galerie; Platzhalter-Activity, noch nicht verdrahtet | ca. 350 (nicht aus einer Commit-Meldung, Zählung des Orchestrators) |
 
-Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht zum großen Teil, die Verdrahtung kommt in AP-21 und AP-26).
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht zum großen Teil, die Bildschirme ab AP-21 und die Verdrahtung in AP-26 sind in Arbeit bzw. offen).
 
 ## 2. Dateien
 
@@ -184,6 +185,19 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - Prozess-Neustart durch Android: Annahme: Gewählter Tab und Kalenderansicht werden wiederhergestellt, geöffnete Unterbildschirme nicht.
   - Snackbar mit "Rückgängig": Annahme: Sie pausiert, solange die App im Hintergrund ist, und bleibt mit Bedienungshilfen so lange stehen, wie Android es empfiehlt.
   - Netz: Was heißt "online"? - Annahme: jede Verbindung mit Internetfähigkeit, auch ohne Prüfung durch Android (für einen Server nur im Heimnetz nötig).
+  - Transparenz (DA-01, `DESIGN.md` 3.4): Welche Deckkraft für Seitenleiste und Sheets? - Annahme: ohne Sättigungsverstärkung 94 % / 92 % deckend statt 90 % / 88 %, weil sonst farbige Wolken der Termine durchschienen. Abweichung von `DESIGN.md`.
+  - Termintexte in der Woche: Ab welcher Blockbreite steht die Uhrzeit? - Annahme: ab 44 dp (`DESIGN.md` 5.3) statt erst ab 63 dp wie im Dummy, einzeilig mit "...". Kein Umbruch mitten im Wort.
+  - Wie weit reichen die Ansichten? - Annahme: zehn Jahre zurück und zehn Jahre voraus (Grenze der vorberechneten Termine).
+  - Serien, die zu viele Termine erzeugen (z. B. stündlich): Annahme: Sie werden als "unvollständig" markiert, die Detailansicht soll darauf hinweisen.
+  - Drehen des Geräts bei Auswahl oder Entwurf: Annahme: Es beendet weder Auswahl noch Entwurf. Der blasse Platzhalter bleibt bis zum Speichern an der alten Stelle. Menü und Plus-Button warten, bis die Serienfrage beantwortet ist.
+  - Monat: Annahme: Tippen auf einen blassen Tag des Nachbarmonats wählt ihn aus, ohne den Monat zu wechseln. "Heute" wählt im Monat heute aus, wenn heute schon sichtbar ist. Im Querformat zeigen zu niedrige Zeilen nur "+N".
+  - Verlust der Schreibrechte, verschwundene Kalender, nicht lesbare Termine: Annahme: Neue, noch nie hochgeladene Termine werden nicht gelöscht, sondern als "abgewiesen" behalten. Ein verschwundener Kalender wird frühestens nach 24 Stunden lokal entfernt. Nicht lesbare Termine vom Server erscheinen als Hinweis in den Sync-Details.
+  - Rückgängig (Präzisierung zu Nr. 6): Annahme: 10 Sekunden möglich und nur, solange der Termin unverändert ist. Teilen einer Serie und Verschieben in einen anderen Kalender gehen erst, wenn ein Konflikt gelöst ist.
+  - Import: Annahme: Ältere Fassungen werden nicht übernommen und in der Vorschau gezählt. Frage: Sollen Import und Kalenderwechsel eigener Termine mit Teilnehmern die Benachrichtigung durch den Server unterdrücken (`x-nc-scheduling`)? - Annahme: nein, nur bei fremden Einladungen.
+  - Importierte fremde Einladungen: Annahme: Sie bleiben im MVP nur lesbar (entfernen im Webkalender). Frage: Soll das so bleiben?
+  - Erinnerungen: Annahme: Termine, die das Handy erst nach der Erinnerungszeit erfährt (z. B. offline), erinnern noch, solange sie laufen, wenn sie vor der Erinnerungszeit angelegt wurden (CREATED, DTSTAMP, LAST-MODIFIED). Geänderte Einzeltermine einer Serie ohne eigene Erinnerung erben die Erinnerung der Serie nicht (RFC). Frage: Ist das Erben doch gewünscht? Verpasste Erinnerungen bei Terminen ohne Dauer werden bis 30 Minuten danach noch gezeigt. Höchstens 10 Erinnerungen einzeln, der Rest als eine Sammelmeldung. Erinnerungen vibrieren.
+  - Updates: Annahme: Vor der Installation prüft die App Paket, höhere Versionsnummer und gleiche Signatur. Ist die App beim Download im Hintergrund, kommt die Bestätigung als Benachrichtigung "Update bereit". Eine gefundene neue Version bleibt über einen Neustart sichtbar.
+  - Abmelden und Fern-Wipe: Annahme: Beide starten den App-Prozess neu (wie schon oben unter "Neustart nach Abmelden").
 
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
@@ -247,7 +261,7 @@ Entwicklungsrechner (geprüft am 08.12.2026):
 
 ## 9. Nachtsitzung 09.12.2026: Arbeitspakete
 
-Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: 09.12.2026, später Vormittag, nach dem Commit der Ganztagsleiste 94384f4). "Durchsicht läuft" heißt: unabhängige Durchsicht noch nicht abgeschlossen, ihre Korrekturen folgen als eigener Commit (Abschnitt 5 (c)). "Korrekturen in Arbeit" heißt: Durchsicht abgeschlossen, Korrekturen noch nicht committet. AP-11 ist zurückgestellt (Stufe 2), alle nicht genannten Pakete sind offen. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
+Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: 09.12.2026, früher Nachmittag, nach dem Commit 06d7e47 zum Termin-Dienst). "Committet mit Korrekturen" heißt: Paket und die Korrekturen aus der unabhängigen Durchsicht sind committet (Abschnitt 5 (c)). "Korrekturen in Arbeit" heißt: Durchsicht abgeschlossen, Korrekturen noch nicht committet. AP-11 ist zurückgestellt (Stufe 2). Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
 
 | AP | Titel | Modul | Stand |
 |---|---|---|---|
@@ -261,29 +275,29 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (278 Tests im Modul) |
 | 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (292 Tests im Modul) |
 | 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
-| 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen in Arbeit |
+| 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (455 Tests im Modul) |
 | 11 | Teilen und Activity (Stufe-0-Prototyp) | `:remote` | zurückgestellt (Stufe 2) |
 | 12 Teil 1 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Kalender | `:core` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (101 Tests im Modul zu diesem Zeitpunkt) |
-| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | erledigt und committet (309 Tests im Modul), Durchsicht läuft |
-| 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | in Arbeit (Herunterladen, Koordinator; noch nicht committet) |
-| 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte | `:core` | offen |
+| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (Zeitfenster schrittweise, auf zehn Jahre begrenzt) |
+| 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | erledigt, committet, Korrekturen committet |
+| 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte | `:core` | erledigt, committet, Sync-Engine nach Review gehärtet (665 Tests im Kern) |
 | 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden (vor den Sync-Paketen, mit Nahtstellen für die Sync-Engine) | `:core` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
-| 15 | Termin-Dienst mit Rückgängig, Import | `:core` | offen |
-| 16 | Erinnerungsplanung und Update-Dienst | `:core` | in Arbeit (Erinnerungsplanung, Update-Dienst; noch nicht committet) |
+| 15 | Termin-Dienst mit Rückgängig, Import | `:core` | erledigt, committet, Korrekturen committet |
+| 16 | Erinnerungsplanung und Update-Dienst | `:core` | erledigt, committet, Korrekturen committet |
 | 17 | Plattform-Basis | `:platform` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (97 Tests im Modul) |
-| 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | in Arbeit (noch nicht committet) |
-| 19a | Arbeitswoche und Woche: Darstellung | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen in Arbeit |
-| 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | in Arbeit (noch nicht committet) |
-| 20 | Monat und Tagesansicht | `:app` | offen |
-| 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | offen |
+| 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | erledigt, committet, Korrekturen committet (144 Tests im Modul) |
+| 19a | Arbeitswoche und Woche: Darstellung | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | erledigt, committet, Wochenansichten nach Review korrigiert |
+| 20 | Monat und Tagesansicht | `:app` | committet, Korrekturen in Arbeit |
+| 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | in Arbeit (Bildschirme; der Adapter `NcPlatformAdapter` kommt mit der Verdrahtung) |
 | 22a | Hauptansicht und Datenanbindung | `:app` | offen |
-| 22b | Seitenleiste, Farbe, Konfliktdialog, Notizen | `:app` | offen |
-| 23a | Detailansicht, Serienumfang, Löschen, Rückgängig | `:app` | offen |
-| 23b | Formular, Wiederholung, Erinnerungen | `:app` | offen |
+| 22b | Seitenleiste, Farbe, Konfliktdialog, Notizen | `:app` | in Arbeit (Seitenleiste, Konfliktdialog, Notizen) |
+| 23a | Detailansicht, Serienumfang, Löschen, Rückgängig | `:app` | in Arbeit |
+| 23b | Formular, Wiederholung, Erinnerungen | `:app` | in Arbeit |
 | 24 | Import und Aufrufe von außen | `:app` | offen |
-| 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | offen |
-| 25b | Updates, Über die App, Lizenzen | `:app` | offen |
-| 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen |
+| 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | in Arbeit |
+| 25b | Updates, Über die App, Lizenzen | `:app` | in Arbeit |
+| 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen (Plattform-Verdrahtung aller Dienste in Arbeit) |
 | 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | offen |
 
 ## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht) - historisch

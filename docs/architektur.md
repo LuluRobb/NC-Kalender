@@ -902,6 +902,8 @@ Regeln:
 5. Nur VEVENT-Objekte haben Zeilen. VTODO folgt später mit eigener Tabelle (3.4).
 6. Ganztägig mit `DTEND <= DTSTART` gilt als ein Tag (`end_day = start_day`), damit `EventTime.AllDay.endInclusive` nie vor dem Beginn liegt.
 
+**Stand der Umsetzung (AP-12 Teil 2 nach Review):** Die Fenstergrenzen liegen auf UTC-Monatsanfängen. Der berechnete Bereich ist auf heute minus 10 Jahre bis heute plus 10 Jahre begrenzt (die Ansichten reichen nicht weiter). `ensureCovered` erweitert in 12-Monats-Schritten, je Schritt eine Transaktion. Serien, die in einem Fenster die Obergrenze je Objekt erreichen (z. B. stündlich), bekommen die Markierung `occurrences_incomplete`; die Detailansicht soll darauf hinweisen.
+
 ### 5.4 Wichtige Abfragen
 
 Listenabfragen nennen ihre Spalten ausdrücklich und lesen **nie** `ics` (Grenze des `CursorWindow` von etwa 2 MB je Zeile, M10). Der Rohtext wird nur einzeln über `objectContent(id)` gelesen (`ics` bzw. Datei aus `ics_file`).
@@ -1397,6 +1399,7 @@ Fehler gibt es auf drei Ebenen (7.8): **Lauf** (bricht alles ab), **Upload-Phase
 
 - Mehrteilige Aktionen werden in einer Transaktion in fester Reihenfolge eingereiht: Serie teilen = neue Serie, dann alte; Kalender wechseln = Anlegen im Zielkalender (gleiche UID, neue Adresse), dann Löschen im alten; Import mehrerer Termine = Dateireihenfolge. Grund: lieber kurz doppelt als kurz verloren. Wird ein Teil davon abgewiesen (M6), läuft der Rest trotzdem; der abgewiesene Teil bleibt lokal sichtbar und in den Sync-Details.
 - **Stand der Umsetzung (AP-04):** Eine zusammengefasste Zeile **behält ihre Stelle** in der Reihenfolge (`replaceOp`); nur eine neue Zeile wird hinten angehängt. Sonst könnte eine spätere Änderung am ersten Teil eines geordneten Paares (z. B. beim Serienteilen: neue Serie, dann alte) es hinter das zweite schieben. "Ans Ende" in der Tabelle oben gilt deshalb nur für Objekte, die noch keine Zeile haben; hat das Objekt schon eine (auch `PUT` zu `DELETE`), bleibt ihre Stelle.
+- **Stand der Umsetzung (AP-13b, 7.6 und 7.7):** Die Reihenfolge geordneter Paare gilt auch für Grabsteine: Die Paar-Reihenfolge gilt auch für Grabsteine, erkannt über `RELATED-TO` mit `SIBLING`. `confirmUpload` liefert ein Dreiwertergebnis statt eines Wahrheitswertes (Einzelheiten im Quelltext von `:core`; der ETag wird laut Commit 811b7d0 immer übernommen).
 - Neustart von App und Gerät: Die Zeilen liegen in der Datenbank, der nächste Lauf arbeitet sie ab.
 
 ### 7.7 Konflikte (SY-08) und abgewiesene Objekte
@@ -1442,6 +1445,8 @@ Der Konfliktdialog (Dummy: zwei Spalten "Deine Version" und "Server-Version" mit
 - OkHttp probiert alle Adressen eines Hosts und meldet nur den letzten Fehler; die früheren hängen als unterdrückte Ausnahmen daran. Ein Zertifikatsfehler kann sich so hinter "Verbindung abgelehnt" verstecken (z. B. IPv6 zuerst, IPv4 danach). Der `FailureClassifier` prüft deshalb auch die unterdrückten Ausnahmen (begrenzt).
 - Der Nextcloud-Client verweigert Anfragen an jeden anderen Ursprung als den des Kontos (Basic-Auth geht nur dorthin).
 - Zusätzliche `ProtocolIssue`-Codes: `TRUNCATED` (Antwort mit 507-Eintrag für die Sammlung, wird nie angewendet), `UNSUPPORTED_REPORT` (REPORT nicht unterstützt) und `ANSWER_LOST` (die einmalige 200-Antwort des Login Flows ging verloren).
+
+**Stand der Umsetzung (AP-13a und AP-13b nach Review):** Protokollfehler und 500, 502, 504 bei einem `REPORT` gelten auf Kalenderebene (der Lauf endet als `PARTIAL`, die anderen Kalender laufen weiter). Nur 503 und 429 (sowie offline, Zertifikat und 401) beenden den ganzen Lauf. Je Kalender gibt es eine Wartezeit von 6 Stunden nach einem solchen Fehler. Ein Kalender, der in der Liste fehlt, wird erst nach 24 Stunden zwischen zwei Beobachtungen lokal entfernt; verschwindet mehr als die Hälfte der Kalender auf einmal, gilt die Antwort als unplausibel und nichts wird entfernt. Verlust der Schreibrechte: Neue, noch nie hochgeladene Termine werden nicht gelöscht, sondern als `REJECTED` behalten. Nicht lesbare Termine vom Server erscheinen als Hinweis in den Sync-Details.
 
 Keine dieser Meldungen enthält Ausnahmetexte, Adressen oder Termininhalte (SE-02); Notizen enthalten nur Kalendername, Termintitel und Anzahl (Nutzerdaten in der Oberfläche, nie in Logs). Die Zuordnung Ausnahme bzw. Status zu Fehlerklasse ist eine reine Funktion in `:remote` (`FailureClassifier`) mit Tabellentest.
 
@@ -1514,6 +1519,14 @@ Erinnerungen entstehen **nur** aus den VALARMs im Termin, so wie der Server ihn 
 
 Rein in `:core`, mit `MutableClock` auf der JVM testbar.
 
+**Stand der Umsetzung (AP-16 nach Review):**
+
+- Der Planungshorizont ist `min(Fensterende, Beginn des nächsten Monats + 24 Monate)`.
+- Geplant wird über gespeicherte Planungsmarken (`reminder_planned` je Objekt); ein Objekt ohne Marke wird neu berechnet, eine Zonenänderung löscht die Marken.
+- Bei einem Neuaufbau wegen der Zone bleiben bereits ausgelöste Schlüssel erhalten (Übertrag der `fired_reminder`-Schlüssel auf die neuen Zeilen), damit nichts doppelt erscheint.
+- Termine, die das Handy erst nach der Erinnerungszeit erfährt (z. B. offline), erinnern noch, solange sie laufen, wenn sie vor der Erinnerungszeit angelegt wurden (`CREATED`, `DTSTAMP`, `LAST-MODIFIED`). Geänderte Einzeltermine einer Serie ohne eigene Erinnerung erben die der Serie nicht (RFC 5545).
+- Karenz verpasster Erinnerungen: 30 Minuten (gilt auch für Termine ohne Dauer).
+
 ### 8.3 Planen beim System (`:platform`)
 
 - Berechtigung **`USE_EXACT_ALARM`** (normale Berechtigung, bei der Installation erteilt, nicht widerrufbar, für Kalender gedacht; Play-Richtlinie spielt bei GitHub-Verteilung keine Rolle). `SCHEDULE_EXACT_ALARM` wird nicht deklariert.
@@ -1531,6 +1544,8 @@ Jeder Weg, der Erinnerungen plant, ruft **dieselbe** Funktion `ReminderService.d
 
 Aufrufer: `ReminderAlarmReceiver` (Alarm fällig), `RescheduleWorker` (Neustart, Uhrzeit, Zeitzone, App-Update, 8.6), jeder App-Start, das Ende jedes Sync-Laufs und jede eigene Änderung (über `ReminderRefresher`, 8.9), Ein- und Ausblenden eines Kalenders.
 
+**Stand der Umsetzung (AP-16 und AP-18 nach Review):** Die Reihenfolge ist zustellen, auffrischen (Zeilen der geänderten Objekte), reparieren (fehlende oder veraltete Planung), zustellen. Schlägt eine Benachrichtigung fehl, wird die Erinnerung nicht als ausgelöst markiert und der Alarm in 1 Minute neu gesetzt. Es erscheinen höchstens 10 Erinnerungen einzeln, der Rest als eine Sammelmeldung. Erinnerungen vibrieren.
+
 Benachrichtigung:
 
 - `ReminderAlarmReceiver.onReceive`: `goAsync()`, auf einem IO-Dispatcher `deliverDueAndSchedule(now)` (unter 10 s).
@@ -1546,6 +1561,8 @@ Benachrichtigung:
 3. `deliverDueAndSchedule(now)` (8.4): zuerst verpasste Erinnerungen zustellen, dann den nächsten Alarm planen.
 
 Der App-Start macht dasselbe (Sicherheit, z. B. nach "Beenden erzwingen", das alle Alarme löscht und nicht behebbar ist).
+
+**Stand der Umsetzung (AP-18):** Die Empfänger sind im Manifest `exported="false"`. Das genügt auch für `SystemEventsReceiver`, weil geschützte Systemsendungen (`BOOT_COMPLETED` usw.) einem nicht exportierten Empfänger zugestellt werden; "exportiert" im Text oben ist damit überholt.
 
 ### 8.6 Berechtigungen (ER-07)
 
@@ -1701,6 +1718,7 @@ Ein einziger `BackHandler` in `AppRoot`, aktiv solange `backAction` nicht Regel 
 
 - `ui/components/BarSurface.kt` ist die einzige Stelle, die Haze kennt. Parameter `material = Translucent | Opaque`.
 - Der Inhalt der Hauptansicht und der Unterbildschirme trägt `Modifier.hazeSource(hazeState)`. Obere Leiste (mit Statusleistenbereich, Umschalter und Sync-Hinweis), Navigationsleiste (mit Gestenbereich), Fußleisten, Seitenleiste und Sheets zeichnen über `BarSurface` mit Unschärfe 20 dp und Tönung `bar` (hell 90 %, dunkel 88 %). Die Haze-2.x-API (`hazeSource`, `hazeBlur`, `HazeInput.Backdrop`, `HazeBlurStyle`) steht in `prototyp-ergebnisse.md` 6 und ist beim Einbau gegen die Doku von 2.2.0 zu prüfen.
+- **Stand der Umsetzung (AP-06 nach Emulator-Prüfung):** Keine Sättigungsverstärkung hinter der Unschärfe. Seitenleiste und Sheets sind 94 % bzw. 92 % deckend statt 90 % bzw. 88 % (Abweichung von `DESIGN.md` 3.4), weil sonst farbige Wolken der Termine durchschienen. Das Sheet malt unter der Unschärfe immer eine deckende Grundfläche und liegt über der Navigationsleiste.
 - Deckender Rückfall (`DESIGN.md` 3.4): `bar-solid` bzw. `glass-solid`. Er gilt bei eingeschaltetem Energiesparmodus (`PowerManager.isPowerSaveMode`, Annahme 14.1 Nr. 15) und über einen Schalter der Debug-Galerie ("Transparenz reduzieren"). Ergibt die Messung am Gerät ruckelnde Zeitachsen, wird `Opaque` zur Vorgabe (eine Zeile, 14.3).
 - Deckend sind Dialoge (`glass-solid`), Menüs, Snackbar (`inverse`), Plus-Button und "Heute".
 - Sheets und Seitenleiste liegen **im selben Fenster** wie der Inhalt, sonst kann Haze nicht dahinter weichzeichnen: eigener `SheetHost` (Overlay in `AppRoot`, Ziehen am Griff schließt über `anchoredDraggable`, DA-05) und eigene Seitenleiste (von links, Abdunklung 32 % auch über der Navigationsleiste, öffnen nur über das Menü-Symbol, schließen über Abdunklung, Zurück, Wischen nach links; KA-07). Kein `ModalBottomSheet` (eigenes Fenster). Dialoge dürfen ein eigenes Fenster haben, weil sie deckend sind.
@@ -1844,6 +1862,8 @@ Wichtigste Übergänge:
 
 Liefert Rückgängig selbst einen Konflikt oder eine Abweisung, gelten die normalen Regeln (7.7).
 
+**Stand der Umsetzung (AP-15 nach Review):** Das Rückgängig-Fenster ist 10 Sekunden lang (nicht 8 s wie oben), und Rückgängig geht nur, solange der Termin unverändert ist. Speichern im Formular führt gegen den gemerkten Ausgangsstand des Formulars zusammen (`form base`), sodass zwischenzeitliche Änderungen (z. B. durch den Sync) nicht überschrieben werden. Teilen einer Serie und Verschieben in einen anderen Kalender gehen erst, wenn ein Konflikt am Objekt gelöst ist.
+
 ### 9.10 Debug-Galerie
 
 `app/src/debug/kotlin/.../ui/gallery/` mit `GalleryActivity`, `Scenarios.kt`, `FakeData.kt` (nur erfundene Termine, Namen wie "Anna Muster", keine echten Daten), Start per `adb shell am start -n de.lulurobb.nckalender/.ui.gallery.GalleryActivity -e scenario <id> -e theme dark`, dazu Extra `glass off`. Jedes UI-Arbeitspaket ergänzt Szenarien für **jeden** Bildschirm und Zustand, mindestens: Login (leer, Fehler HTTPS, nicht erreichbar, Hinweis nach Remote-Wipe), Warten, Berechtigungen (erlaubt/nicht erlaubt), Arbeitswoche/Woche (leer, normal, Überlappung 3 Spuren, Ganztagsleiste mehrreihig, Entwurf mit Hinweis, Auswahl, nur lesbar, vergangen, Konflikt), Monat (normal, "+N", ausgewählter Tag, heute ausgewählt), Tagesansicht (heute mit Jetzt-Markierung, leerer Tag, mehrtägig, lange Texte), Seitenleiste, Sync-Hinweis (offline mit Zahl, Anmeldung abgelehnt, Konflikt), Detail (normal, nur lesbar, Einladung, nicht hochgeladen, Serie), Formular (neu, bearbeiten, "Nur dieser Termin", Fehler), Wiederholung (alle Arten, benutzerdefiniert), Erinnerungs-Sheet, Serienfrage, Konfliktdialog (geändert, gelöscht), Import (neu, schon vorhanden, mehrere, Fehler), Einstellungen (Wurzel und alle Unterseiten, Sync-Details mit Notizen und abgewiesenen Terminen), Abmelden-Dialog, Updates (verfügbar, Download, nicht eingerichtet), Lizenzen. Querformat-Varianten für Woche, Monat und Formular.
@@ -1891,6 +1911,7 @@ Werte und Vorgaben: `AppSettings` in `:model` (3.5): Wochenbeginn Montag (ES-02)
 - Prüfen vor dem Installieren: `getPackageArchiveInfo(..., GET_SIGNING_CERTIFICATES)`: gleicher Paketname, höherer `versionCode`, gleiches Signaturzertifikat (SHA-256) wie die installierte App. Sonst Meldung (UP-05).
 - Installieren über `PackageInstaller` (Session, `MODE_FULL_INSTALL`, Commit mit `PendingIntent` auf `InstallResultReceiver`, `FLAG_MUTABLE` nötig für die Status-Extras). `STATUS_PENDING_USER_ACTION`: Bestätigungsdialog von Android starten (UP-02). Erfolg: App wird ersetzt, nach dem Neustart Snackbar "NC Kalender wurde auf Version x aktualisiert". Fehler oder Abbruch: Meldung, installierte Version unverändert (UP-05).
 - Manifest: `REQUEST_INSTALL_PACKAGES`.
+- **Stand der Umsetzung (AP-16 und AP-18 nach Review):** Der Download läuft über `GitHubDownloadApi` in `:remote`: nur https und GitHub-Hosts, Größenprüfung, atomares Schreiben (Datei erst nach vollständigem Download an ihren Platz), Abbruch räumt auf. Die Vorprüfung von Paket, Version und Signatur läuft vor der Installationssitzung. Ist die App beim Download im Hintergrund, kommt die Bestätigung als Benachrichtigung "Update bereit". Die Sitzung hat ein Zeitlimit von 2 Minuten. Eine gefundene neue Version bleibt über einen Neustart sichtbar.
 
 ### 10.4 Sicherheit und Datensicherung (SE-01 bis SE-04)
 
@@ -2341,6 +2362,19 @@ Nr. 1 bis 9 sind Entscheidungen des Orchestrators (P1 bis P8), die übrigen Anna
 | 19 | Heute am Wochenende in der Arbeitswoche: Die Arbeitswoche zeigt Mo bis Fr. Was ist "heute" an einem Samstag oder Sonntag (GE-11, Hervorhebung von "Heute")? | Die Mo-bis-Fr-Woche der aktuellen ISO-Woche gilt als Zeitraum von heute (`TodayState`). "Heute" ist dann nicht hervorgehoben. |
 | 20 | 24:00 Ende: Letzter Tag eines mehrtägigen Termins, der genau um Mitternacht endet (AN-19). | Die Tagesliste zeigt "24:00" über "Ende" (`endsAtMidnight` im Agenda-Modell, die Oberfläche druckt "24:00"). |
 | 21 | Serveradresse als IPv6-Literal bei der Einrichtung | Wird akzeptiert (Klammern und Port bleiben erhalten, `ServerAddress`). |
+| 22 | Transparenz (DA-01, `DESIGN.md` 3.4): Welche Deckkraft für Seitenleiste und Sheets? | Ohne Sättigungsverstärkung, 94 % bzw. 92 % statt 90 % bzw. 88 %, sonst scheinen farbige Wolken der Termine durch. Abweichung von `DESIGN.md`. |
+| 23 | Termintexte in der Woche: ab welcher Blockbreite die Uhrzeit? | Ab 44 dp (`DESIGN.md` 5.3) statt ab 63 dp wie im Dummy, einzeilig mit "...". Kein Umbruch mitten im Wort. |
+| 24 | Wie weit reichen die Ansichten? | Zehn Jahre zurück und zehn Jahre voraus (Grenze der vorberechneten Vorkommen). |
+| 25 | Serien, die zu viele Vorkommen erzeugen (z. B. stündlich) | Markierung "unvollständig" (`occurrences_incomplete`); die Detailansicht soll darauf hinweisen. |
+| 26 | Drehen des Geräts bei Auswahl oder Entwurf | Beendet weder Auswahl noch Entwurf. Der blasse Platzhalter bleibt bis zum Speichern an der alten Stelle. Menü und Plus-Button warten, bis die Serienfrage beantwortet ist. |
+| 27 | Monat: Tippen auf einen blassen Tag des Nachbarmonats, "Heute", Querformat | Tippen wählt den Tag aus, ohne den Monat zu wechseln. "Heute" wählt im Monat heute aus, wenn heute schon sichtbar ist. Im Querformat zeigen zu niedrige Zeilen nur "+N". |
+| 28 | Verlust der Schreibrechte, verschwundene Kalender, nicht lesbare Termine | Neue, noch nie hochgeladene Termine werden als "abgewiesen" behalten, nicht gelöscht. Ein verschwundener Kalender wird frühestens nach 24 Stunden lokal entfernt. Nicht lesbare Termine vom Server erscheinen als Hinweis in den Sync-Details. |
+| 29 | Rückgängig, Teilen und Verschieben (Präzisierung zu Nr. 6) | 10 Sekunden, nur solange der Termin unverändert ist. Teilen einer Serie und Verschieben in einen anderen Kalender gehen erst, wenn ein Konflikt gelöst ist. |
+| 30 | Import: ältere Fassungen; Benachrichtigung durch den Server bei Import und Kalenderwechsel eigener Termine mit Teilnehmern (`x-nc-scheduling`) | Ältere Fassungen werden nicht übernommen und in der Vorschau gezählt. Die Benachrichtigung wird nur bei fremden Einladungen unterdrückt, nicht bei eigenen Terminen. |
+| 31 | Importierte fremde Einladungen: bleiben sie im MVP nur lesbar? | Ja, entfernen im Webkalender. Frage an den Projektinhaber, ob das so bleiben soll. |
+| 32 | Erinnerungen: spät bekannte Termine, Einzeltermine einer Serie, Karenz, Menge | Termine, die das Handy erst nach der Erinnerungszeit erfährt, erinnern noch, solange sie laufen, wenn sie vorher angelegt wurden (`CREATED`, `DTSTAMP`, `LAST-MODIFIED`). Geänderte Einzeltermine ohne eigene Erinnerung erben die der Serie nicht (RFC; Frage, ob doch gewünscht). Verpasste Erinnerungen bei Terminen ohne Dauer erscheinen bis 30 Minuten danach. Höchstens 10 einzeln, der Rest als eine Sammelmeldung. Erinnerungen vibrieren. |
+| 33 | Updates: Prüfungen und Bestätigung | Vor der Installation prüft die App Paket, höhere Versionsnummer und gleiche Signatur. Ist die App beim Download im Hintergrund, kommt die Bestätigung als Benachrichtigung "Update bereit". Eine gefundene neue Version bleibt über einen Neustart sichtbar. |
+| 34 | Abmelden und Fern-Wipe | Die App startet ihren Prozess neu. |
 
 Weiter offen aus `PROJEKTSTAND.md` 5 (unberührt von der Architektur): schmale Spuren bei drei Überlappungen in der Woche (`LaneLayout` bleibt umschaltbar), Kennzeichen für nur lesbare Termine in der Tagesliste (ein zusätzliches Feld in `AgendaRow` genügt).
 
