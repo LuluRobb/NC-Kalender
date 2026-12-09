@@ -10,12 +10,14 @@ CREATE TABLE occurrence (
   start_day INTEGER NOT NULL,            -- epoch day of the first day shown
   end_day INTEGER NOT NULL,              -- epoch day of the last day shown (inclusive, >= start_day)
   zone_dependent INTEGER AS kotlin.Boolean NOT NULL, -- all-day or floating: recomputed after a zone change
-  summary TEXT,                          -- only for overrides; NULL = take calendar_object.summary
-  location TEXT,                         -- only for overrides; NULL = take calendar_object.location
+  summary TEXT,                          -- only for overrides; NULL = inherit calendar_object.summary, '' = explicitly empty
+  location TEXT,                         -- only for overrides; NULL = inherit calendar_object.location, '' = explicitly empty
   is_override INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
-  PRIMARY KEY (object_id, recurrence_key)
+  PRIMARY KEY (object_id, recurrence_key),
+  CHECK (end_utc >= start_utc AND end_day >= start_day)
 );
-CREATE INDEX occurrence_start ON occurrence(start_utc);
+-- Serves selectInRange (range on start_utc, end_utc checked from the index).
+CREATE INDEX occurrence_start_end ON occurrence(start_utc, end_utc);
 CREATE INDEX occurrence_end ON occurrence(end_utc);
 
 CREATE TABLE expansion_window (
@@ -26,6 +28,8 @@ CREATE TABLE expansion_window (
 );
 
 -- Occurrences of visible calendars in [from, to) (week, month, day).
+-- Title and location: an override row stores NULL for "inherit from the object" and an empty string for "explicitly
+-- empty" (COALESCE would otherwise fall back to the object value).
 -- A zero-length occurrence at from is inside, one at to is outside. Parameters in this order: from, to.
 selectInRange:
 SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
@@ -36,7 +40,7 @@ JOIN calendar c ON c.id = o.calendar_id
 JOIN calendar_object obj ON obj.id = o.object_id
 WHERE (o.end_utc > :from OR o.start_utc >= :from) AND o.start_utc < :to
   AND c.hidden = 0 AND obj.deleted = 0
-ORDER BY o.all_day DESC, o.start_utc, o.end_utc DESC;
+ORDER BY o.all_day DESC, o.start_utc, o.end_utc DESC, o.object_id, o.recurrence_key;
 
 -- One occurrence for the detail view and the notification (title and location via COALESCE).
 selectOccurrence:
@@ -48,11 +52,14 @@ JOIN calendar_object obj ON obj.id = o.object_id
 WHERE o.object_id = :objectId AND o.recurrence_key = :recurrenceKey;
 
 -- Rows of one object, e.g. as input of the reminder planning (8.2).
+-- Joined with the object so that an observer is notified when the object goes away through a cascade.
 selectOccurrencesOfObject:
-SELECT object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day, zone_dependent, summary, location, is_override
-FROM occurrence
-WHERE object_id = :objectId
-ORDER BY start_utc, recurrence_key;
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+       o.zone_dependent, o.summary, o.location, o.is_override
+FROM occurrence o
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.object_id = :objectId
+ORDER BY o.start_utc, o.recurrence_key;
 
 -- Replacing the rows of an object: deleteOccurrencesOfObject, then insertOccurrence per row, in one transaction.
 deleteOccurrencesOfObject:

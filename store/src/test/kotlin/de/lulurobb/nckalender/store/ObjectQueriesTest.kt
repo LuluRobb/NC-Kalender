@@ -46,8 +46,8 @@ class ObjectQueriesTest {
     fun `a local edit raises local_version and sets PENDING but keeps a conflict blocked`() = withDb { t ->
         val cal = t.db.addCalendar()
         val clean = t.db.addObject(cal, href = "/cal/c.ics", uid = "c", state = "CLEAN", localVersion = 0)
-        val rejected = t.db.addObject(cal, href = "/cal/r.ics", uid = "r", state = "CLEAN")
-        t.db.calendarObjectQueries.markObjectRejected(rejectStatus = 422, id = rejected)
+        val rejected = t.db.addObject(cal, href = "/cal/r.ics", uid = "r", state = "PENDING")
+        t.db.calendarObjectQueries.markObjectRejectedIfVersion(rejectStatus = 422, id = rejected, localVersion = 0)
         val conflict = t.db.addObject(cal, href = "/cal/k.ics", uid = "k", state = "CONFLICT")
 
         for (id in listOf(clean, rejected, conflict)) {
@@ -110,8 +110,8 @@ class ObjectQueriesTest {
         t.db.addObject(cal, href = "/cal/1.ics", uid = "1", state = "CLEAN")
         t.db.addObject(cal, href = "/cal/2.ics", uid = "2", state = "PENDING")
         t.db.addObject(cal, href = "/cal/3.ics", uid = "3", state = "CONFLICT")
-        val rejected = t.db.addObject(cal, href = "/cal/4.ics", uid = "4", summary = "Rejected one")
-        t.db.calendarObjectQueries.markObjectRejected(rejectStatus = 413, id = rejected)
+        val rejected = t.db.addObject(cal, href = "/cal/4.ics", uid = "4", summary = "Rejected one", state = "PENDING")
+        t.db.calendarObjectQueries.markObjectRejectedIfVersion(rejectStatus = 413, id = rejected, localVersion = 0)
         assertEquals(3L, t.db.calendarObjectQueries.unsyncedCount().executeAsOne())
         assertEquals(3L, t.db.calendarObjectQueries.unsyncedCountOfCalendar(cal).executeAsOne())
         assertEquals(1L, t.db.calendarObjectQueries.rejectedCount().executeAsOne())
@@ -154,5 +154,102 @@ class ObjectQueriesTest {
         t.execute("UPDATE calendar_object SET component = 'VTODO' WHERE id = $todo")
         assertEquals(listOf(live), t.db.calendarObjectQueries.selectEventObjectIds().executeAsList())
         assertEquals(listOf(live), t.db.calendarObjectQueries.selectRecurringEventObjectIds().executeAsList())
+    }
+
+    private fun TestDb.state(id: Long) = db.calendarObjectQueries.selectObjectById(id).executeAsOne()
+
+    private fun TestDb.replaceFromServerIfVersion(id: Long, localVersion: Long) {
+        db.calendarObjectQueries.replaceObjectFromServerIfVersion(
+            uid = "uid-1", component = "VEVENT", etag = "\"reloaded\"", ics = "RELOADED", icsFile = null,
+            summary = "Reloaded", location = null, description = null, isRecurring = false, isInvitation = false,
+            firstStartUtc = null, lastEndUtc = null, updatedAt = 90, localVersion = localVersion, id = id,
+        )
+    }
+
+    @Test
+    fun `a rejection applies only to the version that was sent and only from PENDING`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val edited = t.db.addObject(cal, href = "/cal/e.ics", uid = "e", state = "PENDING", localVersion = 2)
+        val conflict = t.db.addObject(cal, href = "/cal/k.ics", uid = "k", state = "CONFLICT", localVersion = 2)
+        val q = t.db.calendarObjectQueries
+
+        q.markObjectRejectedIfVersion(rejectStatus = 422, id = edited, localVersion = 1)
+        assertEquals("PENDING", t.state(edited).state)
+        assertNull(t.state(edited).reject_status)
+
+        q.markObjectRejectedIfVersion(rejectStatus = 422, id = conflict, localVersion = 2)
+        assertEquals("CONFLICT", t.state(conflict).state)
+
+        q.markObjectRejectedIfVersion(rejectStatus = 422, id = edited, localVersion = 2)
+        assertEquals("REJECTED", t.state(edited).state)
+        assertEquals(422L, t.state(edited).reject_status)
+    }
+
+    @Test
+    fun `a reload after an upload never overwrites a newer local edit`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val newer = t.db.addObject(cal, href = "/cal/n.ics", uid = "n", state = "PENDING", localVersion = 3, ics = "LOCAL")
+        t.replaceFromServerIfVersion(newer, localVersion = 2)
+        assertEquals("LOCAL", t.db.calendarObjectQueries.objectContent(newer).executeAsOne().ics)
+        assertEquals("PENDING", t.state(newer).state)
+
+        val same = t.db.addObject(cal, href = "/cal/s.ics", uid = "s", state = "PENDING", localVersion = 3, ics = "LOCAL")
+        t.replaceFromServerIfVersion(same, localVersion = 3)
+        assertEquals("RELOADED", t.db.calendarObjectQueries.objectContent(same).executeAsOne().ics)
+        assertEquals("CLEAN", t.state(same).state)
+        assertEquals("\"reloaded\"", t.state(same).etag)
+    }
+
+    @Test
+    fun `a reload after an upload leaves conflicts, rejections and tombstones alone`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val conflict = t.db.addObject(cal, href = "/cal/k.ics", uid = "k", state = "CONFLICT", localVersion = 1, ics = "LOCAL")
+        val rejected = t.db.addObject(cal, href = "/cal/r.ics", uid = "r", state = "REJECTED", localVersion = 1, ics = "LOCAL")
+        val tomb = t.db.addObject(cal, href = "/cal/t.ics", uid = "t", state = "PENDING", localVersion = 0, ics = "LOCAL")
+        t.db.calendarObjectQueries.markObjectDeleted(updatedAt = 1, id = tomb)
+        t.replaceFromServerIfVersion(conflict, localVersion = 1)
+        t.replaceFromServerIfVersion(rejected, localVersion = 1)
+        t.replaceFromServerIfVersion(tomb, localVersion = 1)
+        for (id in listOf(conflict, rejected, tomb)) {
+            assertEquals("LOCAL", t.db.calendarObjectQueries.objectContent(id).executeAsOne().ics)
+        }
+        assertEquals(true, t.state(tomb).deleted)
+    }
+
+    @Test
+    fun `setObjectStateIfVersion applies only to the sent version`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val id = t.db.addObject(cal, state = "PENDING", localVersion = 2)
+        t.db.calendarObjectQueries.setObjectStateIfVersion(state = "CONFLICT", id = id, localVersion = 1)
+        assertEquals("PENDING", t.state(id).state)
+        t.db.calendarObjectQueries.setObjectStateIfVersion(state = "CONFLICT", id = id, localVersion = 2)
+        assertEquals("CONFLICT", t.state(id).state)
+    }
+
+    @Test
+    fun `markObjectCleanIfVersion turns only PENDING into CLEAN`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val conflict = t.db.addObject(cal, href = "/cal/k.ics", uid = "k", state = "CONFLICT", localVersion = 1)
+        val rejected = t.db.addObject(cal, href = "/cal/r.ics", uid = "r", state = "REJECTED", localVersion = 1)
+        val tomb = t.db.addObject(cal, href = "/cal/t.ics", uid = "t", state = "PENDING", localVersion = 0)
+        t.db.calendarObjectQueries.markObjectDeleted(updatedAt = 1, id = tomb)
+        t.db.calendarObjectQueries.markObjectCleanIfVersion(localVersion = 1, id = conflict)
+        t.db.calendarObjectQueries.markObjectCleanIfVersion(localVersion = 1, id = rejected)
+        t.db.calendarObjectQueries.markObjectCleanIfVersion(localVersion = 1, id = tomb)
+        assertEquals(listOf("CONFLICT", "REJECTED", "PENDING"), listOf(conflict, rejected, tomb).map { t.state(it).state })
+    }
+
+    @Test
+    fun `resetObjectToServer clears state, tombstone and etag together and invalidates uploads in flight`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val id = t.db.addObject(cal, state = "PENDING", etag = "\"known\"", localVersion = 4)
+        t.db.calendarObjectQueries.markObjectDeleted(updatedAt = 1, id = id)
+        t.db.calendarObjectQueries.resetObjectToServer(id)
+        val row = t.state(id)
+        assertEquals("CLEAN", row.state)
+        assertEquals(false, row.deleted)
+        assertNull(row.etag)
+        assertNull(row.reject_status)
+        assertEquals(6L, row.local_version)
     }
 }

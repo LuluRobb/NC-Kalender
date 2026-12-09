@@ -10,8 +10,8 @@ class CascadeTest {
         val id = db.addObject(calendarId, href = "/cal/$name.ics", uid = name, state = "PENDING")
         db.addOccurrence(id, calendarId, 10 * HOUR, 11 * HOUR)
         db.pendingOpQueries.insertOp(id, "PUT", 1)
-        db.conflictQueries.insertConflict(
-            objectId = id, kind = "MODIFIED_ON_SERVER", localOp = "PUT", serverIcs = "S", serverEtag = "\"s\"", detectedAt = 1,
+        db.conflictQueries.upsertConflict(
+            objectId = id, kind = "MODIFIED_ON_SERVER", localOp = "PUT", serverIcs = "S", serverIcsFile = null, serverEtag = "\"s\"", detectedAt = 1,
         )
         db.addReminder(id, triggerUtc = 5 * HOUR)
         return id

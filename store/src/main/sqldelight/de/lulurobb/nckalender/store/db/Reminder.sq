@@ -18,11 +18,13 @@ CREATE TABLE fired_reminder (
 );
 
 -- Rebuild of an object (8.2 step 4): upsert every new row, then remove the keys that no longer exist.
--- An existing row keeps planned_at, a new row gets the planned_at passed in.
+-- A row whose trigger_utc stays the same keeps planned_at (M3). When the trigger moves (event edited), the reminder
+-- counts as new: planned_at takes the value passed in, so a trigger that is already past is not delivered late.
 upsertReminder:
 INSERT INTO reminder(object_id, recurrence_key, alarm_key, trigger_utc, occurrence_start_utc, occurrence_end_utc, planned_at)
 VALUES (:objectId, :recurrenceKey, :alarmKey, :triggerUtc, :occurrenceStartUtc, :occurrenceEndUtc, :plannedAt)
 ON CONFLICT(object_id, recurrence_key, alarm_key) DO UPDATE SET
+  planned_at = CASE WHEN excluded.trigger_utc = reminder.trigger_utc THEN reminder.planned_at ELSE excluded.planned_at END,
   trigger_utc = excluded.trigger_utc,
   occurrence_start_utc = excluded.occurrence_start_utc,
   occurrence_end_utc = excluded.occurrence_end_utc;
@@ -46,15 +48,20 @@ DELETE FROM reminder WHERE occurrence_end_utc < :endedBefore;
 
 -- ER-03 next alarm and ER-05/M3 catch-up; hidden calendars (ER-06) and tombstones are filtered here.
 nextTrigger:
-SELECT MIN(r.trigger_utc) FROM reminder r
+SELECT r.trigger_utc AS nextTrigger FROM reminder r
 JOIN calendar_object obj ON obj.id = r.object_id
 JOIN calendar c ON c.id = obj.calendar_id
 WHERE r.trigger_utc > :now AND c.hidden = 0 AND obj.deleted = 0
   AND NOT EXISTS (
     SELECT 1 FROM fired_reminder f
     WHERE f.fire_key = obj.uid || '|' || r.recurrence_key || '|' || r.alarm_key || '|' || r.trigger_utc
-  );
+  )
+ORDER BY r.trigger_utc
+LIMIT 1;
 
+-- Due reminders. The caller passes now = real now + 30 s, realNow = real now, lateLimit = real now - grace.
+-- An alarm of a zero-length event or one related to the END of an occurrence triggers when the occurrence is already over;
+-- it is still delivered while the trigger is not older than lateLimit (delivery runs a moment after the trigger).
 selectDue:
 SELECT r.object_id, r.recurrence_key, r.alarm_key, r.trigger_utc, r.occurrence_start_utc, r.occurrence_end_utc, obj.uid
 FROM reminder r
@@ -62,7 +69,8 @@ JOIN calendar_object obj ON obj.id = r.object_id
 JOIN calendar c ON c.id = obj.calendar_id
 WHERE r.trigger_utc <= :now            -- due (the caller passes now + 30 s)
   AND r.planned_at <= r.trigger_utc    -- known before it was due: missed, not created late (M3)
-  AND r.occurrence_end_utc > :realNow  -- P8: only while the event has not ended
+  AND (r.occurrence_end_utc > :realNow  -- P8: only while the event has not ended ...
+       OR r.trigger_utc >= :lateLimit)  -- ... except a trigger that just happened
   AND c.hidden = 0 AND obj.deleted = 0
   AND NOT EXISTS (
     SELECT 1 FROM fired_reminder f

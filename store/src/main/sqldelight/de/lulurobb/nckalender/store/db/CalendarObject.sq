@@ -69,7 +69,8 @@ SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0;
 selectRecurringEventObjectIds:
 SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0 AND is_recurring = 1;
 
--- Replaces the content with a server version (download, TAKE_SERVER, reload after Stored(null)): state CLEAN, local_version kept.
+-- Replaces the content with a server version (download inside a transaction that re-read the state, TAKE_SERVER):
+-- state CLEAN, local_version kept. For the result of an upload use replaceObjectFromServerIfVersion.
 replaceObjectFromServer:
 UPDATE calendar_object
 SET uid = :uid, component = :component, etag = :etag, ics = :ics, ics_file = :icsFile,
@@ -78,6 +79,17 @@ SET uid = :uid, component = :component, etag = :etag, ics = :ics, ics_file = :ic
     is_recurring = :isRecurring, is_invitation = :isInvitation,
     first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc, updated_at = :updatedAt
 WHERE id = :id;
+
+-- Reload after Stored(null) (7.5 step 3.3): applies only while the object still has the local_version that was uploaded
+-- (and is not a conflict), so it never overwrites a newer local edit.
+replaceObjectFromServerIfVersion:
+UPDATE calendar_object
+SET uid = :uid, component = :component, etag = :etag, ics = :ics, ics_file = :icsFile,
+    state = 'CLEAN', deleted = 0, reject_status = NULL,
+    summary = :summary, location = :location, description = :description,
+    is_recurring = :isRecurring, is_invitation = :isInvitation,
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc, updated_at = :updatedAt
+WHERE id = :id AND local_version = :localVersion AND state = 'PENDING' AND deleted = 0;
 
 -- A local edit (SY-03, 7.6): new content and derived columns, local_version + 1.
 -- State becomes PENDING (also from REJECTED); a CONFLICT stays blocked until the user chooses.
@@ -112,12 +124,26 @@ SET deleted = 1,
     updated_at = :updatedAt
 WHERE id = :id;
 
+-- Unguarded state change, for transitions the user or a download decides (conflict resolution). Not for upload results.
 setObjectState:
 UPDATE calendar_object SET state = :state WHERE id = :id;
 
--- M6: final rejection, the row stays blocked in the queue.
-markObjectRejected:
-UPDATE calendar_object SET state = 'REJECTED', reject_status = :rejectStatus WHERE id = :id;
+-- Upload result: the state changes only while the object still has the local_version that was sent.
+setObjectStateIfVersion:
+UPDATE calendar_object SET state = :state WHERE id = :id AND local_version = :localVersion;
+
+-- M6: final rejection of the version that was sent; a newer local edit (higher local_version) is not rejected.
+markObjectRejectedIfVersion:
+UPDATE calendar_object SET state = 'REJECTED', reject_status = :rejectStatus
+WHERE id = :id AND local_version = :localVersion AND state = 'PENDING';
+
+-- Back to the server's side after write access was revoked or the user took the server version (7.5 step 2, 7.7):
+-- state CLEAN, no tombstone, ETag NULL (so the next download does not skip the object as an echo), local_version + 1
+-- (an upload in flight no longer applies). The caller also removes the queue row and conflict row.
+resetObjectToServer:
+UPDATE calendar_object
+SET state = 'CLEAN', deleted = 0, etag = NULL, reject_status = NULL, local_version = local_version + 1
+WHERE id = :id;
 
 setObjectDeletedFlag:
 UPDATE calendar_object SET deleted = :deleted WHERE id = :id;
@@ -133,9 +159,11 @@ UPDATE calendar_object SET ever_sent = 1 WHERE id = :id;
 setObjectHref:
 UPDATE calendar_object SET href = :href WHERE id = :id;
 
--- 7.7: after the upload was confirmed and nothing changed meanwhile.
+-- 7.5 step 3.3: after the upload was confirmed and nothing changed meanwhile. Only PENDING becomes CLEAN, never a
+-- CONFLICT or REJECTED object.
 markObjectCleanIfVersion:
-UPDATE calendar_object SET state = 'CLEAN', reject_status = NULL WHERE id = :id AND local_version = :localVersion AND deleted = 0;
+UPDATE calendar_object SET state = 'CLEAN', reject_status = NULL
+WHERE id = :id AND local_version = :localVersion AND deleted = 0 AND state = 'PENDING';
 
 deleteObject:
 DELETE FROM calendar_object WHERE id = :id;

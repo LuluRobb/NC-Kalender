@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.store
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -170,18 +171,83 @@ class OccurrenceQueriesTest {
         assertEquals(1L, t.count("expansion_window"))
     }
 
+    /** The statement text of selectInRange as it is in the .sq file, with literal bounds instead of parameters. */
+    private fun selectInRangeSql(): String {
+        val file = java.io.File("src/main/sqldelight/de/lulurobb/nckalender/store/db/Occurrence.sq")
+        val lines = file.readLines()
+        val begin = lines.indexOfFirst { it.trim() == "selectInRange:" }
+        assertTrue(begin >= 0, "selectInRange not found")
+        val body = mutableListOf<String>()
+        for (line in lines.drop(begin + 1)) {
+            val code = line.substringBefore("--")
+            body += code
+            if (code.trimEnd().endsWith(";")) break
+        }
+        return body.joinToString("\n").trim().removeSuffix(";").replace(":from", "100").replace(":to", "200")
+    }
+
     @Test
-    fun `the range query is served by an index on start_utc`() = withDb { t ->
+    fun `the real range query searches occurrence through the composite index`() = withDb { t ->
         val plan = StringBuilder()
         t.driver.executeQuery(
             identifier = null,
-            sql = "EXPLAIN QUERY PLAN SELECT object_id FROM occurrence WHERE start_utc < 10 AND (end_utc > 5 OR start_utc >= 5)",
+            sql = "EXPLAIN QUERY PLAN " + selectInRangeSql(),
             mapper = { cursor ->
                 while (cursor.next().value) plan.append(cursor.getString(3)).append('\n')
                 app.cash.sqldelight.db.QueryResult.Value(Unit)
             },
             parameters = 0,
         )
-        assertTrue(plan.contains("occurrence_start") || plan.contains("occurrence_end"), "plan: $plan")
+        val occurrenceLine = plan.lines().firstOrNull { it.contains("occurrence") && !it.contains("calendar_object") }
+        assertTrue(
+            occurrenceLine != null && occurrenceLine.contains("SEARCH") && occurrenceLine.contains("occurrence_start_end"),
+            "plan: $plan",
+        )
+    }
+
+    @Test
+    fun `a multi-day all-day row ending exactly at from is excluded and one reaching into the range is included`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        t.event(cal, "ends-at-from", 7 * HOUR, from, allDay = true)
+        t.event(cal, "reaches-in", 7 * HOUR, from + 1, allDay = true)
+        t.event(cal, "starts-at-to", to, to + 3 * HOUR, allDay = true)
+        assertEquals(listOf("reaches-in"), t.titles())
+    }
+
+    @Test
+    fun `equal rows come back in a stable order by object and key`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val b = t.db.addObject(cal, href = "/cal/b.ics", uid = "b", summary = "B")
+        val a = t.db.addObject(cal, href = "/cal/a.ics", uid = "a", summary = "A", isRecurring = true)
+        t.db.addOccurrence(b, cal, 12 * HOUR, 13 * HOUR)
+        t.db.addOccurrence(a, cal, 12 * HOUR, 13 * HOUR, recurrenceKey = "k2")
+        t.db.addOccurrence(a, cal, 12 * HOUR, 13 * HOUR, recurrenceKey = "k1")
+        val rows = t.db.occurrenceQueries.selectInRange(from = from, to = to).executeAsList()
+        assertEquals(listOf(b to "", a to "k1", a to "k2"), rows.map { it.object_id to it.recurrence_key })
+    }
+
+    @Test
+    fun `an override with an empty string hides the value of the object, NULL inherits it`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal, summary = "Series title", location = "Series place", isRecurring = true)
+        t.db.addOccurrence(obj, cal, 11 * HOUR, 12 * HOUR, recurrenceKey = "k1", summary = "", location = "", isOverride = true)
+        t.db.addOccurrence(obj, cal, 13 * HOUR, 14 * HOUR, recurrenceKey = "k2", summary = null, location = null, isOverride = true)
+        val rows = t.db.occurrenceQueries.selectInRange(from = from, to = to).executeAsList()
+        assertEquals(listOf("", "Series title"), rows.map { it.title })
+        assertEquals(listOf("", "Series place"), rows.map { it.location })
+    }
+
+    @Test
+    fun `an occurrence that ends before it starts is rejected`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal)
+        assertFails { t.db.addOccurrence(obj, cal, startUtc = 10 * HOUR, endUtc = 10 * HOUR - 1) }
+        assertFails {
+            t.db.occurrenceQueries.insertOccurrence(
+                objectId = obj, recurrenceKey = "", calendarId = cal, startUtc = 1, endUtc = 2, allDay = true,
+                startDay = 5, endDay = 4, zoneDependent = true, summary = null, location = null, isOverride = false,
+            )
+        }
+        assertEquals(0L, t.count("occurrence"))
     }
 }

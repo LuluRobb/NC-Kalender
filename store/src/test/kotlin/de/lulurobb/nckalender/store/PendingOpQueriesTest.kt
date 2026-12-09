@@ -22,7 +22,7 @@ class PendingOpQueriesTest {
         }
         assertEquals(listOf("a", "b", "c"), t.order())
         assertEquals(3L, t.db.pendingOpQueries.pendingCount().executeAsOne())
-        assertEquals(100L, t.db.pendingOpQueries.oldestPendingEnqueuedAt().executeAsOne().MIN)
+        assertEquals(100L, t.db.pendingOpQueries.oldestPendingEnqueuedAt().executeAsOneOrNull())
     }
 
     @Test
@@ -49,28 +49,85 @@ class PendingOpQueriesTest {
     }
 
     @Test
-    fun `replaceOp coalesces to one row at the end with attempts reset`() = withDb { t ->
+    fun `replaceOp keeps the place of an existing row, takes the new op and resets attempts`() = withDb { t ->
         val cal = t.db.addCalendar()
         val a = t.pendingObject(cal, "a")
         val b = t.pendingObject(cal, "b")
         val c = t.pendingObject(cal, "c")
-        t.db.pendingOpQueries.insertOp(a, "PUT", 1)
-        t.db.pendingOpQueries.insertOp(b, "PUT", 2)
-        t.db.pendingOpQueries.insertOp(c, "PUT", 3)
-        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a)
-        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a)
+        t.db.pendingOpQueries.replaceOp(objectId = a, op = "PUT", enqueuedAt = 1)
+        t.db.pendingOpQueries.replaceOp(objectId = b, op = "PUT", enqueuedAt = 2)
+        t.db.pendingOpQueries.replaceOp(objectId = c, op = "PUT", enqueuedAt = 3)
+        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a, localVersion = 0)
+        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a, localVersion = 0)
         assertEquals(2L, t.db.pendingOpQueries.selectOpOfObject(a).executeAsOne().attempts)
         val seqBefore = t.db.pendingOpQueries.selectOpOfObject(a).executeAsOne().seq
 
         t.db.pendingOpQueries.replaceOp(objectId = a, op = "DELETE", enqueuedAt = 4)
 
-        assertEquals(listOf("b", "c", "a"), t.order())
+        assertEquals(listOf("a", "b", "c"), t.order())
         assertEquals(3L, t.count("pending_op"))
         val row = t.db.pendingOpQueries.selectOpOfObject(a).executeAsOne()
         assertEquals("DELETE", row.op)
         assertEquals(0L, row.attempts)
         assertNull(row.last_failure)
-        assertEquals(true, row.seq > seqBefore)
+        assertEquals(seqBefore, row.seq)
+        assertEquals(4L, row.enqueued_at)
+    }
+
+    @Test
+    fun `an object without a row is appended by replaceOp`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val a = t.pendingObject(cal, "a")
+        val b = t.pendingObject(cal, "b")
+        t.db.pendingOpQueries.replaceOp(objectId = a, op = "PUT", enqueuedAt = 1)
+        t.db.pendingOpQueries.replaceOp(objectId = b, op = "PUT", enqueuedAt = 2)
+        assertEquals(listOf("a", "b"), t.order())
+    }
+
+    @Test
+    fun `a pair enqueued in order keeps its order when both objects are edited again`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val created = t.pendingObject(cal, "new-object")
+        val old = t.pendingObject(cal, "old-object")
+        t.db.pendingOpQueries.replaceOp(objectId = created, op = "PUT", enqueuedAt = 1)
+        t.db.pendingOpQueries.replaceOp(objectId = old, op = "DELETE", enqueuedAt = 2)
+        t.db.pendingOpQueries.replaceOp(objectId = created, op = "PUT", enqueuedAt = 3)
+        t.db.pendingOpQueries.replaceOp(objectId = old, op = "DELETE", enqueuedAt = 4)
+        assertEquals(listOf("new-object", "old-object"), t.order())
+    }
+
+    @Test
+    fun `a failure of an upload that was overtaken by a newer edit is not counted`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val a = t.pendingObject(cal, "a")
+        t.db.pendingOpQueries.replaceOp(objectId = a, op = "PUT", enqueuedAt = 1)
+        // The PUT of local_version 0 is in flight, meanwhile the user edits: local_version 1, fresh row.
+        t.db.calendarObjectQueries.updateObjectLocalEdit(
+            ics = "NEW", icsFile = null, summary = "x", location = null, description = null, isRecurring = false,
+            isInvitation = false, firstStartUtc = null, lastEndUtc = null, updatedAt = 2, id = a,
+        )
+        t.db.pendingOpQueries.replaceOp(objectId = a, op = "PUT", enqueuedAt = 2)
+        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a, localVersion = 0)
+        assertEquals(0L, t.db.pendingOpQueries.selectOpOfObject(a).executeAsOne().attempts)
+        t.db.pendingOpQueries.recordOpFailure(lastFailure = "ServerError", objectId = a, localVersion = 1)
+        val row = t.db.pendingOpQueries.selectOpOfObject(a).executeAsOne()
+        assertEquals(1L, row.attempts)
+        assertEquals("ServerError", row.last_failure)
+    }
+
+    @Test
+    fun `objects in state PENDING without a queue row are found for the repair`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val orphan = t.pendingObject(cal, "orphan")
+        val queued = t.pendingObject(cal, "queued")
+        t.pendingObject(cal, "clean", state = "CLEAN")
+        t.pendingObject(cal, "conflict", state = "CONFLICT")
+        t.db.pendingOpQueries.replaceOp(objectId = queued, op = "PUT", enqueuedAt = 1)
+        val rows = t.db.pendingOpQueries.selectPendingObjectsWithoutOp().executeAsList()
+        assertEquals(listOf(orphan), rows.map { it.id })
+        assertEquals(false, rows.single().deleted)
+        t.db.pendingOpQueries.replaceOp(objectId = orphan, op = "PUT", enqueuedAt = 2)
+        assertEquals(emptyList(), t.db.pendingOpQueries.selectPendingObjectsWithoutOp().executeAsList())
     }
 
     @Test
@@ -126,7 +183,7 @@ class PendingOpQueriesTest {
 
     @Test
     fun `nothing pending gives a null oldest timestamp`() = withDb { t ->
-        assertNull(t.db.pendingOpQueries.oldestPendingEnqueuedAt().executeAsOne().MIN)
+        assertNull(t.db.pendingOpQueries.oldestPendingEnqueuedAt().executeAsOneOrNull())
         assertEquals(0L, t.db.pendingOpQueries.pendingCount().executeAsOne())
     }
 }

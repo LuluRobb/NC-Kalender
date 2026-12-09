@@ -2,6 +2,8 @@ package de.lulurobb.nckalender.store
 
 import java.io.File
 import kotlin.test.Test
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertTrue
@@ -101,5 +103,39 @@ class SchemaTest {
     fun `the schema file for migrations of version 1 exists`() {
         val file = File("src/main/sqldelight/databases/1.db")
         assertTrue(file.isFile && file.length() > 0, "Run :store:generateMainNcDatabaseSchema: ${file.absolutePath} is missing")
+    }
+
+    @Test
+    fun `the factory fails fast when foreign keys are off`() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            val error = assertFailsWith<IllegalStateException> { createDatabase(driver, initializeSchema = true) }
+            assertTrue(error.message.orEmpty().contains("foreign_keys"), "message: ${error.message}")
+        } finally {
+            driver.close()
+        }
+    }
+
+    @Test
+    fun `missing required values and dangling references are rejected`() = withDb { t ->
+        val cal = t.db.addCalendar(href = "/cal/a/")
+        // NOT NULL
+        assertFails { t.execute("INSERT INTO calendar(href, display_name, kind, can_create, can_modify, can_delete, components) VALUES (NULL, 'x', 'OWN', 1, 1, 1, '')") }
+        assertFails { t.execute("INSERT INTO calendar_object(calendar_id, href, uid, component, updated_at) VALUES ($cal, '/x.ics', NULL, 'VEVENT', 1)") }
+        // UNIQUE
+        assertFails { t.execute("INSERT INTO calendar(href, display_name, kind, can_create, can_modify, can_delete, components) VALUES ('/cal/a/', 'dup', 'OWN', 1, 1, 1, '')") }
+        // Foreign keys of the child tables
+        assertFails { t.execute("INSERT INTO pending_op(object_id, op, enqueued_at) VALUES (4711, 'PUT', 1)") }
+        assertFails { t.execute("INSERT INTO conflict(object_id, kind, local_op, detected_at) VALUES (4711, 'MODIFIED_ON_SERVER', 'PUT', 1)") }
+        assertFails { t.execute("INSERT INTO reminder(object_id, recurrence_key, alarm_key, trigger_utc, occurrence_start_utc, occurrence_end_utc, planned_at) VALUES (4711, '', 'a', 1, 2, 3, 0)") }
+        assertFails { t.execute("INSERT INTO occurrence(object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day, zone_dependent) VALUES (4711, '', $cal, 1, 2, 0, 0, 0, 0)") }
+        // Primary keys
+        val obj = t.db.addObject(cal)
+        t.db.addOccurrence(obj, cal, 1, 2)
+        assertFails { t.execute("INSERT INTO occurrence(object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day, zone_dependent) VALUES ($obj, '', $cal, 1, 2, 0, 0, 0, 0)") }
+        t.db.addReminder(obj, triggerUtc = 5)
+        assertFails { t.execute("INSERT INTO reminder(object_id, recurrence_key, alarm_key, trigger_utc, occurrence_start_utc, occurrence_end_utc, planned_at) VALUES ($obj, '', 'alarm-a', 1, 2, 3, 0)") }
+        assertEquals(1L, t.count("calendar"))
+        assertEquals(1L, t.count("calendar_object"))
     }
 }

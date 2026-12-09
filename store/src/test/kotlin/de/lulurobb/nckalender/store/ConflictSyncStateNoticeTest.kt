@@ -11,8 +11,8 @@ class ConflictSyncStateNoticeTest {
         val cal = t.db.addCalendar()
         val obj = t.db.addObject(cal, state = "CONFLICT", summary = "Mine")
         val q = t.db.conflictQueries
-        q.insertConflict(objectId = obj, kind = "MODIFIED_ON_SERVER", localOp = "DELETE", serverIcs = "S1", serverEtag = "\"s1\"", detectedAt = 10)
-        q.updateConflictServerVersion(kind = "MODIFIED_ON_SERVER", serverIcs = "S2", serverEtag = "\"s2\"", objectId = obj)
+        q.upsertConflict(objectId = obj, kind = "MODIFIED_ON_SERVER", localOp = "DELETE", serverIcs = "S1", serverIcsFile = null, serverEtag = "\"s1\"", detectedAt = 10)
+        q.updateConflictServerVersion(kind = "MODIFIED_ON_SERVER", serverIcs = "S2", serverIcsFile = null, serverEtag = "\"s2\"", objectId = obj)
         val row = q.selectConflict(obj).executeAsOne()
         assertEquals("DELETE", row.local_op)
         assertEquals("S2", row.server_ics)
@@ -26,8 +26,8 @@ class ConflictSyncStateNoticeTest {
         val cal = t.db.addCalendar(name = "Team")
         val a = t.db.addObject(cal, href = "/cal/a.ics", uid = "a", state = "CONFLICT", summary = "First")
         val b = t.db.addObject(cal, href = "/cal/b.ics", uid = "b", state = "CONFLICT", summary = "Second")
-        t.db.conflictQueries.insertConflict(b, "DELETED_ON_SERVER", "PUT", null, null, detectedAt = 20)
-        t.db.conflictQueries.insertConflict(a, "MODIFIED_ON_SERVER", "PUT", "S", "\"s\"", detectedAt = 10)
+        t.db.conflictQueries.upsertConflict(b, "DELETED_ON_SERVER", "PUT", null, null, null, detectedAt = 20)
+        t.db.conflictQueries.upsertConflict(a, "MODIFIED_ON_SERVER", "PUT", "S", null, "\"s\"", detectedAt = 10)
         val list = t.db.conflictQueries.selectConflicts().executeAsList()
         assertEquals(listOf("First", "Second"), list.map { it.summary })
         assertEquals(listOf("Team", "Team"), list.map { it.calendar_name })
@@ -82,5 +82,48 @@ class ConflictSyncStateNoticeTest {
 
         q.deleteAcknowledgedNoticesBefore(createdBefore = 15)
         assertEquals(1L, t.count("notice"))
+    }
+
+    @Test
+    fun `upserting an open conflict keeps detected_at and takes the new version`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal, state = "CONFLICT")
+        val q = t.db.conflictQueries
+        q.upsertConflict(obj, "MODIFIED_ON_SERVER", "PUT", "S1", null, "\"s1\"", detectedAt = 10)
+        q.upsertConflict(obj, "DELETED_ON_SERVER", "DELETE", null, null, null, detectedAt = 999)
+        val row = q.selectConflict(obj).executeAsOne()
+        assertEquals(10L, row.detected_at)
+        assertEquals("DELETED_ON_SERVER", row.kind)
+        assertEquals("DELETE", row.local_op)
+        assertNull(row.server_ics)
+        assertEquals(1L, t.count("conflict"))
+    }
+
+    @Test
+    fun `local_op can change while the conflict stays open`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal, state = "CONFLICT")
+        val q = t.db.conflictQueries
+        q.upsertConflict(obj, "MODIFIED_ON_SERVER", "PUT", "S1", null, "\"s1\"", detectedAt = 10)
+        q.updateConflictLocalOp(localOp = "DELETE", objectId = obj)
+        val row = q.selectConflict(obj).executeAsOne()
+        assertEquals("DELETE", row.local_op)
+        assertEquals("S1", row.server_ics)
+        assertEquals(10L, row.detected_at)
+    }
+
+    @Test
+    fun `a very large server version can be kept in a file instead of the cursor window`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal, state = "CONFLICT")
+        val q = t.db.conflictQueries
+        q.upsertConflict(obj, "MODIFIED_ON_SERVER", "PUT", null, "objects/server-$obj.ics", "\"s\"", detectedAt = 1)
+        var row = q.selectConflict(obj).executeAsOne()
+        assertNull(row.server_ics)
+        assertEquals("objects/server-$obj.ics", row.server_ics_file)
+        q.updateConflictServerVersion(kind = "MODIFIED_ON_SERVER", serverIcs = "SMALL", serverIcsFile = null, serverEtag = "\"t\"", objectId = obj)
+        row = q.selectConflict(obj).executeAsOne()
+        assertEquals("SMALL", row.server_ics)
+        assertNull(row.server_ics_file)
     }
 }
