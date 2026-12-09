@@ -30,8 +30,8 @@ env:
   # pairs separated by colons. "Check pinned fingerprint" fails the build job as long as this
   # is not filled in, and "Verify signature" fails when the APK is signed with anything else.
   # The release key must never change: the app can only be updated with the same key.
-  # TODO: replace with the SHA-256 fingerprint of the release certificate (keytool -list -v).
-  RELEASE_CERT_SHA256: "TODO-REPLACE-WITH-RELEASE-CERT-SHA256"
+  # Pinned 2026-12-09 (keytool -list -v on the release keystore, alias nc-kalender).
+  RELEASE_CERT_SHA256: "47:3E:4B:5E:1D:CF:09:78:4C:D4:5D:7F:C9:EA:1B:AC:B1:72:E9:D0:9C:EB:52:50:9C:DD:55:5A:4E:AD:75:FF"
 
 # Releases run one after another, a running release is never cancelled. GitHub keeps only
 # one waiting run per group, though: when a third push arrives while one release runs and

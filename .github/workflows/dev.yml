@@ -35,8 +35,8 @@ env:
   # not filled in, and "Verify signature" fails when the APK is signed with anything else.
   # If the dev key is ever regenerated, update this value; testers then have to reinstall the
   # dev app once.
-  # TODO: replace with the SHA-256 fingerprint of the dev certificate (keytool -list -v).
-  DEV_CERT_SHA256: "TODO-REPLACE-WITH-DEV-CERT-SHA256"
+  # Pinned 2026-12-09 (keytool -list -v on the dev keystore, alias nc-kalender-dev).
+  DEV_CERT_SHA256: "79:78:A7:FB:59:34:2D:89:13:EF:3C:DD:CD:E3:20:69:74:BB:79:02:C5:99:90:BE:13:1B:5A:1F:02:2C:3E:B5"
 
 jobs:
   # A newer push cancels a running "Test" or "Build APK" of an older push: nothing is
