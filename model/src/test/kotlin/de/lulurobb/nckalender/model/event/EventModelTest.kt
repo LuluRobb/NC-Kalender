@@ -125,7 +125,7 @@ class EventModelTest {
     @Test
     fun `series scopes and rejections are the planned values`() {
         assertEquals(listOf("THIS", "THIS_AND_FOLLOWING", "ALL"), SeriesScope.entries.map { it.name })
-        assertEquals(listOf("READ_ONLY", "NOT_FOUND", "END_BEFORE_START", "SCOPE_NOT_ALLOWED"), ChangeRejection.entries.map { it.name })
+        assertEquals(listOf("READ_ONLY", "NOT_FOUND", "END_BEFORE_START", "SCOPE_NOT_ALLOWED", "ATTENDEES_NOT_ALLOWED"), ChangeRejection.entries.map { it.name })
         assertEquals(listOf("KEEP_MINE", "TAKE_SERVER"), ConflictChoice.entries.map { it.name })
     }
 }
