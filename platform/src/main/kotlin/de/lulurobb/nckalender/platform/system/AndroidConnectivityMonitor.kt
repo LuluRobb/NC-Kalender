@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.platform.system
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -24,6 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * If the system refuses the registration the state stays at its initial value; a wrong "online" only costs a failed
  * request, a wrong "offline" would stop the sync, so the fallback is online.
  */
+// Lint only sees this library manifest, which declares no permissions on purpose; ACCESS_NETWORK_STATE is declared in
+// the app manifest, so the MissingPermission reports of this class are false positives.
+@SuppressLint("MissingPermission")
 class AndroidConnectivityMonitor(context: Context) : ConnectivityMonitor {
     private val manager: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val state = MutableStateFlow(initialState())

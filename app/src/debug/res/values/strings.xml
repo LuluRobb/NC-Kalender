@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Label of the debug gallery launcher entry. -->
-    <string name="gallery_label">NC Kalender Galerie</string>
+    <!-- Label of the debug gallery launcher entry (debug builds only, not translated). -->
+    <string name="gallery_label" translatable="false">NC Kalender Galerie</string>
 </resources>

@@ -21,8 +21,11 @@
         </activity>
 
         <!-- getLaunchIntentForPackage prefers CATEGORY_INFO, so debug builds resolve to MainActivity and not to
-             the gallery. The manifest merger adds this filter to MainActivity of the main manifest. -->
-        <activity android:name=".MainActivity">
+             the gallery. The manifest merger adds this filter to MainActivity of the main manifest; exported is repeated here
+             (same value as there) because lint checks every manifest with an intent filter on its own. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.INFO" />
