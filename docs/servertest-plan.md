@@ -28,6 +28,7 @@ subscriptionUrl=https://example.org/kalender.ics
 - Beide Konten sollten eine Mailadresse im Profil haben, sonst wird die Einladungsprüfung übersprungen (die Testkonten des ersten Laufs hatten keine, auch deshalb wurde b15 übersprungen). Fehlt die Datei, werden alle Prüfungen sauber mit einem Hinweis übersprungen (so geprüft).
 - Die Suite kennt genau zwei Konten (`user1`, `user2`) und die Abo-Adresse. Eine Gruppenfreigabe kann sie nicht prüfen; sie wurde von Hand geprüft (Abschnitt 6).
 - Host, Nutzerkennungen und Passwörter erscheinen nie im Klartext in Ausgaben und Aufzeichnungen (Host wird zu `server.invalid`, Konten zu `user1`/`user2`).
+- Der Servercheck lief zuletzt am 09.12.2026 abends; danach wurden nur App-Logik und Sanitizer geändert (die Bausteine, die er prüft, wurden dabei verändert: GET mit gzip, Lesepfade beim Hochladen und Löschen). Vor der nächsten serverrelevanten Änderung erneut laufen lassen.
 - **Höchstens ein bis zwei Läufe pro Stunde:** Der Testserver antwortet nach etwa 10 angelegten Kalendern oder Abos je Stunde mit 429. Ein Lauf legt mehrere an.
 - Auf einem neuen Rechner: In `local.properties` muss `sdk.dir` mit Schrägstrichen stehen (`C:/Users/<Name>/AppData/Local/Android/Sdk`); die Schreibweise mit maskierten Rückwärtsstrichen ließ Gradle scheitern.
 
@@ -37,7 +38,7 @@ subscriptionUrl=https://example.org/kalender.ics
 NCK_PACKAGE=S2-0 bash tools/gradle-locked.sh :servercheck:serverCheck --console=plain
 ```
 
-`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei (16 Tests). Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo). Der Sanitizer maskiert auch base64- und prozentkodierte Formen von Login, Host und Abo-Adresse, entfernt den Capabilities-Block "theming" und die link-Felder und schreibt einen Text mit verbliebenem Treffer gar nicht; die Aufzeichnungen des ersten Laufs sind durchgesehen und frei von Host, Konten, Abo-Adresse, Theming-Name und Instanz-ID.
+`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei (19 Tests). Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo). Der Sanitizer maskiert auch base64- und prozentkodierte Formen von Login, Host und Abo-Adresse, entfernt den Capabilities-Block "theming" und die link-Felder und schreibt einen Text mit verbliebenem Treffer gar nicht; die Aufzeichnungen des ersten Laufs sind durchgesehen und frei von Host, Konten, Abo-Adresse, Theming-Name und Instanz-ID.
 
 ## 3. Was die Suite automatisch prüft
 
