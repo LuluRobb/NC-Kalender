@@ -10,6 +10,9 @@
     <!-- Ohne Konto oder bevor die Daten geöffnet sind; ein Tipp öffnet die App -->
     <string name="widget_sign_in">In NC Kalender anmelden</string>
 
+    <!-- Start der App gescheitert oder noch nicht fertig: neutral, kein Hinweis auf das Konto -->
+    <string name="widget_open_app">NC Kalender öffnen</string>
+
     <!-- Zeitangaben der Wochenliste: Ganztägig, und das Ende eines mehrtägigen Termins am letzten Tag (%1$s = Uhrzeit) -->
     <string name="widget_all_day">Ganztägig</string>
     <string name="widget_until">bis %1$s</string>

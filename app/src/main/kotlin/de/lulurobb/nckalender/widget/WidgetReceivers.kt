@@ -21,6 +21,8 @@ abstract class NcWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action in CLOCK_ACTIONS) {
+            // Midnight fallback: arm the next alarm (the alarm of this receiver is one-shot).
+            MidnightAlarm.arm(context, this::class.java)
             // The widget update reads the database: not on the main thread. goAsync keeps the process for it.
             val pending: BroadcastReceiver.PendingResult = goAsync()
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
@@ -39,8 +41,20 @@ abstract class NcWidgetReceiver : GlanceAppWidgetReceiver() {
         }
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetRefresher.current?.evaluate()
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        WidgetRefresher.current?.evaluate()
+    }
+
     internal companion object {
-        val CLOCK_ACTIONS: Set<String> = setOf(Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+        val CLOCK_ACTIONS: Set<String> = setOf(
+            Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, MidnightAlarm.ACTION,
+        )
     }
 }
 

@@ -50,8 +50,11 @@ data class WidgetTexts(val allDay: String, val untilFormat: String)
 
 /** What a widget has to show: the hint for "no account yet" or its [model] (WI-01, WI-02, 7.11). */
 sealed interface WidgetState<out T> {
-    /** No account, or the database is not open (yet): "In NC Kalender anmelden", a tap opens the app. */
+    /** No account: "In NC Kalender anmelden", a tap opens the app. */
     data object SignedOut : WidgetState<Nothing>
+
+    /** The start-up is not done or failed (no state of the account is known): the neutral "NC Kalender öffnen", a tap opens the app. */
+    data object OpenApp : WidgetState<Nothing>
 
     data class Ready<T>(val model: T) : WidgetState<T>
 }

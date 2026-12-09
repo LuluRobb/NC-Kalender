@@ -158,8 +158,8 @@ class AppScreens(
     /** A tap on a widget (WI-04): the detail of an event, the day view of a date or the month view. */
     fun openTarget(target: WidgetTarget) {
         when (target) {
-            is WidgetTarget.Occurrence -> openOccurrence(target.ref)
-            is WidgetTarget.Day, is WidgetTarget.Month -> {
+            // A widget tap on an event waits for an open form (a notification tap does not, ER-04).
+            is WidgetTarget.Occurrence, is WidgetTarget.Day, is WidgetTarget.Month -> {
                 pendingView = target
                 tryOpenPending()
             }
@@ -167,15 +167,21 @@ class AppScreens(
     }
 
     /**
-     * Shows the day or month view of [pendingView]: the screens above the main view are closed first and the calendar tab
-     * is selected. An open form is never closed for it (its input would be lost): the request is dropped then.
+     * Shows the event detail, the day view or the month view of [pendingView]. For a day or month the screens above the
+     * main view are closed first and the calendar tab is selected. While a form is open the request waits (see below), the form stays unchanged.
      */
     private fun tryOpenView() {
         val target = pendingView ?: return
         val state = controller.state.value
         if (state.account == null || state.route is AppRoute.Setup) return
-        pendingView = null
+        // An open form is never navigated over (its input would be lost): the app is in front already (the tap started it),
+        // the request waits until the form is closed, then it opens.
         if (state.stack.any { it is InAppScreen.Form }) return
+        pendingView = null
+        if (target is WidgetTarget.Occurrence) {
+            if (state.stack.lastOrNull() != InAppScreen.Detail(target.ref)) events.openDetail(target.ref)
+            return
+        }
         repeat(state.stack.size) { controller.popScreen() }
         controller.selectTab(MainTab.CALENDAR)
         when (target) {

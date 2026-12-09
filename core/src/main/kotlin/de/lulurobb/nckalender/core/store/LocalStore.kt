@@ -159,6 +159,14 @@ class LocalStore(
             .map { rows -> rows.map { it.toOccurrence() } }
             .distinctUntilChanged()
 
+    /**
+     * A cheap change signal for the occurrences in [from, to) of the visible calendars (the widgets, WI-03): emits once at the
+     * start and again after every write to a table the range query reads (occurrences, calendars, objects). The result list is
+     * not read, so nothing is loaded or mapped.
+     */
+    fun observeOccurrenceChanges(from: Instant, to: Instant): Flow<Unit> =
+        database.occurrenceQueries.selectInRange(from.toEpochMilli(), to.toEpochMilli()).asFlow().map { }
+
     /** The same as [observeOccurrences], read once. */
     fun occurrences(from: Instant, to: Instant): List<Occurrence> =
         database.occurrenceQueries.selectInRange(from.toEpochMilli(), to.toEpochMilli()).executeAsList().map { it.toOccurrence() }

@@ -98,15 +98,32 @@ class AppScreensWidgetTest {
     }
 
     @Test
-    fun `a day tap never discards an open form`() = withScreens { screens, _ ->
+    fun `a day tap keeps an open form unchanged and opens after the form was closed`() = withScreens { screens, _ ->
         screens.controller.openForm(FormSessionId(1))
         val before = screens.controller.state.value.stack
+        val day = LocalDate.of(2026, 12, 14)
 
-        screens.openTarget(WidgetTarget.Day(LocalDate.of(2026, 12, 14)))
+        screens.openTarget(WidgetTarget.Day(day))
         advanceTimeBy(5_000)
 
         assertEquals(before, screens.controller.state.value.stack)
         assertTrue(screens.controller.state.value.calendarMode !is CalendarMode.Day)
+
+        screens.controller.popScreen()
+        advanceTimeBy(5_000)
+        assertEquals(CalendarMode.Day(day), screens.controller.state.value.calendarMode)
+    }
+
+    @Test
+    fun `an event tap does not open over an open form but after it`() = withScreens { screens, _ ->
+        screens.controller.openForm(FormSessionId(1))
+        val before = screens.controller.state.value.stack
+
+        screens.openTarget(WidgetTarget.Occurrence(TEST_REF))
+        assertEquals(before, screens.controller.state.value.stack)
+
+        screens.controller.popScreen()
+        assertEquals(AppRoute.Detail(TEST_REF), screens.controller.state.value.route)
     }
 
     @Test

@@ -55,7 +55,8 @@ class MonthWidget : GlanceAppWidget() {
         provideContent {
             WidgetSurface(colors) {
                 when (state) {
-                    WidgetState.SignedOut -> SignedOutHint(context, colors)
+                    WidgetState.SignedOut -> SignedOutHint(context, colors, R.string.widget_sign_in)
+                    WidgetState.OpenApp -> SignedOutHint(context, colors, R.string.widget_open_app)
                     is WidgetState.Ready -> MonthContent(context, state.model, colors)
                 }
             }
@@ -73,7 +74,8 @@ class WeekWidget : GlanceAppWidget() {
         provideContent {
             WidgetSurface(colors) {
                 when (state) {
-                    WidgetState.SignedOut -> SignedOutHint(context, colors)
+                    WidgetState.SignedOut -> SignedOutHint(context, colors, R.string.widget_sign_in)
+                    WidgetState.OpenApp -> SignedOutHint(context, colors, R.string.widget_open_app)
                     is WidgetState.Ready -> WeekContent(context, state.model, colors)
                 }
             }
@@ -115,13 +117,13 @@ private fun WidgetSurface(colors: WidgetColors, content: @Composable () -> Unit)
 
 @Composable
 @GlanceComposable
-private fun SignedOutHint(context: Context, colors: WidgetColors) {
+private fun SignedOutHint(context: Context, colors: WidgetColors, @androidx.annotation.StringRes text: Int) {
     Box(
         modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(WidgetIntents.openApp(context))),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = context.getString(R.string.widget_sign_in),
+            text = context.getString(text),
             style = TextStyle(color = colors.label2, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
         )
     }

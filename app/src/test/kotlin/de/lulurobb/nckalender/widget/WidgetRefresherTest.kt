@@ -46,4 +46,44 @@ class WidgetRefresherTest {
         val before = ZonedDateTime.of(LocalDate.of(2026, 3, 29), LocalTime.of(0, 0), zone)
         assertEquals(23 * 3_600_000L, millisToMidnight(before))
     }
+
+    @Test
+    fun `the midnight alarm is one minute after the next local midnight`() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val evening = ZonedDateTime.of(LocalDate.of(2026, 12, 9), LocalTime.of(23, 30), zone)
+        assertEquals(evening.toInstant().toEpochMilli() + 31 * 60_000L, nextMidnightAlarmMillis(evening))
+    }
+
+    @Test
+    fun `the observation runs only while switched on and starts only once`() = runTest {
+        var starts = 0
+        var running = false
+        val switch = ObservationSwitch(backgroundScope) {
+            starts++
+            running = true
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                running = false
+            }
+        }
+        testScheduler.runCurrent()
+        assertEquals(false, switch.isOn())
+        assertEquals(0, starts)
+
+        switch.set(true)
+        switch.set(true)
+        testScheduler.runCurrent()
+        assertEquals(1, starts)
+        assertEquals(true, running)
+
+        switch.set(false)
+        testScheduler.runCurrent()
+        assertEquals(false, running)
+        assertEquals(false, switch.isOn())
+
+        switch.set(true)
+        testScheduler.runCurrent()
+        assertEquals(2, starts)
+    }
 }

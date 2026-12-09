@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.widget
 
 import android.content.Context
+import de.lulurobb.nckalender.NcApplication
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.core.time.today
 import de.lulurobb.nckalender.model.settings.WeekStart
@@ -15,8 +16,8 @@ import java.util.Locale
 /**
  * Reads what the widgets show from the local database (WI-01, WI-02, no network). Runs on the worker of the widget update
  * (the queries switch to the IO dispatcher of the store). Waits a short time for the start-up of a cold process
- * ([NcPlatform.startupState]); without a running database or without an account the state is [WidgetState.SignedOut]
- * ("In NC Kalender anmelden"). Hidden calendars are not read ([de.lulurobb.nckalender.core.event.EventQueries]).
+ * ([NcPlatform.startupState]); without a running database (not started, failed, slow) the state is [WidgetState.OpenApp]
+ * ("NC Kalender öffnen"), without an account [WidgetState.SignedOut] ("In NC Kalender anmelden"). Hidden calendars are not read ([de.lulurobb.nckalender.core.event.EventQueries]).
  */
 internal object WidgetData {
 
@@ -49,7 +50,8 @@ internal object WidgetData {
         val started = withTimeoutOrNull(START_WAIT_MILLIS) {
             platform.startupState.first { it != StartupState.NotStarted && it != StartupState.Starting }
         }
-        if (started != StartupState.Running) return WidgetState.SignedOut
+        // A failed or slow start-up says nothing about the account: neutral hint, not "anmelden".
+        if (started != StartupState.Running || (context.applicationContext as? NcApplication)?.startFailed?.value == true) return WidgetState.OpenApp
         return try {
             if (platform.isDatabaseClosed() || platform.accounts.account() == null) {
                 WidgetState.SignedOut
