@@ -175,7 +175,7 @@ internal object RuleIteration {
             is IcsDateTime.Floating -> local.isAfter(until.dateTime)
             is IcsDateTime.Zoned -> local.isAfter(until.dateTime)
             is IcsDateTime.Utc ->
-                if (allDay) local.toLocalDate().isAfter(LocalDate.ofInstant(until.instant, ZoneOffset.UTC)) else instant.isAfter(until.instant)
+                if (allDay) local.toLocalDate().isAfter(until.instant.atZone(ZoneOffset.UTC).toLocalDate()) else instant.isAfter(until.instant)
         }
 
     private fun toDateTime(local: LocalDateTime, allDay: Boolean): DateTime =

@@ -21,7 +21,7 @@ interface TimeSource {
 fun TimeSource.nowMillis(): Long = now().toEpochMilli()
 
 /** Today's date in the current device zone. */
-fun TimeSource.today(): LocalDate = LocalDate.ofInstant(now(), zone())
+fun TimeSource.today(): LocalDate = now().atZone(zone()).toLocalDate()
 
 /** The real clock and zone of the device. */
 class SystemTimeSource : TimeSource {

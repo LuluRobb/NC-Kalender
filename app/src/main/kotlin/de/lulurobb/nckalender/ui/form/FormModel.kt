@@ -102,9 +102,9 @@ data class FormState(
     /** "Alle Termine" of a series with a custom rule: the dates cannot change (spec 6.7, 14.1 Nr. 13). */
     val datesLocked: Boolean = false,
     val allDay: Boolean = false,
-    val startDate: LocalDate = LocalDate.EPOCH,
+    val startDate: LocalDate = LocalDate.ofEpochDay(0),
     val startTime: LocalTime = LocalTime.MIDNIGHT,
-    val endDate: LocalDate = LocalDate.EPOCH,
+    val endDate: LocalDate = LocalDate.ofEpochDay(0),
     val endTime: LocalTime = LocalTime.MIDNIGHT,
     val error: FormError? = null,
     val recurrence: RecurrenceState = RecurrenceState(),
@@ -202,9 +202,9 @@ class FormModel(
         val title: String = "",
         val calendarId: CalendarId? = null,
         val allDay: Boolean = false,
-        val startDate: LocalDate = LocalDate.EPOCH,
+        val startDate: LocalDate = LocalDate.ofEpochDay(0),
         val startTime: LocalTime = LocalTime.MIDNIGHT,
-        val endDate: LocalDate = LocalDate.EPOCH,
+        val endDate: LocalDate = LocalDate.ofEpochDay(0),
         val endTime: LocalTime = LocalTime.MIDNIGHT,
         /** The zone of a timed event, handed back unchanged on saving (null = floating time, TE-12). */
         val zoneId: String? = null,

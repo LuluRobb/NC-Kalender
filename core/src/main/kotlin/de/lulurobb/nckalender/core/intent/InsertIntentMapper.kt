@@ -104,7 +104,7 @@ object InsertIntentMapper {
         }
 
         val reference: LocalDateTime = when {
-            allDay -> (firstDay ?: LocalDate.ofInstant(now, deviceZone)).atStartOfDay()
+            allDay -> (firstDay ?: now.atZone(deviceZone).toLocalDate()).atStartOfDay()
             else -> start?.let { LocalDateTime.ofInstant(it, deviceZone) } ?: NewEventDefaults.nextFullHour(now, deviceZone)
         }
         return InsertEventRequest(title, description, location, allDay, start, end, firstDay, lastDay, recurrence(rrule, reference, allDay, deviceZone))

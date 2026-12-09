@@ -123,7 +123,7 @@ fun startupScreen(
  * [zone], no rights (the actions of the sync details do not need them).
  */
 fun rejectedFallbackDetail(summary: RejectedSummary, zone: ZoneId): EventDetail {
-    val day = LocalDate.ofInstant(summary.updatedAt, zone)
+    val day = summary.updatedAt.atZone(zone).toLocalDate()
     return EventDetail(
         ref = OccurrenceRef(summary.objectId, ""),
         calendarId = summary.calendarId,

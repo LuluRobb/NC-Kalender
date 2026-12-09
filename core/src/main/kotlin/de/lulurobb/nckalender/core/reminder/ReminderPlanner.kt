@@ -175,7 +175,7 @@ class ReminderPlanner(
     }
 
     private fun horizonOf(now: Instant, zone: ZoneId): Instant {
-        val byMonth = LocalDate.ofInstant(now, zone).withDayOfMonth(1).plusMonths(AHEAD_MONTHS).atStartOfDay(zone).toInstant()
+        val byMonth = now.atZone(zone).toLocalDate().withDayOfMonth(1).plusMonths(AHEAD_MONTHS).atStartOfDay(zone).toInstant()
         val windowEnd = database.occurrenceQueries.selectExpansionWindow().executeAsOneOrNull()?.to_utc?.let(Instant::ofEpochMilli)
         return if (windowEnd != null && windowEnd.isBefore(byMonth)) windowEnd else byMonth
     }

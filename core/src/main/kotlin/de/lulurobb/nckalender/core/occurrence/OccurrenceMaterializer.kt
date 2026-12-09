@@ -149,7 +149,7 @@ class OccurrenceMaterializer(
      * A view stops paging at these bounds.
      */
     fun limit(): MaterializationLimit {
-        val today = LocalDate.ofInstant(time.now(), time.zone())
+        val today = time.now().atZone(time.zone()).toLocalDate()
         return MaterializationLimit(WindowMath.at(WindowMath.limitFrom(today, LIMIT_YEARS)), WindowMath.at(WindowMath.limitTo(today, LIMIT_YEARS)))
     }
 
@@ -203,7 +203,7 @@ class OccurrenceMaterializer(
             }
         }
         if (first == null) return RefreshResult(windowCreated = true, zoneChanged = false, rebuilt = emptySet(), extended = false)
-        val today = LocalDate.ofInstant(time.now(), first.window.zone)
+        val today = time.now().atZone(first.window.zone).toLocalDate()
         val extended = coverRange(first.window.from, WindowMath.at(WindowMath.targetEnd(today)), { true }) {}
         return RefreshResult(windowCreated = false, zoneChanged = first.zoneChanged, rebuilt = first.rebuilt, extended = extended)
     }
@@ -249,7 +249,7 @@ class OccurrenceMaterializer(
     /** Creates the first window (5.3 rule 1) and fills it for objects that were written before there was a window. */
     private fun createWindow(): ExpansionWindow {
         val zone = time.zone()
-        val window = WindowMath.initial(LocalDate.ofInstant(time.now(), zone), zone)
+        val window = WindowMath.initial(time.now().atZone(zone).toLocalDate(), zone)
         writeWindow(window)
         val addresses = userAddresses()
         for (ref in objects.selectEventObjectRefs().executeAsList()) rebuildFromStore(ObjectId(ref.id), window, addresses)
@@ -457,8 +457,8 @@ class OccurrenceMaterializer(
                 // The day columns of a timed row are the days in the event's own zone (the device zone if floating); the
                 // views use start_utc and end_utc.
                 val eventZone = time.zoneId?.let(::zoneOrNull) ?: zone
-                val startDay = LocalDate.ofInstant(time.start, eventZone).toEpochDay()
-                val endDay = if (time.end.isAfter(time.start)) LocalDate.ofInstant(time.end.minusMillis(1), eventZone).toEpochDay() else startDay
+                val startDay = time.start.atZone(eventZone).toLocalDate().toEpochDay()
+                val endDay = if (time.end.isAfter(time.start)) time.end.minusMillis(1).atZone(eventZone).toLocalDate().toEpochDay() else startDay
                 val dependent = time.zoneId == null || (fallback && time.zoneId == zone.id)
                 Row(
                     key, time.start.toEpochMilli(), time.end.toEpochMilli(), false, startDay, maxOf(startDay, endDay),

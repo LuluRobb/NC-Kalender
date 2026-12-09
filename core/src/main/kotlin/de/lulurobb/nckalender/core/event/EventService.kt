@@ -188,7 +188,7 @@ class EventService(
         val zone = time.zone()
         val now = time.now()
         val eventTime = if (allDay) {
-            val first = firstDay ?: LocalDate.ofInstant(now, zone)
+            val first = firstDay ?: now.atZone(zone).toLocalDate()
             EventTime.AllDay(first, lastDay?.takeIf { it.isAfter(first) } ?: first)
         } else {
             val begin = start ?: NewEventDefaults.nextFullHour(now, zone).atZone(zone).toInstant()
