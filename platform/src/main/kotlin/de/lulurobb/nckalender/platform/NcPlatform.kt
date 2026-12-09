@@ -29,6 +29,7 @@ import de.lulurobb.nckalender.platform.db.requireNoPendingTeardown
 import de.lulurobb.nckalender.platform.hooks.NoOpPlatformHooks
 import de.lulurobb.nckalender.platform.hooks.PlatformHooks
 import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
+import de.lulurobb.nckalender.platform.install.UpdateCache
 import de.lulurobb.nckalender.platform.keystore.KeystoreCredentialStore
 import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
@@ -66,6 +67,8 @@ import java.io.File
  * START-UP ORDER once the services of the LATER block exist (the `Application` or the first activity does this, before
  * any screen reads data):
  * 1. `NcPlatform.init(context)`: cheap objects only, no database, no network.
+ *    Also call [cleanUpUpdateCache] once (leftover update APKs of an earlier run; it touches no database and can run
+ *    in parallel to the next steps).
  * 2. Build `SettingsService(settingsStore, syncScheduler)` and `AccountTeardown(...)` from the ports. None of them touches
  *    the database.
  * 3. Call `accountTeardown.completePendingTeardown()` (suspend) FIRST, before [store], [accounts] or [calendars] is
@@ -128,6 +131,9 @@ class NcPlatform private constructor(
 
     /** Periodic and one-time background sync on WorkManager (SY-05, SY-06, 7.9). */
     val syncScheduler: SyncScheduler by lazy { WorkManagerSyncScheduler(appContext) }
+
+    /** Deletes leftover update files in `cacheDir/updates` (10.3). Best effort, no database; call it once at start-up. */
+    fun cleanUpUpdateCache(): Boolean = UpdateCache.cleanUp(appContext)
 
     /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
     val apkInstaller: ApkInstaller by lazy { PackageInstallerApkInstaller(appContext) }

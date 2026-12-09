@@ -11,7 +11,8 @@ import de.lulurobb.nckalender.core.reminder.DueReminder
  * - extra [EXTRA_UID] (`String`): the UID of the object,
  * - extra [EXTRA_RECURRENCE_KEY] (`String`, empty for single events): the occurrence within a series.
  *
- * The activity reads them with [OpenOccurrenceRequest.fromExtras] (or `fromIntent`) in `onCreate` and `onNewIntent` and
+ * The activity reads them with [OpenOccurrenceRequest.fromExtras] in `onCreate` and `onNewIntent` (the launch mode is
+ * single top, so a running activity gets `onNewIntent`) and
  * opens the detail of exactly that occurrence. If the object (id or UID) is gone it shows "Termin nicht mehr vorhanden".
  * The values are no secrets, but they are not logged either.
  */
@@ -50,13 +51,18 @@ data class OpenOccurrenceRequest(val objectId: Long, val uid: String, val recurr
     }
 }
 
-/** Stable notification ids (8.4). */
+/** Notification identity (8.4). */
 object NotificationIds {
+    /**
+     * The tag of the notification of one reminder: the full fire key. Together with [of] it identifies the notification,
+     * so two different reminders can never replace each other, even if their hashes collide.
+     */
+    fun tag(uid: String, recurrenceKey: String, alarmKey: String): String = "$uid\u0000$recurrenceKey\u0000$alarmKey"
+
     /**
      * The id of the notification of one reminder: a stable hash of UID, recurrence key and alarm key. The same reminder
      * always gets the same id, so showing it again replaces the notification. `String.hashCode` is specified, so the id
      * is the same in every process.
      */
-    fun of(uid: String, recurrenceKey: String, alarmKey: String): Int =
-        "$uid\u0000$recurrenceKey\u0000$alarmKey".hashCode()
+    fun of(uid: String, recurrenceKey: String, alarmKey: String): Int = tag(uid, recurrenceKey, alarmKey).hashCode()
 }

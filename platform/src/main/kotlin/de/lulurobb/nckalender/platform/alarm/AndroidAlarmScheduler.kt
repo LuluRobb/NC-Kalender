@@ -26,6 +26,9 @@ internal enum class AlarmMethod {
  * [AlarmScheduler] on the AlarmManager (ER-03, 8.3): there is only ever one alarm, the next trigger. It is a broadcast to
  * [ReminderAlarmReceiver] (not exported) with a fixed request code, `FLAG_IMMUTABLE | FLAG_UPDATE_CURRENT`, so a new call
  * replaces the old alarm. Null cancels it. The permission `USE_EXACT_ALARM` is declared by the app manifest.
+ *
+ * Device item (14.3): `setExactAndAllowWhileIdle` is throttled in deep Doze (about one alarm per 9 minutes per app), so
+ * two reminders that are less than about 9 minutes apart may arrive together or late. Check on the target devices.
  */
 class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
     private val manager: AlarmManager = context.getSystemService(AlarmManager::class.java)

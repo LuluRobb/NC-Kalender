@@ -7,32 +7,32 @@ import android.content.pm.PackageInstaller
 import de.lulurobb.nckalender.core.update.ApkInstaller
 import de.lulurobb.nckalender.core.update.InstallResult
 import de.lulurobb.nckalender.model.update.UpdateFailure
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.resume
 
 /**
- * [ApkInstaller] on `PackageInstaller` sessions (UP-02, UP-03, UP-05, 10.3). The app does no key handling and no
- * signature check of its own: Android refuses an APK that is not signed with the same certificate as the installed app.
- * Before a session is opened the package name of the downloaded file is checked against this app
- * ([UpdateFailure.WRONG_PACKAGE]); a file that cannot be read as an APK is [UpdateFailure.INSTALL_FAILED].
+ * [ApkInstaller] on `PackageInstaller` sessions (UP-02, UP-03, UP-05, 10.3). The app does no key handling. Before a
+ * session is opened the downloaded file is read with the package manager and refused with a precise reason
+ * ([ApkPreCheck]): unreadable, other package name, version not higher, other signing certificate. Android checks the
+ * certificate again at install.
  *
- * [install] writes the file into a full-install session, commits it with a mutable `PendingIntent` to
- * [InstallResultReceiver] and suspends until the receiver reports a result. The system confirmation (UP-02) is started by
- * the receiver. If the calling coroutine is cancelled the session is abandoned. `REQUEST_INSTALL_PACKAGES` is declared by
+ * [install] writes the file into a full-install session for this package (`setAppPackageName`), commits it with a
+ * mutable `PendingIntent` to [InstallResultReceiver] and suspends until the receiver reports a result. The system
+ * confirmation (UP-02) is started, or offered as a notification, by the receiver. The wait ends in a failure when no
+ * event of the session comes for [InstallStatus.EVENT_TIMEOUT_MILLIS] (also after the confirmation was offered); the
+ * session is abandoned then, and also when the calling coroutine is cancelled. `REQUEST_INSTALL_PACKAGES` is declared by
  * the app manifest; [canRequestInstalls] is the "install unknown apps" setting (UP-03).
  */
 class PackageInstallerApkInstaller internal constructor(
     private val context: Context,
-    private val archivePackageName: (File) -> String?,
+    private val inspector: ApkInspector,
 ) : ApkInstaller {
 
-    constructor(context: Context) : this(context, { file -> readArchivePackageName(context, file) })
+    constructor(context: Context) : this(context, PackageManagerApkInspector(context))
 
     private val packageInstaller: PackageInstaller get() = context.packageManager.packageInstaller
 
@@ -40,8 +40,9 @@ class PackageInstallerApkInstaller internal constructor(
 
     override suspend fun install(apk: File): InstallResult {
         if (!apk.isFile) return InstallResult.Failed(UpdateFailure.INSTALL_FAILED)
-        val name = archivePackageName(apk) ?: return InstallResult.Failed(UpdateFailure.INSTALL_FAILED)
-        if (name != context.packageName) return InstallResult.Failed(UpdateFailure.WRONG_PACKAGE)
+        ApkPreCheck.check(inspector.archive(apk), inspector.installed(), context.packageName)?.let {
+            return InstallResult.Failed(it)
+        }
         val sessionId = try {
             withContext(Dispatchers.IO) { createAndWrite(apk) }
         } catch (_: IOException) {
@@ -49,12 +50,23 @@ class PackageInstallerApkInstaller internal constructor(
         } catch (_: SecurityException) {
             return InstallResult.Failed(UpdateFailure.INSTALL_FAILED)
         }
-        return awaitResult(sessionId)
+        val events = InstallResults.register(sessionId)
+        var result: InstallResult? = null
+        try {
+            result = if (commit(sessionId)) InstallStatus.await(events) else InstallResult.Failed(UpdateFailure.INSTALL_FAILED)
+            return result
+        } finally {
+            InstallResults.remove(sessionId)
+            UpdateReadyNotification.cancel(context)
+            // Cancelled, timed out or failed: the session must not stay open. After a success it is finished already.
+            if (result == null || result is InstallResult.Failed) abandonQuietly(sessionId)
+        }
     }
 
     /** Creates the session and copies [apk] into it; the session is abandoned again if that fails. */
     private fun createAndWrite(apk: File): Int {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
         params.setSize(apk.length())
         val sessionId = packageInstaller.createSession(params)
         try {
@@ -73,31 +85,18 @@ class PackageInstallerApkInstaller internal constructor(
         return sessionId
     }
 
-    private suspend fun awaitResult(sessionId: Int): InstallResult =
-        suspendCancellableCoroutine { continuation ->
-            InstallResults.register(sessionId, continuation)
-            continuation.invokeOnCancellation {
-                InstallResults.remove(sessionId)
-                abandonQuietly(sessionId)
-            }
-            try {
-                val intent = Intent(context, InstallResultReceiver::class.java)
-                    .setAction(InstallResultReceiver.ACTION_RESULT)
-                    .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
-                // Mutable: the system adds the status extras to this intent.
-                val pending = PendingIntent.getBroadcast(
-                    context,
-                    sessionId,
-                    intent,
-                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
-                packageInstaller.openSession(sessionId).use { it.commit(pending.intentSender) }
-            } catch (_: Exception) {
-                InstallResults.remove(sessionId)
-                abandonQuietly(sessionId)
-                if (continuation.isActive) continuation.resume(InstallResult.Failed(UpdateFailure.INSTALL_FAILED))
-            }
-        }
+    /** Commits the session; false when the system refused. */
+    private fun commit(sessionId: Int): Boolean = try {
+        val intent = Intent(context, InstallResultReceiver::class.java)
+            .setAction(InstallResultReceiver.ACTION_RESULT)
+            .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+        // Mutable: the system adds the status extras to this intent.
+        val pending = PendingIntent.getBroadcast(context, sessionId, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        packageInstaller.openSession(sessionId).use { it.commit(pending.intentSender) }
+        true
+    } catch (_: Exception) {
+        false
+    }
 
     private fun abandonQuietly(sessionId: Int) {
         try {
@@ -106,30 +105,21 @@ class PackageInstallerApkInstaller internal constructor(
             // The session may be gone already.
         }
     }
-
-    internal companion object {
-        /** The package name of the APK file, or null when it cannot be read as an APK. */
-        fun readArchivePackageName(context: Context, file: File): String? =
-            context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName
-    }
 }
 
-/** The waiting `install` calls by session id; the receiver wakes them with the status of their session. */
+/** The event channels of the waiting `install` calls by session id; the receiver fills them. */
 internal object InstallResults {
-    private val waiting = ConcurrentHashMap<Int, CancellableContinuation<InstallResult>>()
+    private val waiting = ConcurrentHashMap<Int, Channel<InstallEvent>>()
 
-    fun register(sessionId: Int, continuation: CancellableContinuation<InstallResult>) {
-        waiting[sessionId] = continuation
-    }
+    /** Registers the session and returns the channel its events arrive on. Register before the commit. */
+    fun register(sessionId: Int): Channel<InstallEvent> = Channel<InstallEvent>(Channel.UNLIMITED).also { waiting[sessionId] = it }
 
     fun remove(sessionId: Int) {
-        waiting.remove(sessionId)
+        waiting.remove(sessionId)?.close()
     }
 
-    /** Wakes the call waiting for [sessionId] with the result of [status]; nothing happens if nobody waits. */
-    fun deliver(sessionId: Int, status: Int) {
-        val continuation = waiting.remove(sessionId) ?: return
-        val step = InstallStatus.step(status)
-        if (step is InstallStep.Done && continuation.isActive) continuation.resume(step.result)
+    /** Passes [event] to the call waiting for [sessionId]; nothing happens if nobody waits. */
+    fun send(sessionId: Int, event: InstallEvent) {
+        waiting[sessionId]?.trySend(event)
     }
 }

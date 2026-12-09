@@ -18,7 +18,11 @@ import de.lulurobb.nckalender.model.settings.SyncInterval
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.model.update.UpdateFailure
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
+import de.lulurobb.nckalender.platform.install.ApkFacts
+import de.lulurobb.nckalender.platform.install.ApkInspector
 import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
+import de.lulurobb.nckalender.platform.install.PackageManagerApkInspector
+import de.lulurobb.nckalender.platform.install.UpdateCache
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.notify.NotificationIds
@@ -101,6 +105,7 @@ class BackgroundDeviceTest {
         val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(NotificationContract.CHANNEL_REMINDERS)
         assertEquals("Erinnerungen", channel.name.toString())
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertTrue(channel.shouldVibrate())
     }
 
     @Test
@@ -109,11 +114,12 @@ class BackgroundDeviceTest {
         val notifier = AndroidReminderNotifier(context, SystemTimeSource())
         val due = reminder()
         val id = NotificationIds.of(due.uid, due.ref.recurrenceKey, due.alarmKey)
+        val tag = NotificationIds.tag(due.uid, due.ref.recurrenceKey, due.alarmKey)
 
         notifier.show(due)
         notifier.show(due)
 
-        val shown = manager.activeNotifications.filter { it.id == id }
+        val shown = manager.activeNotifications.filter { it.id == id && it.tag == tag }
         assertEquals(1, shown.size)
         assertEquals("Besprechung", shown[0].notification.extras.getCharSequence("android.title")?.toString())
         assertEquals(NotificationContract.CHANNEL_REMINDERS, shown[0].notification.channelId)
@@ -121,7 +127,7 @@ class BackgroundDeviceTest {
 
         notifier.cancelAll()
 
-        assertTrue(manager.activeNotifications.none { it.id == id })
+        assertTrue(manager.activeNotifications.none { it.id == id && it.tag == tag })
     }
 
     // ---- WorkManager (7.9) ----
@@ -159,20 +165,47 @@ class BackgroundDeviceTest {
 
     // ---- installer (10.3) ----
 
-    @Test
-    fun theInstallerRejectsAMissingFileAndAnApkOfAnotherPackageBeforeOpeningASession() = runBlocking {
-        val missing = File(context.cacheDir, "nck_test_missing.apk")
-        assertEquals(InstallResult.Failed(UpdateFailure.INSTALL_FAILED), PackageInstallerApkInstaller(context).install(missing))
+    private class FakeInspector(val archive: ApkFacts?, val installed: ApkFacts?) : ApkInspector {
+        override fun archive(file: File): ApkFacts? = archive
+        override fun installed(): ApkFacts? = installed
+    }
 
-        val other = File(context.cacheDir, "nck_test_other.apk").apply { writeText("not really an apk") }
+    @Test
+    fun theInstallerRefusesAnApkBeforeOpeningASession() = runBlocking {
+        val apk = File(context.cacheDir, "nck_test_update.apk").apply { writeText("not really an apk") }
+        val me = context.packageName
+        val installed = ApkFacts(me, 10, setOf("aa11"))
+        fun install(archive: ApkFacts?) = runBlocking { PackageInstallerApkInstaller(context, FakeInspector(archive, installed)).install(apk) }
         try {
-            val foreign = PackageInstallerApkInstaller(context) { "org.example.other" }
-            assertEquals(InstallResult.Failed(UpdateFailure.WRONG_PACKAGE), foreign.install(other))
-            // A file that is no APK cannot be read at all.
-            assertEquals(InstallResult.Failed(UpdateFailure.INSTALL_FAILED), PackageInstallerApkInstaller(context).install(other))
+            assertEquals(InstallResult.Failed(UpdateFailure.INSTALL_FAILED), PackageInstallerApkInstaller(context).install(File(context.cacheDir, "nck_test_missing.apk")))
+            assertEquals(InstallResult.Failed(UpdateFailure.INSTALL_FAILED), install(null))
+            assertEquals(InstallResult.Failed(UpdateFailure.WRONG_PACKAGE), install(ApkFacts("org.example.other", 11, setOf("aa11"))))
+            assertEquals(InstallResult.Failed(UpdateFailure.NOT_NEWER), install(ApkFacts(me, 10, setOf("aa11"))))
+            assertEquals(InstallResult.Failed(UpdateFailure.SIGNATURE_MISMATCH), install(ApkFacts(me, 11, setOf("bb22"))))
+            // The real inspector cannot read a text file as an APK.
+            assertEquals(InstallResult.Failed(UpdateFailure.INSTALL_FAILED), PackageInstallerApkInstaller(context).install(apk))
         } finally {
-            other.delete()
+            apk.delete()
         }
+    }
+
+    @Test
+    fun theInspectorReadsTheInstalledAppWithItsCertificate() {
+        val facts = PackageManagerApkInspector(context).installed()!!
+
+        assertEquals(context.packageName, facts.packageName)
+        assertTrue(facts.versionCode >= 1)
+        assertTrue(facts.signerDigests.isNotEmpty() && facts.signerDigests.all { it.length == 64 })
+    }
+
+    @Test
+    fun theUpdateCacheCleanupRemovesLeftoverFiles() {
+        val updates = UpdateCache.directory(context).apply { mkdirs() }
+        File(updates, "nck_test_leftover.apk").writeText("x")
+
+        assertTrue(UpdateCache.cleanUp(context))
+
+        assertFalse(updates.exists())
     }
 
     @Test

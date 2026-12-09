@@ -22,6 +22,13 @@ class NotificationContractTest {
     }
 
     @Test
+    fun `B4 the tag is the full fire key, so different reminders never share a notification identity`() {
+        assertEquals("uid-1\u0000rk\u0000a", NotificationIds.tag("uid-1", "rk", "a"))
+        assertNotEquals(NotificationIds.tag("ab", "c", "d"), NotificationIds.tag("a", "bc", "d"))
+        assertNotEquals(NotificationIds.tag("a", "", "b"), NotificationIds.tag("a", "b", ""))
+    }
+
+    @Test
     fun `different reminders get different ids`() {
         val base = NotificationIds.of("uid-1", "", "a")
 

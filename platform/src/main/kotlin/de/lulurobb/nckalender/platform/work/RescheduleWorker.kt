@@ -18,6 +18,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class RescheduleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
+    // If minSdk is ever lowered below 31, expedited work needs getForegroundInfo() here.
     override suspend fun doWork(): Result {
         val reason = SyncWork.reasonOf(inputData.getString(SyncWork.KEY_REASON))
         return try {

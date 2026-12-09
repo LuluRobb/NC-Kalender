@@ -46,6 +46,6 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         /** How long the receiver works itself before it hands over (8.4: under 10 s). */
         const val BUDGET_MILLIS = 8_000L
 
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

@@ -13,6 +13,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
+    // If minSdk is ever lowered below 31, expedited work needs getForegroundInfo() here.
     override suspend fun doWork(): Result {
         val trigger = SyncWork.triggerOf(inputData.getString(SyncWork.KEY_TRIGGER))
         try {

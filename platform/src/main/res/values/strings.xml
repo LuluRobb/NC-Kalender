@@ -5,6 +5,12 @@
     <string name="platform_channel_reminders_name">Erinnerungen</string>
     <string name="platform_channel_reminders_description">Erinnerungen an Termine</string>
 
+    <!-- Notification channel and notification of a ready update (10.3) -->
+    <string name="platform_channel_updates_name">Updates</string>
+    <string name="platform_channel_updates_description">Hinweise zu Updates der App</string>
+    <string name="platform_update_ready_title">Update bereit</string>
+    <string name="platform_update_ready_text">Zum Installieren tippen</string>
+
     <!-- Reminder notification (8.4) -->
     <string name="platform_reminder_public_title">Termin-Erinnerung</string>
     <string name="platform_reminder_untitled">(Ohne Titel)</string>
