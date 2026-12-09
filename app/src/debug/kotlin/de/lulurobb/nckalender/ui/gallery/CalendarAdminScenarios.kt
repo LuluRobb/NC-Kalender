@@ -21,6 +21,7 @@ import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.calendars.CalendarAdminModel
 import de.lulurobb.nckalender.ui.calendars.CalendarPrompt
 import de.lulurobb.nckalender.ui.calendars.CalendarSettingsRoute
+import de.lulurobb.nckalender.ui.calendars.ColorPickerDialog
 import de.lulurobb.nckalender.ui.calendars.NewCalendarRoute
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcTopBar
@@ -41,6 +42,12 @@ internal object CalendarAdminScenarios {
         Scenario("calendar-settings-own", "Kalenderverwaltung", "Kalender-Einstellungen: eigener Kalender, Serverfarbe außerhalb der Palette (Kreis Eigene Farbe gewählt)") {
             AdminHost(prepare = { setServerColorOf(CalendarId(1), CUSTOM_DEMO_COLOR) }) { _ ->
                 openCalendarSettings(CalendarId(1))
+            }
+        },
+        Scenario("calendar-color-picker", "Kalenderverwaltung", "Eigene Farbe: Farbwähler (Dialog mit Vorschau, drei Reglern und Hex-Feld)") {
+            Box(Modifier.fillMaxSize()) {
+                DemoBackdrop(Modifier.fillMaxSize(), topPadding = 140.dp, bottomPadding = 60.dp)
+                ColorPickerDialog(initial = CUSTOM_DEMO_COLOR, onPick = {}, onDismiss = {})
             }
         },
         Scenario("calendar-settings-shared", "Kalenderverwaltung", "Kalender-Einstellungen: geteilt, nur lesen (ohne Umbenennen und Löschen)") {

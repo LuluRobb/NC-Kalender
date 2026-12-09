@@ -31,11 +31,10 @@ private const val RGB_MASK = 0x00FFFFFF
 fun paletteIndexOf(color: Int): Int? = CalendarPalette.COLORS.indexOfFirst { sameColor(it, color) }.takeIf { it >= 0 }
 
 /**
- * The circles of the colour sheet (KA-03, DESIGN 6.1): the palette, preceded by the current colour when it is not
- * part of the palette (a colour of the server), so the choice never hides what is set now.
+ * True if [color] is no preset: a colour of the server outside the palette, or one picked in the custom colour dialog. The
+ * circle "Eigene Farbe" is the selected one then (KA-03, DESIGN 6.1).
  */
-fun colorOptions(current: Int): List<Int> =
-    if (paletteIndexOf(current) == null) listOf(current) + CalendarPalette.COLORS else CalendarPalette.COLORS
+fun isCustomColor(color: Int): Boolean = paletteIndexOf(color) == null
 
 /** Circle size of the dummy swatches (`.swatches button`, 32) and the margin that makes the touch target around it. */
 private val CIRCLE_SIZE = 32.dp

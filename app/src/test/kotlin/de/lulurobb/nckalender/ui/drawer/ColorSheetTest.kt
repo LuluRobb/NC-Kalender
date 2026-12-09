@@ -22,15 +22,16 @@ class ColorSheetTest {
     }
 
     @Test
-    fun `a colour of the server outside the palette is offered first`() {
+    fun `the custom circle is selected for a colour outside the palette`() {
         val server = 0xFFFF0000.toInt()
         assertNull(paletteIndexOf(server))
-        assertEquals(listOf(server) + CalendarPalette.COLORS, colorOptions(server))
+        assertTrue(isCustomColor(server))
+        assertTrue(isCustomColor(0x00FF0000), "the alpha channel does not matter")
     }
 
     @Test
-    fun `a palette colour as current colour adds no extra circle`() {
-        assertEquals(CalendarPalette.COLORS, colorOptions(CalendarPalette.COLORS[3]))
+    fun `a palette colour selects its own circle and not the custom one`() {
+        for (color in CalendarPalette.COLORS) assertFalse(isCustomColor(color))
     }
 
     @Test

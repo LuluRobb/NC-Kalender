@@ -9,6 +9,19 @@
     <!-- Calendar settings (KA-08, DESIGN 6.1) -->
     <string name="calsettings_name">Name</string>
     <string name="calsettings_color">Farbe</string>
+    <string name="calsettings_color_custom">Eigene Farbe</string>
+    <string name="calsettings_color_custom_open">Farbe wählen</string>
+    <string name="colorpicker_hue">Farbton</string>
+    <string name="colorpicker_saturation">Sättigung</string>
+    <string name="colorpicker_brightness">Helligkeit</string>
+    <string name="colorpicker_degrees">%1$d°</string>
+    <string name="colorpicker_degrees_state">%1$d Grad</string>
+    <string name="colorpicker_percent">%1$d\u00A0%%</string>
+    <string name="colorpicker_percent_state">%1$d Prozent</string>
+    <string name="colorpicker_hex">Hex-Wert</string>
+    <string name="colorpicker_hex_placeholder">#RRGGBB</string>
+    <string name="colorpicker_hex_error">Format #RRGGBB</string>
+    <string name="colorpicker_preview">Termin</string>
     <string name="calsettings_visible">Anzeigen</string>
     <string name="calsettings_notify">Bei Änderungen durch andere benachrichtigen</string>
     <string name="calsettings_shared_by">Geteilt von %1$s</string>

@@ -6,7 +6,6 @@
     <string name="drawer_read_only">Read-only</string>
     <string name="drawer_import">Import .ics file</string>
 
-    <string name="drawer_color_custom">Current color</string>
     <string-array name="drawer_color_names">
         <item>Blue</item>
         <item>Green</item>

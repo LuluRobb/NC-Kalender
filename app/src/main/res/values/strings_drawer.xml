@@ -8,7 +8,6 @@
     <string name="drawer_import">.ics-Datei importieren</string>
 
     <!-- Colour of a calendar (KA-03) -->
-    <string name="drawer_color_custom">Aktuelle Farbe</string>
     <!-- Same order as the palette of the design (CalendarPalette) -->
     <string-array name="drawer_color_names">
         <item>Blau</item>

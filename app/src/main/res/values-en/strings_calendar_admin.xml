@@ -7,6 +7,19 @@
 
     <string name="calsettings_name">Name</string>
     <string name="calsettings_color">Color</string>
+    <string name="calsettings_color_custom">Custom color</string>
+    <string name="calsettings_color_custom_open">Choose color</string>
+    <string name="colorpicker_hue">Hue</string>
+    <string name="colorpicker_saturation">Saturation</string>
+    <string name="colorpicker_brightness">Brightness</string>
+    <string name="colorpicker_degrees">%1$d°</string>
+    <string name="colorpicker_degrees_state">%1$d degrees</string>
+    <string name="colorpicker_percent">%1$d\u00A0%%</string>
+    <string name="colorpicker_percent_state">%1$d percent</string>
+    <string name="colorpicker_hex">Hex value</string>
+    <string name="colorpicker_hex_placeholder">#RRGGBB</string>
+    <string name="colorpicker_hex_error">Format #RRGGBB</string>
+    <string name="colorpicker_preview">Event</string>
     <string name="calsettings_visible">Show</string>
     <string name="calsettings_notify">Notify when others make changes</string>
     <string name="calsettings_shared_by">Shared by %1$s</string>

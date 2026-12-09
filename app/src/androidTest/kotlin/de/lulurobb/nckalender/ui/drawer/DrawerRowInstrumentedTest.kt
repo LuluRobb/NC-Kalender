@@ -155,7 +155,7 @@ class DrawerRowInstrumentedTest {
         val names = context.resources.getStringArray(R.array.drawer_color_names)
         // No node of the row names a colour: the dot has no description of its own.
         rule.onAllNodes(hasContentDescription(names[0], substring = true), useUnmergedTree = true).assertCountEquals(0)
-        rule.onAllNodesWithContentDescription(context.getString(R.string.drawer_color_custom), useUnmergedTree = true)
+        rule.onAllNodesWithContentDescription(context.getString(R.string.calsettings_color_custom), useUnmergedTree = true)
             .assertCountEquals(0)
     }
 }

@@ -68,13 +68,13 @@ import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.drawer.CIRCLE_MARGIN
 import de.lulurobb.nckalender.ui.drawer.CIRCLE_SIZE_LARGE
 import de.lulurobb.nckalender.ui.drawer.ColorCircle
-import de.lulurobb.nckalender.ui.drawer.colorOptions
-import de.lulurobb.nckalender.ui.drawer.paletteIndexOf
+import de.lulurobb.nckalender.ui.drawer.isCustomColor
 import de.lulurobb.nckalender.ui.drawer.sameColor
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.settings.SettingsFrame
 import de.lulurobb.nckalender.ui.setup.rememberPermissionActions
 import de.lulurobb.nckalender.ui.theme.NcTheme
+import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 
 /**
  * Places that later stage-2 packages fill on the calendar settings screen (KA-08). Each is null until its package
@@ -312,17 +312,38 @@ private fun NameField(state: CalendarSettingsState, busy: Boolean, onRename: (St
     )
 }
 
-/** The colour circles of 36 (KA-03, DESIGN 6.1): the palette, with the current colour first when it is not part of it. */
+/**
+ * The colour circles of 36 (KA-03, DESIGN 6.1): the palette, then the circle "Eigene Farbe". A server colour outside the
+ * palette shows on that circle as the selected one; a tap on it opens the colour dialog with the current colour. A colour
+ * picked there goes to [onPick] like a preset.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColorChoice(current: Int, onPick: (Int) -> Unit) {
     val names = stringArrayResource(R.array.drawer_color_names)
-    val custom = stringResource(R.string.drawer_color_custom)
+    var dialogOpen by rememberSaveable { mutableStateOf(false) }
     FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp - CIRCLE_MARGIN, end = 16.dp).selectableGroup()) {
-        for (color in colorOptions(current)) {
-            val name = paletteIndexOf(color)?.let { names.getOrNull(it) } ?: custom
-            ColorCircle(color, name, selected = sameColor(color, current), size = CIRCLE_SIZE_LARGE) { onPick(color) }
+        CalendarPalette.COLORS.forEachIndexed { index, color ->
+            ColorCircle(color, names.getOrElse(index) { "" }, selected = sameColor(color, current), size = CIRCLE_SIZE_LARGE) { onPick(color) }
         }
+        CustomColorCircle(
+            current = current,
+            selected = isCustomColor(current),
+            size = CIRCLE_SIZE_LARGE,
+            name = stringResource(R.string.calsettings_color_custom),
+            openLabel = stringResource(R.string.calsettings_color_custom_open),
+            onClick = { dialogOpen = true },
+        )
+    }
+    if (dialogOpen) {
+        ColorPickerDialog(
+            initial = current,
+            onPick = {
+                dialogOpen = false
+                onPick(it)
+            },
+            onDismiss = { dialogOpen = false },
+        )
     }
 }
 
