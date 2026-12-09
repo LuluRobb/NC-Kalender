@@ -58,8 +58,8 @@
         <item quantity="other">%d Termine aktualisiert</item>
     </plurals>
     <plurals name="msg_imported_older_skipped">
-        <item quantity="one">%d ältere Fassung übersprungen</item>
-        <item quantity="other">%d ältere Fassungen übersprungen</item>
+        <item quantity="one">%d ältere Version übersprungen</item>
+        <item quantity="other">%d ältere Versionen übersprungen</item>
     </plurals>
     <string name="msg_notice_calendar_gone">Den Kalender \"%1$s\" gibt es auf dem Server nicht mehr.</string>
     <plurals name="msg_notice_write_revoked">
@@ -70,7 +70,7 @@
     <string name="msg_import_nothing">Nichts importiert.</string>
     <string name="msg_undo_failed">Das Zurücknehmen hat nicht geklappt.</string>
     <string name="msg_synced">Synchronisiert</string>
-    <string name="msg_server_unreachable">Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden?</string>
+    <string name="msg_server_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
 
     <!-- Dialog "Änderungen verwerfen?" (AN-18) -->
     <string name="dialog_discard_title">Änderungen verwerfen?</string>

@@ -100,7 +100,7 @@ data class SyncDetailsState(
 /**
  * State holder of the sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, 7.7): the figures of
  * the [SyncOverview], the error kind, the last run, the interval chips, the notes until they are acknowledged and the
- * rejected events with their two actions "Erneut versuchen" ([retry]) and "Server-Fassung übernehmen"
+ * rejected events with their two actions "Erneut versuchen" ([retry]) and "Server-Version übernehmen"
  * ([takeServerVersion]). An action on a rejected event marks its row busy until the platform has removed it, so a
  * double tap acts once; a failing action posts [UiMessage.RejectedActionFailed]. A failing list flow is shown as
  * [SyncDetailsState.rejectedLoadFailed] (not as "no rejected events") and read again by [reloadRejected].
@@ -207,7 +207,7 @@ class SyncDetailsModel(
     /** "Erneut versuchen" on a rejected event: queue its local version again (7.7). */
     fun retry(objectId: ObjectId) = act(objectId) { platform.retryRejected(objectId) }
 
-    /** "Server-Fassung übernehmen": drop the local version and take the server's (7.7). */
+    /** "Server-Version übernehmen": drop the local version and take the server's (7.7). */
     fun takeServerVersion(objectId: ObjectId) = act(objectId) { platform.takeServerVersion(objectId) }
 
     private fun act(objectId: ObjectId, action: suspend () -> Unit) {

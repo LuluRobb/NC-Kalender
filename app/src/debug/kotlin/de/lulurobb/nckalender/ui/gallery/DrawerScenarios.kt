@@ -58,7 +58,7 @@ internal object DrawerScenarios {
         Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen") {
             HostScenario(prepare = { account.value = longAccount; calendars.value = longCalendars }, start = { _, _ -> openDrawer() })
         },
-        Scenario("conflict-modified", "Konflikt", "Konflikt: auf dem Server geändert (beide Fassungen)") {
+        Scenario("conflict-modified", "Konflikt", "Konflikt: auf dem Server geändert (beide Versionen)") {
             HostScenario(prepare = { conflictList.value = listOf(modifiedDemo(11)) }, start = { _, flow -> flow.open() })
         },
         Scenario("conflict-deleted", "Konflikt", "Konflikt: auf dem Server gelöscht") {

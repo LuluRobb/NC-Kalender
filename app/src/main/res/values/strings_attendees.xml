@@ -6,7 +6,7 @@
     <string name="att_add">Teilnehmer</string>
     <string name="att_remove_cd">%1$s entfernen</string>
     <string name="att_rejected">Teilnehmer lassen sich hier nicht ändern.</string>
-    <string name="att_external_warning">Externe Teilnehmer können nicht über den Link in der Einladung antworten, weil dein Server nur im Heimnetz oder per VPN erreichbar ist.</string>
+    <string name="att_external_warning">Externe Teilnehmer können nicht antworten - dein Server ist von außen nicht erreichbar.</string>
 
     <!-- Search dialog (TN-01, DESIGN 6.8) -->
     <string name="att_picker_title">Teilnehmer hinzufügen</string>
@@ -19,7 +19,7 @@
     <string name="att_search_failed">Die Suche hat nicht geklappt. E-Mail-Adressen kannst du trotzdem eingeben.</string>
     <string name="att_no_hits">Keine Treffer</string>
     <string name="att_searching">Suche läuft …</string>
-    <string name="att_min_chars">Gib mindestens zwei Zeichen ein.</string>
+    <string name="att_min_chars">Mindestens zwei Zeichen eingeben.</string>
 
     <!-- Detail (TN-02, TN-03, DESIGN 5.8 points 4 and 6, 6.9) -->
     <string name="att_detail_title">Teilnehmer</string>

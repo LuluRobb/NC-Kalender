@@ -200,7 +200,7 @@ private fun Content(state: ImportUiState, texts: ImportTexts, today: LocalDate, 
     }
     NcFieldLabel(stringResource(R.string.import_calendar))
     if (!state.hasCalendars) {
-        NcNotice(stringResource(R.string.import_no_calendar), warning = true)
+        NcNotice(stringResource(R.string.form_calendar_none), warning = true)
     } else {
         NcChipRow {
             state.calendars.forEach { calendar ->

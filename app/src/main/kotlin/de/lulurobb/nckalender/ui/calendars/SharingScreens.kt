@@ -99,7 +99,6 @@ fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
     NcGroup {
         NcListRow(
             stringResource(R.string.shares_entry),
-            subtitle = stringResource(R.string.shares_entry_note),
             icon = NcIcons.PersonAdd,
             onClick = onOpen,
             trailing = { NcIcon(NcIcons.ChevronRight, contentDescription = null, tint = NcTheme.colors.label3) },
@@ -108,8 +107,8 @@ fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
 }
 
 /**
- * FR-04, DESIGN 6.1: "Abonnement", the address (wrapping), the last update and "Abonnements sind nur lesbar." in place of the
- * name field; the hints in the one helper style. When the server does not deliver the events, a warning notice says so and
+ * FR-04, DESIGN 6.1: "Abonnement", the address (wrapping), and the last update in place of the
+ * name field; the hint in the one helper style. When the server does not deliver the events, a warning notice says so and
  * that the events loaded last are kept.
  */
 @Composable
@@ -124,7 +123,6 @@ internal fun SubscriptionInfo(state: CalendarSettingsState) {
     val updated = state.lastUpdated?.let { stringResource(R.string.subsettings_updated, formatUpdated(it)) }
         ?: stringResource(R.string.subsettings_never_updated)
     NcFieldNote(updated, top = 8.dp)
-    NcFieldNote(stringResource(R.string.subsettings_read_only), top = 4.dp)
     if (state.cacheUnavailable) {
         NcNotice(stringResource(R.string.subsettings_unavailable), warning = true, modifier = Modifier.padding(top = 8.dp))
     }
@@ -517,7 +515,6 @@ fun AddSubscriptionScreen(
             )
             NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
             ColorChoice(color, onColor)
-            NcFieldNote(stringResource(R.string.addsub_note), top = 16.dp)
         }
     }
 }

@@ -65,12 +65,11 @@
     <string name="calendar_cd_date">%2$s %1$d</string>
     <string name="calendar_cd_time_axis">Time axis</string>
     <string name="calendar_cd_open_event">Open event</string>
-    <string name="calendar_cd_selection_draft">New event, draft, %1$s to %2$s. Tap to open the form, where you can change the times.</string>
+    <string name="calendar_cd_selection_draft">New event, draft, %1$s to %2$s. Tap to open the form.</string>
     <string name="calendar_cd_selection_event">%1$s selected, %2$s to %3$s</string>
     <string name="calendar_cd_selection_bar">%1$s selected, from %2$s to %3$s</string>
 
     <string name="calendar_draft_title">New event</string>
-    <string name="calendar_draft_hint">Tap to create</string>
     <string name="calendar_series_title">Change recurring event</string>
     <string name="calendar_series_text">Which events of the series should be changed?</string>
     <string name="calendar_series_this">This event only</string>

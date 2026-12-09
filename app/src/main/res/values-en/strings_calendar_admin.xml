@@ -6,15 +6,11 @@
     <string name="drawer_visible_cd">Show %1$s</string>
 
     <string name="calsettings_name">Name</string>
-    <string name="calsettings_name_note">Saved when you leave the field.</string>
     <string name="calsettings_color">Color</string>
     <string name="calsettings_color_reset">Restore original color</string>
     <string name="calsettings_color_to_server">Also change the color on the server</string>
-    <string name="calsettings_color_to_server_note">Otherwise the color only applies on this device.</string>
     <string name="calsettings_visible">Show</string>
     <string name="calsettings_notify">Notify when others make changes</string>
-    <string name="calsettings_notify_note">Notifications arrive after the next sync.</string>
-    <string name="calsettings_visible_note">Hidden calendars keep syncing. This setting only applies on this device.</string>
     <string name="calsettings_shared_by">Shared by %1$s</string>
     <string name="calsettings_shared">Shared</string>
     <string name="calsettings_read_only">Read only</string>
@@ -27,7 +23,7 @@
     <string name="newcal_name_placeholder">e.g. Family</string>
 
     <string name="caldelete_title">Delete calendar?</string>
-    <string name="caldelete_text">All events in “%1$s” will be deleted, including for everyone it is shared with. In the Nextcloud web calendar it can be restored from the trash bin for a while.</string>
+    <string name="caldelete_text">All events in “%1$s” will be deleted, including for everyone it is shared with.</string>
     <plurals name="caldelete_pending">
         <item quantity="one">%1$d change that has not been uploaded will be lost.</item>
         <item quantity="other">%1$d changes that have not been uploaded will be lost.</item>
@@ -36,16 +32,16 @@
     <string name="caldelete_confirm">Delete</string>
 
     <string name="calerror_offline_title">No connection</string>
-    <string name="calerror_offline_text">No connection to the server. For this you need to be on your home network or connected via VPN.</string>
+    <string name="calerror_offline_text">Server not reachable (home network or VPN?).</string>
     <string name="calerror_permission_title">Not allowed</string>
     <string name="calerror_permission_text">The server does not allow this change to the calendar.</string>
     <string name="calerror_not_found_title">Calendar not found</string>
-    <string name="calerror_not_found_text">The calendar no longer exists on the server. The list will be updated at the next sync.</string>
+    <string name="calerror_not_found_text">The calendar no longer exists on the server.</string>
     <string name="calerror_failed_title">That didn\'t work</string>
-    <string name="calerror_failed_text">The server did not accept the change. Nothing was changed. Please try again later.</string>
+    <string name="calerror_failed_text">The server did not accept the change. Nothing was changed.</string>
     <string name="calerror_ok">OK</string>
     <string name="calerror_busy_title">Sync in progress</string>
-    <string name="calerror_busy_text">A sync is running right now - please try again in a moment.</string>
+    <string name="calerror_busy_text">Please try again in a moment.</string>
     <string name="calsettings_system">Read only. Nextcloud manages this calendar itself.</string>
 
     <string name="msg_calendar_created">Calendar created</string>

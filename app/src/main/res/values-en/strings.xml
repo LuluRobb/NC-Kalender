@@ -65,7 +65,7 @@
     <string name="msg_import_nothing">Nothing imported.</string>
     <string name="msg_undo_failed">Undoing did not work.</string>
     <string name="msg_synced">Synced</string>
-    <string name="msg_server_unreachable">Server not reachable. Are you connected to your home network or over VPN?</string>
+    <string name="msg_server_unreachable">Server not reachable (home network or VPN?).</string>
 
     <string name="dialog_discard_title">Discard changes?</string>
     <string name="dialog_discard_text">The event has not been saved yet.</string>

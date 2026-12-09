@@ -76,17 +76,6 @@ fun NcDrawerSectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A hint text in the drawer: 12/16 `label-2`, 28 at the sides. */
-@Composable
-fun NcDrawerNote(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = NcTheme.type.note,
-        color = NcTheme.colors.label2,
-        modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 16.dp),
-    )
-}
-
 /** A list entry of the drawer: at least 56 high, 28 at the sides, icon 24 `label-2`, text 14/500. */
 @Composable
 fun NcDrawerItem(@DrawableRes icon: Int, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

@@ -23,7 +23,6 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_row_language">Language</string>
-    <string name="settings_value_language">Follows your device (German or English).</string>
 
     <string name="settings_label_week_start">Week start</string>
     <string name="settings_week_start_monday">Monday</string>
@@ -67,9 +66,9 @@
         <item quantity="one">Warning: %d change has not been uploaded yet and will be lost when you sign out.</item>
         <item quantity="other">Warning: %d changes have not been uploaded yet and will be lost when you sign out.</item>
     </plurals>
-    <string name="logout_pending_includes">This includes changes with a conflict and changes rejected by the server.</string>
+    <string name="logout_pending_includes">Including conflicts and rejected changes.</string>
     <string name="logout_pending_unknown">Warning: changes that have not been uploaded will be lost when you sign out.</string>
-    <string name="logout_body">Signing out deletes all local data of the account (events and waiting changes). The settings of the device are kept. The app password is revoked in Nextcloud if the server is reachable.</string>
+    <string name="logout_body">Signing out deletes all local data of the account, including waiting changes.</string>
     <string name="logout_cancel">Cancel</string>
     <string name="logout_confirm">Sign out</string>
 
@@ -130,7 +129,7 @@
     <string name="sync_notice_rejected">The server rejected \"%1$s\". The change was not uploaded.</string>
     <string name="sync_notice_unnamed_calendar">a calendar</string>
     <string name="sync_section_rejected">Rejected changes</string>
-    <string name="sync_rejected_note">The server did not accept these changes. Your version stays on the device.</string>
+    <string name="sync_rejected_note">Your version stays on the device.</string>
     <string name="sync_rejected_untitled">Untitled event</string>
     <string name="sync_rejected_all_day">%1$s, all day</string>
     <string name="sync_rejected_timed">%1$s, %2$s</string>
@@ -161,18 +160,18 @@
     <string name="update_downloading">Downloading version %1$s ... %2$d %%</string>
     <string name="update_downloading_cd">Download progress</string>
     <string name="update_permission_title">Permission needed</string>
-    <string name="update_permission_text">To install, NC Kalender needs the Android permission \"Install unknown apps\" once. The app opens the matching system setting. The update then continues on its own.</string>
+    <string name="update_permission_text">To install, NC Kalender needs the permission \"Install unknown apps\" once.</string>
     <string name="update_permission_open">Open setting</string>
     <string name="update_installing_title">Installing</string>
     <string name="update_installing_text">Version %1$s is being installed. Android will now ask for your confirmation.</string>
     <string name="update_failed_unchanged">The installed version is unchanged.</string>
-    <string name="update_failed_offline">No connection to GitHub. Check your internet connection.</string>
+    <string name="update_failed_offline">No connection to GitHub.</string>
     <string name="update_failed_no_release">There is no published version yet.</string>
     <string name="update_failed_no_apk">The release does not contain a suitable APK file.</string>
     <string name="update_failed_download">The download did not work.</string>
     <string name="update_failed_not_newer">The version found is not newer than the installed one.</string>
     <string name="update_failed_wrong_package">The file does not belong to NC Kalender.</string>
-    <string name="update_failed_signature">The file is signed differently from the installed app and will not be installed.</string>
+    <string name="update_failed_signature">The file has a different signature and will not be installed.</string>
     <string name="update_failed_install">The installation did not work.</string>
     <string name="update_failed_cancelled">The installation was cancelled.</string>
     <string name="update_size_kb">%1$s KB</string>
@@ -185,9 +184,7 @@
     <string name="about_license_value">GPLv3</string>
     <string name="about_note">Unofficial app for Nextcloud. Nextcloud is a trademark of Nextcloud GmbH. This app is not affiliated with Nextcloud GmbH.</string>
     <string name="about_open_licenses">Open-source licenses</string>
-    <string name="about_open_licenses_hint">Libraries and their license texts</string>
     <string name="licenses_title">Open-source licenses</string>
-    <string name="licenses_intro">NC Kalender is released under the GPLv3. These libraries are included in the app.</string>
     <string name="licenses_section_app">This app</string>
     <string name="licenses_section_libraries">Libraries</string>
     <string name="licenses_key_license">License</string>

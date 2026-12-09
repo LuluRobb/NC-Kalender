@@ -5,18 +5,10 @@
     <string name="drawer_group_own">Eigene Kalender</string>
     <string name="drawer_group_shared">Geteilt</string>
     <string name="drawer_read_only">nur lesen</string>
-    <string name="drawer_hint">Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.</string>
-    <string name="drawer_bell_on_cd">Änderungsbenachrichtigungen für %1$s ausschalten</string>
-    <string name="drawer_bell_off_cd">Änderungsbenachrichtigungen für %1$s einschalten</string>
-    <string name="drawer_bell_state_on">An</string>
-    <string name="drawer_bell_state_off">Aus</string>
     <string name="drawer_import">.ics-Datei importieren</string>
 
     <!-- Colour of a calendar (KA-03) -->
-    <string name="drawer_color_sheet_title">Farbe wählen</string>
-    <string name="drawer_color_dot_cd">Farbe von %1$s ändern, jetzt %2$s</string>
     <string name="drawer_color_custom">Aktuelle Farbe</string>
-    <string name="drawer_color_reset">Ursprüngliche Farbe wiederherstellen</string>
     <!-- Same order as the palette of the design (CalendarPalette) -->
     <string-array name="drawer_color_names">
         <item>Blau</item>
@@ -32,9 +24,9 @@
     <!-- Conflict dialog (SY-08, 7.7) -->
     <string name="conflict_title">Konflikt</string>
     <string name="conflict_title_n">Konflikt %1$d von %2$d</string>
-    <string name="conflict_intro_changed">Der Termin wurde auf dem Server geändert, während deine Änderung noch wartete. Welche Version soll gelten?</string>
-    <string name="conflict_intro_deleted">Dieser Termin wurde auf dem Server gelöscht, während deine Änderung noch wartete.</string>
-    <string name="conflict_intro_local_delete">Du hast diesen Termin gelöscht, er wurde aber auf dem Server geändert, während deine Löschung noch wartete. Welche Version soll gelten?</string>
+    <string name="conflict_intro_changed">Der Termin wurde auch auf dem Server geändert. Welche Version soll gelten?</string>
+    <string name="conflict_intro_deleted">Dieser Termin wurde auf dem Server gelöscht.</string>
+    <string name="conflict_intro_local_delete">Du hast den Termin gelöscht, er wurde aber auf dem Server geändert. Welche Version soll gelten?</string>
     <string name="conflict_mine">Deine Version</string>
     <string name="conflict_server">Server-Version</string>
     <string name="conflict_label_title">Titel</string>
@@ -48,7 +40,7 @@
     <string name="conflict_take_server">Server übernehmen</string>
     <string name="conflict_keep_deletion">Löschung behalten</string>
     <string name="conflict_accept_deletion">Löschung übernehmen</string>
-    <string name="conflict_keep_own">Eigene Fassung behalten</string>
+    <string name="conflict_keep_own">Eigene Version behalten</string>
     <string name="conflict_untitled">(Ohne Titel)</string>
     <string name="conflict_all_day">Ganztägig</string>
     <string name="conflict_no_value">-</string>
@@ -79,7 +71,7 @@
     <!-- Snackbar after a choice in the conflict dialog -->
     <string name="msg_conflict_mine_upload">Deine Version wird hochgeladen</string>
     <string name="msg_conflict_server_taken">Server-Version übernommen</string>
-    <string name="msg_conflict_own_upload">Eigene Fassung wird hochgeladen</string>
+    <string name="msg_conflict_own_upload">Eigene Version wird hochgeladen</string>
     <string name="msg_conflict_deletion_accepted">Löschung übernommen</string>
     <string name="msg_conflict_deletion_upload">Deine Löschung wird hochgeladen</string>
 </resources>

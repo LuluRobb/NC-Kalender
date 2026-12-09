@@ -74,7 +74,7 @@ fun conflictDialog(model: ConflictModel, time: TimeSource = TimeSource()): AppDi
  *
  * - Both versions changed, or own deletion against a changed server version: one button under each column, "Später" below.
  * - Deleted on the server: the server column says "Termin gelöscht"; "Später", "Löschung übernehmen" and "Eigene
- *   Fassung behalten" stand one below the other (three buttons).
+ *   Version behalten" stand one below the other (three buttons).
  * - Several conflicts: the title counts "Konflikt 1 von 2"; after a choice the next one replaces the content, after the
  *   last one the dialog closes.
  */

@@ -58,7 +58,6 @@ fun LicensesScreen(
                 LicenseListState.Loading -> item { StatusText(stringResource(R.string.licenses_loading)) }
                 LicenseListState.Failed -> item { StatusText(stringResource(R.string.licenses_failed)) }
                 is LicenseListState.Ready -> {
-                    item { StatusText(stringResource(R.string.licenses_intro)) }
                     item { NcSectionHeader(stringResource(R.string.licenses_section_app)) }
                     item { NcGroup { LicenseRow(state.app, onOpen) } }
                     item { NcSectionHeader(stringResource(R.string.licenses_section_libraries)) }

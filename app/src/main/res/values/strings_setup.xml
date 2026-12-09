@@ -6,7 +6,7 @@
     <string name="setup_title">Mit Nextcloud verbinden</string>
     <string name="setup_field_label">Serveradresse</string>
     <string name="setup_field_placeholder">cloud.example.org</string>
-    <string name="setup_field_help">Nur HTTPS. Die Anmeldung läuft im Browser, die App sieht dein Passwort nie.</string>
+    <string name="setup_field_help">Nur HTTPS. Die App sieht dein Passwort nie.</string>
     <string name="setup_button_login">Im Browser anmelden</string>
     <string name="setup_footer">Inoffizielle App für Nextcloud · GPLv3</string>
 
@@ -24,47 +24,47 @@
 
     <!-- Waiting for the browser (KO-02, KO-05) -->
     <string name="setup_waiting_title">Anmeldung im Browser</string>
-    <string name="setup_waiting_text">Im Browser meldest du dich bei deinem Nextcloud-Server an und erlaubst den Zugriff. Danach kommst du zurück in die App.</string>
+    <string name="setup_waiting_text">Melde dich im Browser an und erlaube den Zugriff.</string>
     <string name="setup_waiting_status">Warte auf Bestätigung ...</string>
     <string name="setup_waiting_reopen">Anmeldeseite noch einmal öffnen</string>
     <string name="setup_waiting_cancel">Abbrechen</string>
-    <string name="setup_waiting_unreachable">Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden? Die App versucht es weiter.</string>
+    <string name="setup_waiting_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
     <string name="setup_browser_failed">Die Anmeldeseite konnte nicht geöffnet werden. Auf dem Gerät fehlt ein Browser.</string>
 
     <!-- Error texts, one per SetupError (KO-05, SE-01) -->
     <string name="setup_error_empty_address">Bitte eine Serveradresse eingeben.</string>
     <string name="setup_error_https_required">Nur HTTPS-Verbindungen sind erlaubt.</string>
     <string name="setup_error_invalid_address">Diese Adresse ist nicht gültig. Ein Beispiel: cloud.example.org</string>
-    <string name="setup_error_unreachable">Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden?</string>
+    <string name="setup_error_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
     <string name="setup_error_certificate">Das Zertifikat des Servers ist nicht gültig. Die App verbindet sich nur mit einem gültigen Zertifikat.</string>
     <string name="setup_error_not_nextcloud">Unter dieser Adresse läuft kein Nextcloud-Server.</string>
     <string name="setup_error_maintenance">Der Server ist gerade im Wartungsmodus. Versuche es später noch einmal.</string>
     <string name="setup_error_server_error">Der Server meldet einen Fehler. Versuche es später noch einmal.</string>
     <string name="setup_error_unexpected_response">Der Server hat unerwartet geantwortet. Prüfe die Adresse und versuche es noch einmal.</string>
     <string name="setup_error_expired">Die Anmeldung ist abgelaufen. Melde dich noch einmal an.</string>
-    <string name="setup_error_other_account">Das ist ein anderes Konto als das bisherige. Zum Wechseln melde dich in den Einstellungen ab und richte die App neu ein.</string>
+    <string name="setup_error_other_account">Anderes Konto als bisher. Melde dich in den Einstellungen ab und richte die App neu ein.</string>
     <string name="setup_error_login_answer_lost">Die Antwort des Servers ist verloren gegangen. Melde dich noch einmal an.</string>
     <string name="setup_error_local_storage_failed">Die Zugangsdaten konnten nicht auf dem Gerät gespeichert werden. Melde dich noch einmal an.</string>
-    <string name="setup_error_host_changed">Der Server leitet auf eine andere Adresse weiter. Sie steht jetzt im Feld. Stimmt sie, tippe noch einmal auf \"Im Browser anmelden\".</string>
-    <string name="setup_error_host_changed_relogin">Die Adresse deines Servers hat sich geändert. Für die erneute Anmeldung muss sie gleich bleiben. Melde dich in den Einstellungen ab und richte die App mit der neuen Adresse neu ein.</string>
+    <string name="setup_error_host_changed">Der Server leitet auf eine andere Adresse weiter. Stimmt sie, melde dich erneut an.</string>
+    <string name="setup_error_host_changed_relogin">Die Serveradresse hat sich geändert. Melde dich in den Einstellungen ab und richte die App neu ein.</string>
     <string name="setup_error_login_not_accepted">Der Server hat die Anmeldung nicht angenommen. Melde dich noch einmal an.</string>
 
     <!-- One-time hints (7.2, 7.11) -->
-    <string name="setup_hint_device_entry">Auf dem Server kann ein ungenutzter Geräte-Eintrag zurückgeblieben sein. In den Sicherheitseinstellungen von Nextcloud kannst du ihn entfernen.</string>
+    <string name="setup_hint_device_entry">Auf dem Server kann ein ungenutzter Geräte-Eintrag zurückbleiben. Entferne ihn in den Nextcloud-Sicherheitseinstellungen.</string>
     <string name="setup_notice_wipe">Die Daten dieser App wurden auf Wunsch des Administrators von diesem Gerät entfernt. Du kannst dich neu anmelden.</string>
-    <string name="setup_notice_revoke_failed">Beim Abmelden konnte der Zugang auf dem Server nicht beendet werden. In den Sicherheitseinstellungen von Nextcloud kannst du den Geräte-Eintrag entfernen.</string>
+    <string name="setup_notice_revoke_failed">Der Zugang konnte auf dem Server nicht beendet werden. Entferne den Geräte-Eintrag in den Nextcloud-Sicherheitseinstellungen.</string>
 
     <!-- Permissions "Fast geschafft" (ER-07, DESIGN 5.12) -->
     <string name="perm_title">Fast geschafft</string>
     <string name="perm_intro">Für pünktliche Erinnerungen braucht die App zwei Berechtigungen.</string>
-    <string name="perm_intro_user">Angemeldet als %1$s. Für pünktliche Erinnerungen braucht die App zwei Berechtigungen.</string>
+    <string name="perm_intro_user">Angemeldet als %1$s. Zwei Berechtigungen für pünktliche Erinnerungen:</string>
     <string name="perm_notifications_title">Benachrichtigungen</string>
     <string name="perm_notifications_text">Damit Erinnerungen angezeigt werden können.</string>
     <string name="perm_alarms_title">Genaue Alarme</string>
-    <string name="perm_alarms_text">Damit Erinnerungen auf die Minute genau kommen, auch ohne Verbindung zum Server.</string>
+    <string name="perm_alarms_text">Für Erinnerungen auf die Minute genau.</string>
     <string name="perm_open">Öffnen</string>
     <string name="perm_open_cd">Berechtigung für %1$s öffnen</string>
     <string name="perm_allowed">Erlaubt</string>
-    <string name="perm_missing_note">Ohne diese Berechtigungen kommen Erinnerungen nicht zuverlässig an. Du kannst sie später in den Einstellungen erteilen.</string>
+    <string name="perm_missing_note">Ohne sie kommen Erinnerungen nicht zuverlässig. Später in den Einstellungen möglich.</string>
     <string name="perm_continue">Weiter zum Kalender</string>
 </resources>

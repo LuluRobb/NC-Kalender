@@ -3,7 +3,6 @@
     <!-- Freigaben (FR-01, FR-02, DESIGN 6.1, 6.4) -->
     <string name="shares_section">Freigaben</string>
     <string name="shares_entry">Personen und Gruppen</string>
-    <string name="shares_entry_note">Mit wem dieser Kalender geteilt ist</string>
     <string name="shares_title">Freigaben</string>
     <string name="shares_add">Person oder Gruppe hinzufügen</string>
     <string name="shares_empty">Noch mit niemandem geteilt.</string>
@@ -30,13 +29,12 @@
     <string name="drawer_subscription">Abonnement</string>
     <string name="drawer_add_subscription">Abonnement hinzufügen</string>
     <string name="subsettings_kind">Abonnement</string>
-    <string name="subsettings_read_only">Abonnements sind nur lesbar.</string>
     <string name="subsettings_updated">Zuletzt aktualisiert am %1$s</string>
     <string name="subsettings_never_updated">Noch nicht aktualisiert</string>
-    <string name="subsettings_unavailable">Der Server liefert die Termine gerade nicht. Die zuletzt geladenen Termine bleiben erhalten.</string>
+    <string name="subsettings_unavailable">Der Server liefert die Termine gerade nicht. Gespeicherte Termine bleiben erhalten.</string>
     <string name="subsettings_remove">Abonnement entfernen</string>
     <string name="subremove_title">Abonnement entfernen?</string>
-    <string name="subremove_text">„%1$s“ wird in Nextcloud entfernt, auch im Webkalender. Die Termine verschwinden von diesem Gerät.</string>
+    <string name="subremove_text">„%1$s“ wird auch in Nextcloud entfernt.</string>
     <string name="subremove_confirm">Entfernen</string>
     <string name="addsub_title">Neues Abonnement</string>
     <string name="addsub_add">Hinzufügen</string>
@@ -44,7 +42,6 @@
     <string name="addsub_address_placeholder">https- oder webcal-Adresse der ICS-Datei</string>
     <string name="addsub_address_invalid">Bitte eine https- oder webcal-Adresse angeben.</string>
     <string name="addsub_name_placeholder">Name des Abonnements</string>
-    <string name="addsub_note">Das Abonnement wird in Nextcloud angelegt und ist auch im Webkalender sichtbar.</string>
     <string name="msg_subscription_added">Abonnement hinzugefügt</string>
     <string name="msg_subscription_removed">Abonnement entfernt</string>
 </resources>

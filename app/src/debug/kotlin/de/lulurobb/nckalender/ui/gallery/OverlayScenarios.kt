@@ -33,7 +33,6 @@ import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.ui.components.NcDrawerAccountHeader
 import de.lulurobb.nckalender.ui.components.NcDrawerHost
 import de.lulurobb.nckalender.ui.components.NcDrawerItem
-import de.lulurobb.nckalender.ui.components.NcDrawerNote
 import de.lulurobb.nckalender.ui.components.NcDrawerSectionHeader
 import de.lulurobb.nckalender.ui.components.NcDropdownMenu
 import de.lulurobb.nckalender.ui.components.NcIconButton
@@ -45,7 +44,6 @@ import de.lulurobb.nckalender.ui.components.NcSheetHost
 import de.lulurobb.nckalender.ui.components.NcSheetTitle
 import de.lulurobb.nckalender.ui.components.NcSnackbar
 import de.lulurobb.nckalender.ui.components.NcSwitch
-import de.lulurobb.nckalender.ui.components.NcTooltip
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
@@ -189,7 +187,6 @@ internal fun DrawerDemoContent(onItem: () -> Unit) {
             }
         }
     }
-    NcDrawerNote("Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.")
     NcDrawerItem(NcIcons.File, ".ics-Datei importieren", onItem)
 }
 
@@ -216,12 +213,11 @@ internal fun MenuScenario() = Box(Modifier.fillMaxSize()) {
 }
 
 @Composable
-internal fun SnackbarScenario() = GalleryPage("Snackbar und Tooltip") {
+internal fun SnackbarScenario() = GalleryPage("Snackbar") {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         NcSnackbar("Termin gespeichert")
         NcSnackbar("Termin geändert", actionLabel = "Rückgängig")
-        NcSnackbar("Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden?")
+        NcSnackbar("Server nicht erreichbar (Heimnetz oder VPN?).")
         NcSnackbar("In \"Familie\" darfst du nicht mehr schreiben. 2 Änderungen wurden verworfen.", actionLabel = "OK")
-        Box(Modifier.padding(top = 8.dp)) { NcTooltip("Tippen zum Anlegen") }
     }
 }

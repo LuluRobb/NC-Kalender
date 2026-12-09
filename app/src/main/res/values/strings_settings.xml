@@ -25,7 +25,6 @@
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_row_language">Sprache</string>
-    <string name="settings_value_language">Folgt deinem Gerät (Deutsch oder Englisch).</string>
 
     <!-- Calendar (ES-02 to ES-04) -->
     <string name="settings_label_week_start">Wochenbeginn</string>
@@ -72,9 +71,9 @@
         <item quantity="one">Achtung: %d Änderung wurde noch nicht hochgeladen und geht beim Abmelden verloren.</item>
         <item quantity="other">Achtung: %d Änderungen wurden noch nicht hochgeladen und gehen beim Abmelden verloren.</item>
     </plurals>
-    <string name="logout_pending_includes">Dazu zählen auch Änderungen mit Konflikt und vom Server abgelehnte Änderungen.</string>
+    <string name="logout_pending_includes">Auch Konflikte und abgelehnte Änderungen.</string>
     <string name="logout_pending_unknown">Achtung: Nicht hochgeladene Änderungen gehen beim Abmelden verloren.</string>
-    <string name="logout_body">Beim Abmelden werden alle lokalen Daten des Kontos gelöscht (Termine und wartende Änderungen). Die Einstellungen des Geräts bleiben. Das App-Passwort wird in Nextcloud widerrufen, wenn der Server erreichbar ist.</string>
+    <string name="logout_body">Beim Abmelden werden alle lokalen Daten des Kontos gelöscht, auch wartende Änderungen.</string>
     <string name="logout_cancel">Abbrechen</string>
     <string name="logout_confirm">Abmelden</string>
 
@@ -136,15 +135,15 @@
     <string name="sync_notice_rejected">Der Server hat \"%1$s\" abgelehnt. Die Änderung wurde nicht hochgeladen.</string>
     <string name="sync_notice_unnamed_calendar">einem Kalender</string>
     <string name="sync_section_rejected">Abgelehnte Änderungen</string>
-    <string name="sync_rejected_note">Der Server hat diese Änderungen nicht angenommen. Deine Fassung bleibt auf dem Gerät.</string>
+    <string name="sync_rejected_note">Deine Version bleibt auf dem Gerät.</string>
     <string name="sync_rejected_untitled">Termin ohne Titel</string>
     <string name="sync_rejected_all_day">%1$s, ganztägig</string>
     <string name="sync_rejected_timed">%1$s, %2$s Uhr</string>
     <string name="sync_rejected_with_calendar">%1$s - %2$s</string>
     <string name="sync_rejected_retry">Erneut versuchen</string>
-    <string name="sync_rejected_take_server">Server-Fassung übernehmen</string>
-    <string name="sync_take_server_title">Server-Fassung übernehmen?</string>
-    <string name="sync_take_server_text">Deine Änderung an \"%1$s\" geht verloren. Der Termin wird durch die Fassung vom Server ersetzt.</string>
+    <string name="sync_rejected_take_server">Server-Version übernehmen</string>
+    <string name="sync_take_server_title">Server-Version übernehmen?</string>
+    <string name="sync_take_server_text">Deine Änderung an \"%1$s\" geht verloren. Der Termin wird durch die Version vom Server ersetzt.</string>
     <string name="sync_rejected_remove_local">Vom Gerät entfernen</string>
     <string name="sync_remove_local_title">Vom Gerät entfernen?</string>
     <string name="sync_remove_local_text">Der Server kennt diesen Termin nicht. Er wird von diesem Gerät entfernt.</string>
@@ -168,18 +167,18 @@
     <string name="update_downloading">Version %1$s wird heruntergeladen ... %2$d %%</string>
     <string name="update_downloading_cd">Download-Fortschritt</string>
     <string name="update_permission_title">Erlaubnis nötig</string>
-    <string name="update_permission_text">Für die Installation braucht NC Kalender einmalig die Android-Erlaubnis \"Unbekannte Apps installieren\". Die App öffnet dafür die passende Systemeinstellung. Danach geht das Update von allein weiter.</string>
+    <string name="update_permission_text">Für die Installation braucht NC Kalender einmalig die Erlaubnis \"Unbekannte Apps installieren\".</string>
     <string name="update_permission_open">Einstellung öffnen</string>
     <string name="update_installing_title">Installieren</string>
     <string name="update_installing_text">Version %1$s wird installiert. Android fragt jetzt nach deiner Bestätigung.</string>
     <string name="update_failed_unchanged">Die installierte Version ist unverändert.</string>
-    <string name="update_failed_offline">Keine Verbindung zu GitHub. Prüfe deine Internetverbindung.</string>
+    <string name="update_failed_offline">Keine Verbindung zu GitHub.</string>
     <string name="update_failed_no_release">Es gibt noch keine veröffentlichte Version.</string>
     <string name="update_failed_no_apk">Die Version enthält keine passende APK-Datei.</string>
     <string name="update_failed_download">Der Download hat nicht geklappt.</string>
     <string name="update_failed_not_newer">Die gefundene Version ist nicht neuer als die installierte.</string>
     <string name="update_failed_wrong_package">Die Datei gehört nicht zu NC Kalender.</string>
-    <string name="update_failed_signature">Die Datei ist anders signiert als die installierte App und wird nicht installiert.</string>
+    <string name="update_failed_signature">Die Datei hat eine andere Signatur und wird nicht installiert.</string>
     <string name="update_failed_install">Die Installation hat nicht geklappt.</string>
     <string name="update_failed_cancelled">Die Installation wurde abgebrochen.</string>
     <string name="update_size_kb">%1$s KB</string>
@@ -193,9 +192,7 @@
     <string name="about_license_value">GPLv3</string>
     <string name="about_note">Inoffizielle App für Nextcloud. Nextcloud ist eine Marke der Nextcloud GmbH. Diese App ist nicht mit der Nextcloud GmbH verbunden.</string>
     <string name="about_open_licenses">Open-Source-Lizenzen</string>
-    <string name="about_open_licenses_hint">Bibliotheken und ihre Lizenztexte</string>
     <string name="licenses_title">Open-Source-Lizenzen</string>
-    <string name="licenses_intro">NC Kalender steht unter der GPLv3. Diese Bibliotheken sind in der App enthalten.</string>
     <string name="licenses_section_app">Diese App</string>
     <string name="licenses_section_libraries">Bibliotheken</string>
     <string name="licenses_key_license">Lizenz</string>

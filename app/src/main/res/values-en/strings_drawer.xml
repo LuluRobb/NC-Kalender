@@ -4,17 +4,9 @@
     <string name="drawer_group_own">My calendars</string>
     <string name="drawer_group_shared">Shared</string>
     <string name="drawer_read_only">Read-only</string>
-    <string name="drawer_hint">Hidden calendars keep syncing. This setting only applies on this device.</string>
-    <string name="drawer_bell_on_cd">Turn off change notifications for %1$s</string>
-    <string name="drawer_bell_off_cd">Turn on change notifications for %1$s</string>
-    <string name="drawer_bell_state_on">On</string>
-    <string name="drawer_bell_state_off">Off</string>
     <string name="drawer_import">Import .ics file</string>
 
-    <string name="drawer_color_sheet_title">Choose color</string>
-    <string name="drawer_color_dot_cd">Change color of %1$s, currently %2$s</string>
     <string name="drawer_color_custom">Current color</string>
-    <string name="drawer_color_reset">Restore original color</string>
     <string-array name="drawer_color_names">
         <item>Blue</item>
         <item>Green</item>
@@ -28,9 +20,9 @@
 
     <string name="conflict_title">Conflict</string>
     <string name="conflict_title_n">Conflict %1$d of %2$d</string>
-    <string name="conflict_intro_changed">The event was changed on the server while your change was still waiting. Which version should apply?</string>
-    <string name="conflict_intro_deleted">This event was deleted on the server while your change was still waiting.</string>
-    <string name="conflict_intro_local_delete">You deleted this event, but it was changed on the server while your deletion was still waiting. Which version should apply?</string>
+    <string name="conflict_intro_changed">The event was also changed on the server. Which version should apply?</string>
+    <string name="conflict_intro_deleted">This event was deleted on the server.</string>
+    <string name="conflict_intro_local_delete">You deleted this event, but it was changed on the server. Which version should apply?</string>
     <string name="conflict_mine">Your version</string>
     <string name="conflict_server">Server version</string>
     <string name="conflict_label_title">Title</string>

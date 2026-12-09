@@ -8,7 +8,6 @@
     <string name="import_file_unnamed">Unnamed file</string>
     <string name="import_untitled">(No title)</string>
     <string name="import_calendar">Calendar</string>
-    <string name="import_no_calendar">There is no calendar you are allowed to add events to. Create a calendar in Nextcloud or ask for write access.</string>
 
     <plurals name="import_events_in_file">
         <item quantity="one">%d event in the file</item>
@@ -23,16 +22,16 @@
         <item quantity="other">%d events will be updated</item>
     </plurals>
     <plurals name="import_count_older">
-        <item quantity="one">%d event will be skipped because the existing version is newer</item>
-        <item quantity="other">%d events will be skipped because the existing versions are newer</item>
+        <item quantity="one">%d event skipped (existing one is newer)</item>
+        <item quantity="other">%d events skipped (existing ones are newer)</item>
     </plurals>
     <plurals name="import_count_tasks">
         <item quantity="one">%d task in the file will be skipped</item>
         <item quantity="other">%d tasks in the file will be skipped</item>
     </plurals>
 
-    <string name="import_tag_existing">Already exists - will be updated, not created twice</string>
-    <string name="import_tag_existing_in">Already exists in %1$s - will be updated there, not created twice</string>
+    <string name="import_tag_existing">Already exists - will be updated</string>
+    <string name="import_tag_existing_in">Already exists in %1$s - will be updated</string>
     <string name="import_when_same_day">%1$s, %2$s - %3$s</string>
     <string name="import_when_span">%1$s, %2$s - %3$s, %4$s</string>
     <string name="import_when_all_day">%1$s, all day</string>
@@ -43,7 +42,7 @@
     <string name="import_problem_too_large">The file is too large. The maximum is 10 MB.</string>
     <string name="import_problem_session_gone">The import is no longer open. Please open the file again.</string>
 
-    <string name="import_notice_nothing">Nothing was imported. Tap Import again, choose a different calendar or open the file again.</string>
+    <string name="import_notice_nothing">Nothing was imported.</string>
     <string name="import_notice_failed">That did not work. Please try again.</string>
 
     <string name="external_need_account">Sign in to NC Kalender first. Then you can hand the event or file over to the app again.</string>

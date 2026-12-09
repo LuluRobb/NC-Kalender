@@ -68,13 +68,12 @@
     <string name="calendar_cd_date">%1$d. %2$s</string>
     <string name="calendar_cd_time_axis">Zeitachse</string>
     <string name="calendar_cd_open_event">Termin öffnen</string>
-    <string name="calendar_cd_selection_draft">Neuer Termin, Entwurf, %1$s bis %2$s Uhr. Tippen öffnet das Formular, dort lassen sich die Zeiten ändern.</string>
+    <string name="calendar_cd_selection_draft">Neuer Termin, Entwurf, %1$s bis %2$s Uhr. Tippen öffnet das Formular.</string>
     <string name="calendar_cd_selection_event">%1$s ausgewählt, %2$s bis %3$s Uhr</string>
     <string name="calendar_cd_selection_bar">%1$s ausgewählt, vom %2$s bis %3$s</string>
 
     <!-- Gestures (AP-19b): draft, hint, series question (WH-05), descriptions -->
     <string name="calendar_draft_title">Neuer Termin</string>
-    <string name="calendar_draft_hint">Tippen zum Anlegen</string>
     <string name="calendar_series_title">Serientermin ändern</string>
     <string name="calendar_series_text">Welche Termine der Serie sollen geändert werden?</string>
     <string name="calendar_series_this">Nur dieser Termin</string>

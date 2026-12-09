@@ -76,9 +76,9 @@
     <string name="event_not_found">Termin nicht gefunden.</string>
 
     <!-- Event detail (TE-08, TE-14, SY-08, 9.9) -->
-    <string name="detail_notice_read_only">Dieser Kalender ist nur lesbar. Bearbeiten und Löschen sind hier nicht möglich.</string>
-    <string name="detail_notice_invitation">Einladung - nur lesbar. Bearbeiten und Löschen sind bei Einladungen nicht möglich.</string>
-    <string name="detail_notice_invitation_from">Einladung von %1$s - nur lesbar. Bearbeiten und Löschen sind bei Einladungen nicht möglich.</string>
+    <string name="detail_notice_read_only">Dieser Kalender ist nur lesbar.</string>
+    <string name="detail_notice_invitation">Einladung - nur lesbar.</string>
+    <string name="detail_notice_invitation_from">Einladung von %1$s - nur lesbar.</string>
     <string name="detail_notice_conflict">Konflikt mit der Server-Version.</string>
     <string name="detail_notice_conflict_action">Lösen</string>
     <string name="detail_notice_rejected">Nicht hochgeladen - der Server hat die Änderung abgelehnt.</string>
@@ -98,7 +98,7 @@
     <string name="detail_calendar_subscription">Abonnement</string>
     <string name="detail_calendar_read_only_suffix">%1$s - nur lesen</string>
     <string name="detail_calendar_unknown">Kalender nicht verfügbar</string>
-    <string name="detail_recurrence_custom_note">Regel aus einer anderen App</string>
+    <string name="detail_recurrence_custom_note">Regel aus einer anderen App - bleibt unverändert.</string>
     <string name="detail_section_reminders">Erinnerungen</string>
     <string name="detail_section_description">Beschreibung</string>
     <string name="detail_reminders_none">Keine Erinnerung</string>
@@ -133,16 +133,16 @@
     <string name="form_pill_time">%1$s, Uhrzeit: %2$s</string>
     <string name="form_error_end_before_start">Das Ende liegt vor dem Beginn.</string>
     <string name="form_error_end_not_after_start">Das Ende muss nach dem Beginn liegen.</string>
-    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern. Nur dieser Termin oder eine neue Wiederholung sind möglich.</string>
+    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern.</string>
     <string name="form_recurrence">Wiederholung</string>
     <string name="form_recurrence_custom">Benutzerdefiniert</string>
-    <string name="form_recurrence_custom_note">Diese Regel stammt aus einer anderen App und bleibt unverändert, bis du eine neue Wiederholung festlegst.</string>
+    <string name="form_recurrence_custom_note">Regel aus einer anderen App - bleibt unverändert.</string>
     <string name="form_recurrence_locked">Bei \"Nur dieser Termin\" lässt sich die Wiederholung nicht ändern.</string>
     <string name="form_recurrence_removes">Geänderte Einzeltermine dieser Serie gehen dabei verloren.</string>
     <string name="form_reminders">Erinnerungen</string>
     <string name="form_reminder_add">Erinnerung</string>
     <string name="form_reminder_remove">Erinnerung entfernen</string>
-    <string name="form_reminder_shared_note">In geteilten und Gruppenkalendern werden Erinnerungen mit dem Termin gespeichert und können für alle Nutzer des Kalenders gelten.</string>
+    <string name="form_reminder_shared_note">In geteilten Kalendern gelten Erinnerungen für alle Nutzer.</string>
     <string name="form_location">Ort</string>
     <string name="form_description">Beschreibung</string>
     <string name="form_map_open">Karte öffnen</string>
@@ -263,7 +263,7 @@
     <string name="rec_stepper_less">Weniger</string>
     <string name="rec_stepper_more">Mehr</string>
     <string name="rec_stepper_value">%1$d</string>
-    <string name="rec_custom_text">Der Termin wiederholt sich nach einer Regel, die diese App nicht darstellen kann. Sie bleibt unverändert, bis du oben eine neue Wiederholung wählst.</string>
+    <string name="rec_custom_text">Regel aus einer anderen App - bleibt unverändert, bis du eine neue wählst.</string>
     <string name="rec_sum_none">Keine Wiederholung</string>
     <string name="rec_sum_custom">Benutzerdefiniert</string>
     <string name="rec_sum_daily">Täglich</string>
@@ -289,9 +289,6 @@
     <string name="form_visibility_public">Öffentlich</string>
     <string name="form_visibility_busy">Nur belegt</string>
     <string name="form_visibility_private">Privat</string>
-    <string name="form_visibility_note_public">Alle mit Zugriff auf den Kalender sehen den Termin.</string>
-    <string name="form_visibility_note_busy">Andere sehen in geteilten Kalendern nur, dass du belegt bist.</string>
-    <string name="form_visibility_note_private">Andere sehen den Termin in geteilten Kalendern nicht.</string>
     <string name="form_location_suggestions">Ortsvorschläge</string>
     <string name="detail_visibility_busy">Nur belegt anzeigen</string>
     <string name="detail_visibility_private">Privat</string>

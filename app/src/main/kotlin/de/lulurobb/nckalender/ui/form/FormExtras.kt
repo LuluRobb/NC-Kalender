@@ -40,7 +40,6 @@ import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.ui.components.NcChipRow
 import de.lulurobb.nckalender.ui.components.NcChoiceChip
 import de.lulurobb.nckalender.ui.components.NcFieldLabel
-import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.ncFocusRing
 import de.lulurobb.nckalender.ui.drawer.ColorCircle
 import de.lulurobb.nckalender.ui.icons.NcIcon
@@ -124,7 +123,7 @@ internal fun ColorField(color: String?, colorIndex: Int?, onColor: (String?) -> 
     }
 }
 
-/** TE-06 (DESIGN 5.9 item 9): the choice chips "Öffentlich", "Nur belegt", "Privat" and the hint below. */
+/** TE-06 (DESIGN 5.9 item 9): the choice chips "Öffentlich", "Nur belegt", "Privat". */
 @Composable
 internal fun VisibilityField(visibility: EventVisibility, onVisibility: (EventVisibility) -> Unit) {
     NcFieldLabel(stringResource(R.string.form_visibility))
@@ -133,15 +132,6 @@ internal fun VisibilityField(visibility: EventVisibility, onVisibility: (EventVi
             NcChoiceChip(stringResource(visibilityLabel(option)), selected = option == visibility, onClick = { onVisibility(option) })
         }
     }
-    NcFieldNote(
-        stringResource(
-            when (visibility) {
-                EventVisibility.PUBLIC -> R.string.form_visibility_note_public
-                EventVisibility.BUSY -> R.string.form_visibility_note_busy
-                EventVisibility.PRIVATE -> R.string.form_visibility_note_private
-            },
-        ),
-    )
 }
 
 private fun visibilityLabel(option: EventVisibility): Int = when (option) {

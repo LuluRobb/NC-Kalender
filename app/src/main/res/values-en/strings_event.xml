@@ -72,9 +72,9 @@
     <string name="event_untitled">(No title)</string>
     <string name="event_not_found">Event not found.</string>
 
-    <string name="detail_notice_read_only">This calendar is read only. Editing and deleting are not possible here.</string>
-    <string name="detail_notice_invitation">Invitation - read only. Editing and deleting are not possible for invitations.</string>
-    <string name="detail_notice_invitation_from">Invitation from %1$s - read only. Editing and deleting are not possible for invitations.</string>
+    <string name="detail_notice_read_only">This calendar is read only.</string>
+    <string name="detail_notice_invitation">Invitation - read only.</string>
+    <string name="detail_notice_invitation_from">Invitation from %1$s - read only.</string>
     <string name="detail_notice_conflict">Conflict with the server version.</string>
     <string name="detail_notice_conflict_action">Resolve</string>
     <string name="detail_notice_rejected">Not uploaded - the server rejected the change.</string>
@@ -94,7 +94,7 @@
     <string name="detail_calendar_subscription">Subscription</string>
     <string name="detail_calendar_read_only_suffix">%1$s - read only</string>
     <string name="detail_calendar_unknown">Calendar not available</string>
-    <string name="detail_recurrence_custom_note">Rule from another app</string>
+    <string name="detail_recurrence_custom_note">Rule from another app - stays unchanged.</string>
     <string name="detail_section_reminders">Reminders</string>
     <string name="detail_section_description">Description</string>
     <string name="detail_reminders_none">No reminder</string>
@@ -127,16 +127,16 @@
     <string name="form_pill_time">%1$s, time: %2$s</string>
     <string name="form_error_end_before_start">The end is before the start.</string>
     <string name="form_error_end_not_after_start">The end must be after the start.</string>
-    <string name="form_dates_locked">With this recurrence the date cannot be changed for all events. Only this event or a new recurrence is possible.</string>
+    <string name="form_dates_locked">The date cannot be changed for all events of this recurrence.</string>
     <string name="form_recurrence">Repeat</string>
     <string name="form_recurrence_custom">Custom</string>
-    <string name="form_recurrence_custom_note">This rule comes from another app and stays unchanged until you set a new recurrence.</string>
+    <string name="form_recurrence_custom_note">Rule from another app - stays unchanged.</string>
     <string name="form_recurrence_locked">With \"This event only\" the recurrence cannot be changed.</string>
     <string name="form_recurrence_removes">Changed single events of this series will be lost.</string>
     <string name="form_reminders">Reminders</string>
     <string name="form_reminder_add">Reminder</string>
     <string name="form_reminder_remove">Remove reminder</string>
-    <string name="form_reminder_shared_note">In shared and group calendars, reminders are saved with the event and can apply to all users of the calendar.</string>
+    <string name="form_reminder_shared_note">In shared calendars, reminders apply to all users.</string>
     <string name="form_location">Location</string>
     <string name="form_description">Description</string>
     <string name="form_map_open">Open map</string>
@@ -253,7 +253,7 @@
     <string name="rec_stepper_less">Less</string>
     <string name="rec_stepper_more">More</string>
     <string name="rec_stepper_value">%1$d</string>
-    <string name="rec_custom_text">The event repeats by a rule this app cannot display. It stays unchanged until you choose a new recurrence above.</string>
+    <string name="rec_custom_text">Rule from another app - stays unchanged until you choose a new one.</string>
     <string name="rec_sum_none">Does not repeat</string>
     <string name="rec_sum_custom">Custom</string>
     <string name="rec_sum_daily">Daily</string>
@@ -278,9 +278,6 @@
     <string name="form_visibility_public">Public</string>
     <string name="form_visibility_busy">Busy only</string>
     <string name="form_visibility_private">Private</string>
-    <string name="form_visibility_note_public">Everyone with access to the calendar sees the event.</string>
-    <string name="form_visibility_note_busy">In shared calendars, others only see that you are busy.</string>
-    <string name="form_visibility_note_private">Others do not see the event in shared calendars.</string>
     <string name="form_location_suggestions">Location suggestions</string>
     <string name="detail_visibility_busy">Show as busy only</string>
     <string name="detail_visibility_private">Private</string>

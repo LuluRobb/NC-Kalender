@@ -2,7 +2,6 @@
 <resources>
     <string name="shares_section">Sharing</string>
     <string name="shares_entry">People and groups</string>
-    <string name="shares_entry_note">Who this calendar is shared with</string>
     <string name="shares_title">Sharing</string>
     <string name="shares_add">Add person or group</string>
     <string name="shares_empty">Not shared with anyone yet.</string>
@@ -28,13 +27,12 @@
     <string name="drawer_subscription">Subscription</string>
     <string name="drawer_add_subscription">Add subscription</string>
     <string name="subsettings_kind">Subscription</string>
-    <string name="subsettings_read_only">Subscriptions are read only.</string>
     <string name="subsettings_updated">Last updated on %1$s</string>
     <string name="subsettings_never_updated">Not updated yet</string>
-    <string name="subsettings_unavailable">The server is not providing the events right now. Previously loaded events are kept.</string>
+    <string name="subsettings_unavailable">The server is not providing the events right now. Saved events are kept.</string>
     <string name="subsettings_remove">Remove subscription</string>
     <string name="subremove_title">Remove subscription?</string>
-    <string name="subremove_text">“%1$s” will be removed in Nextcloud, including in the web calendar. The events disappear from this device.</string>
+    <string name="subremove_text">“%1$s” is also removed in Nextcloud.</string>
     <string name="subremove_confirm">Remove</string>
     <string name="addsub_title">New subscription</string>
     <string name="addsub_add">Add</string>
@@ -42,7 +40,6 @@
     <string name="addsub_address_placeholder">https or webcal address of the ICS file</string>
     <string name="addsub_address_invalid">Please provide an https or webcal address.</string>
     <string name="addsub_name_placeholder">Name of the subscription</string>
-    <string name="addsub_note">The subscription is created in Nextcloud and is also visible in the web calendar.</string>
     <string name="msg_subscription_added">Subscription added</string>
     <string name="msg_subscription_removed">Subscription removed</string>
 </resources>

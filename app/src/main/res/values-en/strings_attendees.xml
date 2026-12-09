@@ -5,7 +5,7 @@
     <string name="att_add">Attendee</string>
     <string name="att_remove_cd">Remove %1$s</string>
     <string name="att_rejected">Attendees cannot be changed here.</string>
-    <string name="att_external_warning">External attendees cannot reply through the link in the invitation because your server is only reachable on your home network or over VPN.</string>
+    <string name="att_external_warning">External attendees cannot reply - your server is not reachable from outside.</string>
 
     <string name="att_picker_title">Add attendees</string>
     <string name="att_picker_done">Done</string>

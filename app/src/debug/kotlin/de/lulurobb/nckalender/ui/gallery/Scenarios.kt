@@ -104,7 +104,7 @@ internal object Scenarios {
         Scenario("sheet", "Überlagerungen", "Bottom Sheet (am Griff nach unten ziehen)") { SheetScenario() },
         Scenario("drawer", "Überlagerungen", "Seitenleiste") { DrawerScenario() },
         Scenario("menu", "Überlagerungen", "Menü (drei Punkte)") { MenuScenario() },
-        Scenario("snackbar", "Überlagerungen", "Snackbar und Tooltip") { SnackbarScenario() },
+        Scenario("snackbar", "Überlagerungen", "Snackbar") { SnackbarScenario() },
         Scenario("app-root", "Gerüst", "AppRoot: Routen, Zurück, Snackbar, Überlagerungen") { AppRootScenario() },
     ) + WeekScenarios.all + MonthDayScenarios.all + DrawerScenarios.all + SettingsScenarios.all + SetupScenarios.all + EventScenarios.all + ImportScenarios.all + SearchScenarios.all + ComfortScenarios.all + AttendeeScenarios.all + WidgetScenarios.all + CalendarAdminScenarios.all + SharingScenarios.all + ChangeNotificationScenarios.all
 

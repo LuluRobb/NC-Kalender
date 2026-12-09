@@ -9,7 +9,6 @@
     <string name="import_file_unnamed">Datei ohne Namen</string>
     <string name="import_untitled">(Ohne Titel)</string>
     <string name="import_calendar">Kalender</string>
-    <string name="import_no_calendar">Es gibt keinen Kalender, in den du Termine eintragen darfst. Lege in Nextcloud einen Kalender an oder lass dir Schreibrechte geben.</string>
 
     <!-- Counts of the file -->
     <plurals name="import_events_in_file">
@@ -25,8 +24,8 @@
         <item quantity="other">%d Termine werden aktualisiert</item>
     </plurals>
     <plurals name="import_count_older">
-        <item quantity="one">%d Termin wird übersprungen, denn die vorhandene Fassung ist neuer</item>
-        <item quantity="other">%d Termine werden übersprungen, denn die vorhandenen Fassungen sind neuer</item>
+        <item quantity="one">%d Termin übersprungen (vorhandener ist neuer)</item>
+        <item quantity="other">%d Termine übersprungen (vorhandene sind neuer)</item>
     </plurals>
     <plurals name="import_count_tasks">
         <item quantity="one">%d Aufgabe in der Datei wird übersprungen</item>
@@ -34,8 +33,8 @@
     </plurals>
 
     <!-- One event -->
-    <string name="import_tag_existing">Schon vorhanden - wird aktualisiert, nicht doppelt angelegt</string>
-    <string name="import_tag_existing_in">Schon vorhanden in %1$s - wird dort aktualisiert, nicht doppelt angelegt</string>
+    <string name="import_tag_existing">Schon vorhanden - wird aktualisiert</string>
+    <string name="import_tag_existing_in">Schon vorhanden in %1$s - wird aktualisiert</string>
     <string name="import_when_same_day">%1$s, %2$s - %3$s</string>
     <string name="import_when_span">%1$s, %2$s - %3$s, %4$s</string>
     <string name="import_when_all_day">%1$s, ganztägig</string>
@@ -48,7 +47,7 @@
     <string name="import_problem_session_gone">Der Import ist nicht mehr offen. Öffne die Datei bitte noch einmal.</string>
 
     <!-- Result that stays on the screen -->
-    <string name="import_notice_nothing">Es wurde nichts importiert. Tippe noch einmal auf Importieren, wähle einen anderen Kalender oder öffne die Datei erneut.</string>
+    <string name="import_notice_nothing">Es wurde nichts importiert.</string>
     <string name="import_notice_failed">Das hat nicht geklappt. Bitte versuche es noch einmal.</string>
 
     <!-- Calls from other apps (IM-01, IM-03, 10.1) -->

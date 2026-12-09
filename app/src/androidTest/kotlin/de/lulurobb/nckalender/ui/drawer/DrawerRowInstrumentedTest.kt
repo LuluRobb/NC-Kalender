@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.ui.drawer
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -111,8 +112,8 @@ class DrawerRowInstrumentedTest {
     fun theColourDotIsNoControlOfItsOwn() {
         show()
         val names = context.resources.getStringArray(R.array.drawer_color_names)
-        val dotDescription = context.getString(R.string.drawer_color_dot_cd, name, names[0])
-        rule.onAllNodesWithContentDescription(dotDescription, useUnmergedTree = true).assertCountEquals(0)
+        // No node of the row names a colour: the dot has no description of its own.
+        rule.onAllNodes(hasContentDescription(names[0], substring = true), useUnmergedTree = true).assertCountEquals(0)
         rule.onAllNodesWithContentDescription(context.getString(R.string.drawer_color_custom), useUnmergedTree = true)
             .assertCountEquals(0)
     }

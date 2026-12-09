@@ -145,7 +145,7 @@ fun AppearanceScreen(
             onSelect = onThemeMode,
         )
         NcGroup(Modifier.padding(top = 16.dp)) {
-            NcSettingsRow(NcIcons.External, stringResource(R.string.settings_row_language), stringResource(R.string.settings_value_language), onOpenLanguage)
+            NcSettingsRow(NcIcons.External, stringResource(R.string.settings_row_language), null, onOpenLanguage)
         }
     }
 }

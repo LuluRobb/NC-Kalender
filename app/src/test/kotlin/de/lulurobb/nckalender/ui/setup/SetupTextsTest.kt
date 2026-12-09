@@ -52,7 +52,7 @@ class SetupTextsTest {
         val first = text(SetupError.HOST_CHANGED.messageRes(relogin = false))
         val relogin = text(SetupError.HOST_CHANGED.messageRes(relogin = true))
         assertNotEquals(first, relogin)
-        assertTrue("Im Browser anmelden" in first, "the first setup says how to confirm")
+        assertTrue("melde dich erneut an" in first, "the first setup says how to confirm")
         assertTrue("Einstellungen ab" in relogin, "a re-login says to log out first")
     }
 
@@ -65,7 +65,7 @@ class SetupTextsTest {
 
     @Test
     fun `an unreachable server says the KO-05 sentence`() {
-        val expected = "Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden?"
+        val expected = "Server nicht erreichbar (Heimnetz oder VPN?)."
         assertEquals(expected, text(SetupError.UNREACHABLE.messageRes(false)))
         assertTrue(text(R.string.setup_waiting_unreachable).startsWith(expected))
     }

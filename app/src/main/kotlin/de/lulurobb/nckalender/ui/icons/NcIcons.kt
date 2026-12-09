@@ -32,7 +32,6 @@ object NcIcons {
     @DrawableRes val Place = R.drawable.nc_ic_place
     @DrawableRes val Event = R.drawable.nc_ic_event
     @DrawableRes val Bell = R.drawable.nc_ic_bell
-    @DrawableRes val BellOff = R.drawable.nc_ic_bell_off
     @DrawableRes val Repeat = R.drawable.nc_ic_repeat
     @DrawableRes val CloudOff = R.drawable.nc_ic_cloudoff
     @DrawableRes val Sync = R.drawable.nc_ic_sync
@@ -71,7 +70,7 @@ object NcIcons {
     /** All icons with a name, in the order of the gallery. */
     val all: List<Pair<String, Int>> = listOf(
         "Back" to Back, "Close" to Close, "Add" to Add, "Remove" to Remove, "More" to More, "Edit" to Edit, "Delete" to Delete,
-        "Place" to Place, "Event" to Event, "Bell" to Bell, "BellOff" to BellOff, "Repeat" to Repeat,
+        "Place" to Place, "Event" to Event, "Bell" to Bell, "Repeat" to Repeat,
         "CloudOff" to CloudOff, "Sync" to Sync, "Check" to Check, "CheckBold" to CheckBold,
         "Settings" to Settings, "ChevronRight" to ChevronRight, "ChevronLeft" to ChevronLeft,
         "ChevronDown" to ChevronDown, "Clock" to Clock, "Text" to Text, "Warning" to Warning, "Menu" to Menu,

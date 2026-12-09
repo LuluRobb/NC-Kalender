@@ -47,8 +47,6 @@ import de.lulurobb.nckalender.viewlogic.color.ColorMath
 import de.lulurobb.nckalender.viewlogic.gesture.ActiveSelection
 import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
 import de.lulurobb.nckalender.viewlogic.grid.Rect2
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Draws the draft, the selected event or the selected bar over the whole page (GE-02, GE-03, GE-09, GE-12, DESIGN 7), in
@@ -77,12 +75,10 @@ internal fun SelectionLayer(
     val type = NcTheme.type
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val draftTitle = stringResource(R.string.calendar_draft_title)
-    val hintText = stringResource(R.string.calendar_draft_hint)
     val titleStyle = remember(type) { type.labelStrong.copy(lineHeight = 15.sp) }
     val pillStyle = remember(type) { type.captionStrong.copy(lineHeight = 18.sp) }
-    val hintStyle = remember(type) { type.label.copy(lineHeight = 16.sp) }
     val paints = remember { SelectionPaints() }
-    val palette = SelectionPalette(colors.bg, colors.accentFill, colors.onAccent, colors.inverse, colors.onInverse, colors.isDark, paints)
+    val palette = SelectionPalette(colors.bg, colors.accentFill, colors.onAccent, colors.isDark, paints)
     val months = stringArrayResource(R.array.calendar_months_long).toList()
     val dateFormat = stringResource(R.string.calendar_cd_date)
     val draftFormat = stringResource(R.string.calendar_cd_selection_draft)
@@ -95,7 +91,7 @@ internal fun SelectionLayer(
     // Read in composition: switching the exclusion on and off lays the canvas out again, so the system takes the new rectangle (m7).
     val barSelected by remember(selection) { derivedStateOf { selection.value is ActiveSelection.Bar } }
     Box(modifier) {
-        SelectionCanvas(selection, geometry, draftColor, barSelected, measurer, draftTitle, hintText, titleStyle, pillStyle, hintStyle, palette)
+        SelectionCanvas(selection, geometry, draftColor, barSelected, measurer, draftTitle, titleStyle, pillStyle, palette)
         spoken?.let { text ->
             // A node of one pixel: its live region announces the changes, but it does not cover the blocks below, so a screen
             // reader's touch exploration still reaches them (m12).
@@ -148,10 +144,8 @@ private fun SelectionCanvas(
     barSelected: Boolean,
     measurer: TextMeasurer,
     draftTitle: String,
-    hintText: String,
     titleStyle: TextStyle,
     pillStyle: TextStyle,
-    hintStyle: TextStyle,
     palette: SelectionPalette,
 ) {
     val lines = remember { LineCache() }
@@ -190,7 +184,6 @@ private fun SelectionCanvas(
                 clipRect(0f, g.gridTop - 40f * d, size.width, g.gridTop + g.viewportHeight) {
                     drawBlock(box, draftColor, draftTitle, current.startMinute, current.endMinute, measurer, titleStyle, palette, d, lines)
                     drawHandles(box, draftColor, top = true, palette.paints)
-                    if (current.showHint) drawHint(box, hintText, measurer, hintStyle, palette, d, size.width)
                 }
                 drawPill(g, current.edgeMinute, measurer, pillStyle, palette, d)
             }
@@ -209,8 +202,6 @@ private class SelectionPalette(
     val surface: Color,
     val pill: Color,
     val onPill: Color,
-    val hint: Color,
-    val onHint: Color,
     val dark: Boolean,
     val paints: SelectionPaints,
 )
@@ -390,23 +381,4 @@ private fun DrawScope.drawPill(
         drawRoundRect(palette.pill, Offset(4f * d, y - height / 2f), Size(width, height), CornerRadius(height / 2f))
         drawText(layout, palette.onPill, Offset(4f * d + (width - layout.size.width) / 2f, y - layout.size.height / 2f))
     }
-}
-
-/** The tooltip over a draft: 12/500 on the inverse surface, radius 4, padding 4 x 8, 10 dp above the block. */
-private fun DrawScope.drawHint(
-    box: Rect2,
-    text: String,
-    measurer: TextMeasurer,
-    style: TextStyle,
-    palette: SelectionPalette,
-    d: Float,
-    pageWidth: Float,
-) {
-    val layout = measurer.measure(text, style, softWrap = false, maxLines = 1)
-    val width = layout.size.width + 16f * d
-    val height = layout.size.height + 8f * d
-    val left = min(max(box.centerX - width / 2f, 4f * d), pageWidth - width - 4f * d)
-    val top = box.top - 10f * d - height
-    drawRoundRect(palette.hint, Offset(left, top), Size(width, height), CornerRadius(4f * d))
-    drawText(layout, palette.onHint, Offset(left + 8f * d, top + 4f * d))
 }

@@ -101,7 +101,7 @@ sealed interface UiMessage {
     /** A change made by a gesture failed with an unexpected error (the platform threw); the change is dropped. */
     data object ChangeFailed : UiMessage
 
-    /** "Erneut versuchen" or "Server-Fassung uebernehmen" on a rejected event failed with an unexpected error (7.7). */
+    /** "Erneut versuchen" or "Server-Version uebernehmen" on a rejected event failed with an unexpected error (7.7). */
     data object RejectedActionFailed : UiMessage
 
     /** Sharing an event (TE-10) is not possible: the event is gone or the file could not be written. */

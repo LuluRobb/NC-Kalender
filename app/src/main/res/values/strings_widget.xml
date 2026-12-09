@@ -3,9 +3,9 @@
 <resources>
     <!-- Name in der Widget-Auswahl des Startbildschirms -->
     <string name="widget_month_label">Monat</string>
-    <string name="widget_month_description">Der aktuelle Monat mit deinen Terminen. Tippen auf einen Tag öffnet seine Tagesansicht.</string>
+    <string name="widget_month_description">Der aktuelle Monat mit deinen Terminen.</string>
     <string name="widget_week_label">Woche</string>
-    <string name="widget_week_description">Die Termine der aktuellen Woche. Tippen auf einen Termin öffnet seine Details.</string>
+    <string name="widget_week_description">Die Termine der aktuellen Woche.</string>
 
     <!-- Ohne Konto oder bevor die Daten geöffnet sind; ein Tipp öffnet die App -->
     <string name="widget_sign_in">In NC Kalender anmelden</string>

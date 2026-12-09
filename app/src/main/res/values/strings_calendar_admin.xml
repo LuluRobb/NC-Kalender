@@ -8,15 +8,11 @@
 
     <!-- Calendar settings (KA-08, DESIGN 6.1) -->
     <string name="calsettings_name">Name</string>
-    <string name="calsettings_name_note">Wird beim Verlassen des Feldes gespeichert.</string>
     <string name="calsettings_color">Farbe</string>
     <string name="calsettings_color_reset">Ursprüngliche Farbe wiederherstellen</string>
     <string name="calsettings_color_to_server">Farbe auch auf dem Server ändern</string>
-    <string name="calsettings_color_to_server_note">Die Farbe gilt sonst nur auf diesem Gerät.</string>
     <string name="calsettings_visible">Anzeigen</string>
     <string name="calsettings_notify">Bei Änderungen durch andere benachrichtigen</string>
-    <string name="calsettings_notify_note">Benachrichtigungen kommen erst nach dem nächsten Abgleich.</string>
-    <string name="calsettings_visible_note">Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.</string>
     <string name="calsettings_shared_by">Geteilt von %1$s</string>
     <string name="calsettings_shared">Geteilt</string>
     <string name="calsettings_read_only">Nur lesen</string>
@@ -31,7 +27,7 @@
 
     <!-- Delete (KA-05, DESIGN 6.3) -->
     <string name="caldelete_title">Kalender löschen?</string>
-    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen der Kalender geteilt ist. Im Nextcloud-Webkalender lässt er sich eine Zeit lang aus dem Papierkorb wiederherstellen.</string>
+    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen er geteilt ist.</string>
     <plurals name="caldelete_pending">
         <item quantity="one">%1$d nicht hochgeladene Änderung geht verloren.</item>
         <item quantity="other">%1$d nicht hochgeladene Änderungen gehen verloren.</item>
@@ -41,16 +37,16 @@
 
     <!-- Failures (KA-06): nothing is queued -->
     <string name="calerror_offline_title">Keine Verbindung</string>
-    <string name="calerror_offline_text">Keine Verbindung zum Server. Dafür musst du im Heimnetz oder per VPN verbunden sein.</string>
+    <string name="calerror_offline_text">Server nicht erreichbar (Heimnetz oder VPN?).</string>
     <string name="calerror_permission_title">Nicht erlaubt</string>
     <string name="calerror_permission_text">Der Server erlaubt diese Änderung an dem Kalender nicht.</string>
     <string name="calerror_not_found_title">Kalender nicht gefunden</string>
-    <string name="calerror_not_found_text">Den Kalender gibt es auf dem Server nicht mehr. Die Liste wird beim nächsten Abgleich aktualisiert.</string>
+    <string name="calerror_not_found_text">Den Kalender gibt es auf dem Server nicht mehr.</string>
     <string name="calerror_failed_title">Das hat nicht geklappt</string>
-    <string name="calerror_failed_text">Der Server hat die Änderung nicht angenommen. Es wurde nichts geändert. Bitte später erneut versuchen.</string>
+    <string name="calerror_failed_text">Der Server hat die Änderung nicht angenommen. Es wurde nichts geändert.</string>
     <string name="calerror_ok">OK</string>
     <string name="calerror_busy_title">Sync läuft gerade</string>
-    <string name="calerror_busy_text">Sync läuft gerade - bitte gleich nochmal versuchen.</string>
+    <string name="calerror_busy_text">Bitte gleich nochmal versuchen.</string>
     <string name="calsettings_system">Nur lesen. Diesen Kalender verwaltet Nextcloud selbst.</string>
 
     <!-- Snackbars -->

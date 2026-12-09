@@ -115,7 +115,7 @@ private tailrec fun Context.findViewModelStoreOwner(): ViewModelStoreOwner? = wh
  *   "Erneut anmelden" starts the re-login (KO-04).
  * - Erinnerungen: the permissions are read again whenever the page comes back to the foreground (ER-07, 8.6).
  * - Updates: coming back from "Unbekannte Apps installieren" continues the update (UP-03).
- * - Synchronisation: "Server-Fassung übernehmen" asks first, as it drops the local version.
+ * - Synchronisation: "Server-Version übernehmen" asks first, as it drops the local version.
  */
 @Composable
 fun SettingsTabRoute(

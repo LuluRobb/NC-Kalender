@@ -98,11 +98,8 @@ internal object WeekScenarios {
         Scenario("week-dense", "Arbeitswoche und Woche", "Woche mit sehr vielen Terminen (Leistung)") {
             WeekScenario(WeekSpec(Period.Week(MONDAY), FakeWeek.denseWeek(MONDAY)))
         },
- Scenario("week-draft-hint", "Arbeitswoche und Woche: Gesten", "Entwurf mit Hinweis \"Tippen zum Anlegen\"") {
-            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draft(it, hint = true) }))
-        },
-        Scenario("week-draft", "Arbeitswoche und Woche: Gesten", "Entwurf ohne Hinweis (Hinweis schon benutzt)") {
-            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draft(it, hint = false) }))
+        Scenario("week-draft", "Arbeitswoche und Woche: Gesten", "Entwurf") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draft(it) }))
         },
         Scenario("week-draft-drag", "Arbeitswoche und Woche: Gesten", "Entwurf wird aufgezogen: Zeitpille am Ende") {
             WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draftDragging(it) }))
@@ -223,8 +220,8 @@ private fun WeekRouteScenario() {
 internal object FakeSelections {
     private val WED: LocalDate = LocalDate.of(2026, 12, 9)
 
-    fun draft(layout: WeekGridLayout, hint: Boolean): ActiveSelection =
-        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60, showHint = hint, dragging = false, edgeMinute = null)
+    fun draft(layout: WeekGridLayout): ActiveSelection =
+        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60, showHint = false, dragging = false, edgeMinute = null)
 
     fun draftDragging(layout: WeekGridLayout): ActiveSelection =
         ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60 + 45, showHint = true, dragging = true, edgeMinute = 15 * 60 + 45)

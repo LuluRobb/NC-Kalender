@@ -70,7 +70,6 @@ fun AboutScreen(
         NcGroup(Modifier.padding(top = 8.dp)) {
             NcListRow(
                 title = stringResource(R.string.about_open_licenses),
-                subtitle = stringResource(R.string.about_open_licenses_hint),
                 onClick = onOpenLicenses,
                 trailing = { NcIcon(NcIcons.ChevronRight, contentDescription = null, tint = NcTheme.colors.label3, size = 20.dp) },
             )

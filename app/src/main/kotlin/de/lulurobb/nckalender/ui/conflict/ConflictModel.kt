@@ -20,7 +20,7 @@ enum class ConflictKind {
     /** Both sides changed the event: the user keeps the own version or takes the one of the server. */
     BOTH_CHANGED,
 
-    /** The event was deleted on the server: "Eigene Fassung behalten" or "Löschung übernehmen". */
+    /** The event was deleted on the server: "Eigene Version behalten" or "Löschung übernehmen". */
     DELETED_ON_SERVER,
 
     /** The user deleted the event, but it was changed on the server: keep the deletion or take the server version. */

@@ -30,7 +30,6 @@ import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.ui.components.NcColorDot
 import de.lulurobb.nckalender.ui.components.NcDrawerAccountHeader
 import de.lulurobb.nckalender.ui.components.NcDrawerItem
-import de.lulurobb.nckalender.ui.components.NcDrawerNote
 import de.lulurobb.nckalender.ui.components.NcDrawerSectionHeader
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcSeparator
@@ -81,7 +80,6 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
             }
         }
     }
-    NcDrawerNote(stringResource(R.string.drawer_hint))
     NcSeparator(Modifier.padding(horizontal = 28.dp))
     NcDrawerItem(
         icon = NcIcons.Add,

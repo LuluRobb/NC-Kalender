@@ -43,7 +43,7 @@ internal val INTERVAL_OPTIONS: List<SyncInterval> = listOf(SyncInterval.MIN_15, 
  * The sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, DESIGN 5.11): the figures as a value
  * group ("Letzter Sync", "Wartende Änderungen", "Konflikte" only when there are some, "Fehler", "Letzter Lauf" once a
  * run happened), the notes with "OK" (they stay until acknowledged), the rejected events with "Erneut versuchen" and
- * "Server-Fassung übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval chips and "Jetzt synchronisieren" (tonal, full width).
+ * "Server-Version übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval chips and "Jetzt synchronisieren" (tonal, full width).
  */
 @Composable
 fun SyncDetailsScreen(
@@ -185,7 +185,7 @@ private fun rejectedWhenText(row: RejectedRow): String {
 }
 
 /**
- * "Server-Fassung übernehmen?" (7.7): the local version of the event is dropped, so the page asks first. For an event
+ * "Server-Version übernehmen?" (7.7): the local version of the event is dropped, so the page asks first. For an event
  * the server never knew ([knownToServer] false) there is no server version: the dialog says that the event is removed
  * from this device and the button reads "Vom Gerät entfernen". "Abbrechen" or back leave everything as it is; the
  * confirming button closes the dialog and calls [onConfirm].

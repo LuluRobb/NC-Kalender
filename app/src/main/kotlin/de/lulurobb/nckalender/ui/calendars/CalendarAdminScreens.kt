@@ -46,7 +46,6 @@ import de.lulurobb.nckalender.state.InAppScreen
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcBarButton
 import de.lulurobb.nckalender.ui.components.NcButton
-import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
@@ -219,7 +218,6 @@ fun CalendarSettingsScreen(
                 NcGroup(Modifier.padding(top = 24.dp)) {
                     NcSwitchRow(stringResource(R.string.calsettings_visible), checked = !state.hidden, onCheckedChange = onVisible)
                 }
-                NcFieldNote(stringResource(R.string.calsettings_visible_note), top = 8.dp)
                 // Slots of later packages (ER-08 for shared calendars, FR-01 to FR-03 for own ones).
                 if (state.own) {
                     slots.shares?.invoke(this, state)
@@ -256,7 +254,7 @@ fun CalendarSettingsScreen(
 }
 
 /**
- * ER-08: the switch "Bei Änderungen durch andere benachrichtigen" (default off) with its note, for the slot
+ * ER-08: the switch "Bei Änderungen durch andere benachrichtigen" (default off) for the slot
  * [CalendarSettingsSlots.notifications]; the setting is stored on this device only.
  */
 @Composable
@@ -264,7 +262,6 @@ fun ChangeNotificationSwitch(state: CalendarSettingsState, onChange: (Boolean) -
     NcGroup(Modifier.padding(top = 24.dp)) {
         NcSwitchRow(stringResource(R.string.calsettings_notify), checked = state.notifyChanges, onCheckedChange = onChange)
     }
-    NcFieldNote(stringResource(R.string.calsettings_notify_note), top = 8.dp)
 }
 
 /** Footer bar without the system inset: 12 + 48 + 12 and the 1 px separator. */
@@ -297,7 +294,6 @@ private fun NameField(state: CalendarSettingsState, busy: Boolean, onRename: (St
         value = text,
         onValueChange = { text = it },
         label = stringResource(R.string.calsettings_name),
-        note = stringResource(R.string.calsettings_name_note),
         enabled = !busy,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),

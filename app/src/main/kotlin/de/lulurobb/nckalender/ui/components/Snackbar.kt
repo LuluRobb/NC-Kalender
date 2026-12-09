@@ -100,25 +100,6 @@ fun NcSnackbar(
     }
 }
 
-/**
- * The tooltip bubble ("Tippen zum Anlegen", GE-02): `inverse`, 12/500, radius 4, 4 x 8 padding. Opaque. The
- * caller places it (above the draft).
- */
-@Composable
-fun NcTooltip(text: String, modifier: Modifier = Modifier) {
-    val colors = NcTheme.colors
-    Text(
-        text,
-        style = NcTheme.type.label,
-        color = colors.onInverse,
-        maxLines = 1,
-        modifier = modifier
-            .clip(NcShapes.bar)
-            .background(colors.inverse)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
-
 /** The progress spinner of the waiting screen: 24 dp ring in `fill` with a rotating arc in `accent` (0.9 s). */
 @Composable
 fun NcSpinner(modifier: Modifier = Modifier, size: Dp = 24.dp) {
