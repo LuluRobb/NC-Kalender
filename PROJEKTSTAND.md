@@ -268,3 +268,15 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 25b | Updates, Über die App, Lizenzen | `:app` | offen |
 | 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen |
 | 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | offen |
+
+## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht)
+
+Die Sitzung wurde vom Nutzungslimit beendet, nicht von einem Fehler. Alle laufenden Agenten wurden angehalten. **Das Ziel ist nicht erreicht**, der Stand ist:
+
+- **Committet und getestet** (Stand der Commits, `git log`): Gerüst (AP-01), iCalendar-Textbaum (AP-02), HTTP und Login Flow (AP-03), Datenbank (AP-04), Ansichtslogik (AP-05), UI-Grundgerüst (AP-06), Zeitzonen und Wiederholungen (AP-07), CalDAV-Client (AP-08), Gesten-Zustandsmaschinen (AP-09), Termine lesen (AP-10a), Kern-Grundlagen (AP-12 Teil 1), Konto (AP-14). Review-Korrekturen committet für AP-01 bis AP-05, AP-09 und AP-12 Teil 1.
+- **Nicht committet, unfertig und ungeprüft im Arbeitsbaum** (angehaltene Agenten, kann nicht übersetzbar sein): `ical/` (AP-10b sowie Review-Korrekturen zu AP-07 und AP-10a), `remote/` (Review-Korrekturen zu AP-08), `core/` (AP-12 Teil 2, Review-Korrekturen zu AP-14, dabei Ergänzungen in `model/`), `platform/` (AP-17), `app/` (AP-19a, Anpassung von `SourceRulesTest`). Vor dem Weiterarbeiten je Modul prüfen (`git status`, `git diff`), dann fertigstellen oder mit `git restore`/`git clean` verwerfen.
+- **Offene Review-Befunde ohne Korrektur:** AP-07 (u. a. Endlosschleife bei bösartigen Regeln, falscher Sommerzeit-Versatz bei unbekannter VTIMEZONE), AP-08 (Blocker: abgeschnittene Multistatus-Antwort wird als vollständig gelesen), AP-10a (Wochentagsregel bei abweichender Zone, abgesagte Einzeltermine), AP-14 (zwei Blocker: geschlossene Datenbank nach Abmelden, Abmelden nicht absturzfest). Die Reviews zu AP-06 (Code) liefen noch und haben kein Ergebnis.
+- **Emulator:** Das AVD `nck_api36` wurde einmal gestartet (Start in 67 s), die Screenshot- und Designprüfung des UI-Grundgerüsts wurde aber abgebrochen. Die Oberfläche ist damit **noch nicht** im Emulator geprüft. Der Emulator läuft nicht mehr.
+- **Nicht begonnen:** Sync-Engine (AP-13a/b), Termin-Dienst und Import (AP-15), Erinnerungen und Update (AP-16), Hintergrund/Alarme/Benachrichtigungen (AP-18), alle Bildschirme ab AP-19b, Verdrahtung, Endkontrolle. Damit ist noch keine MUSS-Anforderung der Stufe 1 in der App benutzbar. Die Tabelle je MUSS-Anforderung fehlt noch.
+- **Offen am Werkzeug:** Härtung von `tools/gradle-locked.sh` (seltenes Überlappen zweier Läufe, `--stop` nie verwenden). Die im Netzwerkmodul zur Laufzeit zusammengesetzten XML-Namensräume sollen durch feste Konstanten ersetzt werden.
+- **Weitere Annahmen dieser Nacht (noch nicht in Abschnitt 5):** abgesagte Termine (`STATUS:CANCELLED`) werden nicht angezeigt und erinnern nicht; nach Abmelden oder Fern-Wipe startet die App ihren Prozess neu; erneute Anmeldung nur bei ungültigem Konto; scheitert der Widerruf des App-Passworts beim Abmelden, wird trotzdem abgemeldet und einmal darauf hingewiesen.
