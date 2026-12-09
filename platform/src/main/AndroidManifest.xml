@@ -33,6 +33,17 @@
             android:name="de.lulurobb.nckalender.platform.install.InstallResultReceiver"
             android:exported="false" />
 
+        <!--
+            Restart of the app process after logout or wipe (B1): runs in its own process, starts the launcher activity
+            and kills the old process. Shows nothing; not exported.
+        -->
+        <activity
+            android:name="de.lulurobb.nckalender.platform.system.RestartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
     </application>
 
 </manifest>

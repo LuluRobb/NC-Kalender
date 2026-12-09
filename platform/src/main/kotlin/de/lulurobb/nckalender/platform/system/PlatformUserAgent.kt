@@ -19,6 +19,9 @@ object PlatformUserAgent {
     internal fun compose(versionName: String?, androidRelease: String?, deviceModel: String?): String =
         UserAgent.build(versionName.orEmpty(), androidRelease.orEmpty(), deviceModel.orEmpty())
 
+    /** The version name of the installed app (`0.1.0-dev`), or `0.0.0` if it cannot be read. */
+    fun installedVersion(context: Context): String = versionName(context) ?: "0.0.0"
+
     private fun versionName(context: Context): String? = try {
         context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0)).versionName
     } catch (_: PackageManager.NameNotFoundException) {

@@ -115,4 +115,12 @@ class SystemPartsTest {
         assertNull(SystemAccent.fromColors(0xFF0B57D0.toInt(), 0x80A8C7FA.toInt()))
         assertNull(SystemAccent.fromColors(0, 0))
     }
+
+    // ---- process restart (B1) ----
+
+    @Test
+    fun `B1 the app restarts through the restart activity in the foreground and is killed in the background`() {
+        assertEquals(ProcessRestart.Plan.RESTART_ACTIVITY, ProcessRestart.plan(appInForeground = true))
+        assertEquals(ProcessRestart.Plan.KILL_ONLY, ProcessRestart.plan(appInForeground = false))
+    }
 }

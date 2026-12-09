@@ -21,6 +21,16 @@ class NcPlatformStandInsTest {
     }
 
     @Test
+    fun `the wiring uses no no-op stand-in of the core ports and no placeholder`() {
+        val source = File("src/main/kotlin/de/lulurobb/nckalender/platform/NcPlatform.kt").readText()
+        val code = source.lines().filterNot { it.trimStart().startsWith("*") || it.trimStart().startsWith("//") || it.trimStart().startsWith("/**") }.joinToString("\n")
+
+        for (forbidden in listOf("NoOp", "ObjectWriteListener.None", "InMemory", "UnavailableApkDownloader")) {
+            assertTrue(!code.contains(forbidden), "$forbidden is still used in NcPlatform: replace the stand-ins in NcPlatform (AP-21)")
+        }
+    }
+
+    @Test
     fun `the wiring is not marked complete while stand-ins are left`() {
         if (NcPlatform.WIRING_COMPLETE && NcPlatform.STAND_INS.isNotEmpty()) {
             fail("replace the stand-ins in NcPlatform (AP-21): ${NcPlatform.STAND_INS.joinToString()}")

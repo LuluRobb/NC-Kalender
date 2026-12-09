@@ -3,31 +3,60 @@ package de.lulurobb.nckalender.platform
 import android.content.Context
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.AccountRepository
+import de.lulurobb.nckalender.core.account.AccountService
+import de.lulurobb.nckalender.core.account.AccountTeardown
 import de.lulurobb.nckalender.core.account.CredentialStore
 import de.lulurobb.nckalender.core.account.DatabaseCloser
 import de.lulurobb.nckalender.core.account.LocalDataWiper
+import de.lulurobb.nckalender.core.account.LogoutService
 import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.account.RemoteApiAccountRemote
+import de.lulurobb.nckalender.core.account.SetupFlow
+import de.lulurobb.nckalender.core.account.TeardownIncompleteException
 import de.lulurobb.nckalender.core.calendar.CalendarRepository
+import de.lulurobb.nckalender.core.calendar.DefaultCalendarChooser
+import de.lulurobb.nckalender.core.event.EventQueries
+import de.lulurobb.nckalender.core.event.EventService
+import de.lulurobb.nckalender.core.importing.ImportService
+import de.lulurobb.nckalender.core.occurrence.ObjectContentSource
+import de.lulurobb.nckalender.core.occurrence.OccurrenceMaterializer
 import de.lulurobb.nckalender.core.reminder.AlarmScheduler
-import de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher
-import de.lulurobb.nckalender.core.reminder.ReminderNotifier
 import de.lulurobb.nckalender.core.reminder.PermissionReader
+import de.lulurobb.nckalender.core.reminder.ReminderNotifier
+import de.lulurobb.nckalender.core.reminder.ReminderPlanner
+import de.lulurobb.nckalender.core.reminder.ReminderService
+import de.lulurobb.nckalender.core.reminder.chainListeners
+import de.lulurobb.nckalender.core.settings.SettingsService
 import de.lulurobb.nckalender.core.settings.SettingsStore
 import de.lulurobb.nckalender.core.store.LocalStore
-import de.lulurobb.nckalender.core.store.ObjectWriteListener
+import de.lulurobb.nckalender.core.sync.ConflictService
 import de.lulurobb.nckalender.core.sync.ConnectivityMonitor
+import de.lulurobb.nckalender.core.sync.QueueUploader
+import de.lulurobb.nckalender.core.sync.RejectedObjectService
+import de.lulurobb.nckalender.core.sync.RemoteDavClientFactory
+import de.lulurobb.nckalender.core.sync.SyncCoordinator
+import de.lulurobb.nckalender.core.sync.SyncEngine
 import de.lulurobb.nckalender.core.sync.SyncScheduler
 import de.lulurobb.nckalender.core.time.SystemTimeSource
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.core.update.ApkInstaller
+import de.lulurobb.nckalender.core.update.DatabaseAvailableUpdateStore
+import de.lulurobb.nckalender.core.update.UpdateService
+import de.lulurobb.nckalender.ical.event.EventEditor
+import de.lulurobb.nckalender.ical.event.EventReader
+import de.lulurobb.nckalender.ical.event.NewEventBuilder
+import de.lulurobb.nckalender.ical.event.SeriesEditor
+import de.lulurobb.nckalender.ical.importing.IcsImportSplitter
+import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
+import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
 import de.lulurobb.nckalender.platform.db.ClosableSqlDriver
 import de.lulurobb.nckalender.platform.db.requireNoPendingTeardown
-import de.lulurobb.nckalender.platform.hooks.NoOpPlatformHooks
+import de.lulurobb.nckalender.platform.hooks.CorePlatformHooks
 import de.lulurobb.nckalender.platform.hooks.PlatformHooks
+import de.lulurobb.nckalender.platform.install.GitHubApkDownloader
 import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
 import de.lulurobb.nckalender.platform.install.UpdateCache
 import de.lulurobb.nckalender.platform.keystore.KeystoreCredentialStore
@@ -35,12 +64,19 @@ import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
+import de.lulurobb.nckalender.platform.startup.StartupSequence
+import de.lulurobb.nckalender.platform.startup.StartupState
+import de.lulurobb.nckalender.platform.sync.CoordinatedSyncScheduler
+import de.lulurobb.nckalender.platform.sync.LazySyncControl
+import de.lulurobb.nckalender.platform.sync.PrefsSyncVersionStore
+import de.lulurobb.nckalender.platform.sync.RestartingAuthHandler
 import de.lulurobb.nckalender.platform.system.AndroidConnectivityMonitor
 import de.lulurobb.nckalender.platform.system.AndroidPermissionReader
 import de.lulurobb.nckalender.platform.system.AndroidXmlParserFactory
 import de.lulurobb.nckalender.platform.system.CustomTabsLauncher
 import de.lulurobb.nckalender.platform.system.IcuWindowsZoneMapper
 import de.lulurobb.nckalender.platform.system.PlatformUserAgent
+import de.lulurobb.nckalender.platform.system.ProcessRestart
 import de.lulurobb.nckalender.platform.system.SystemAccent
 import de.lulurobb.nckalender.platform.system.SystemAccentColors
 import de.lulurobb.nckalender.platform.wipe.AndroidLocalDataWiper
@@ -48,49 +84,73 @@ import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.store.createDatabase
+import de.lulurobb.nckalender.store.db.NcDatabase
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import android.os.SystemClock
 
 /**
- * Facade of the Android glue. The app creates it once in `NcApplication.onCreate` and the screens reach everything
- * Android-specific through it (7.4, 13.3 AP-17). It builds the services by hand, in dependency order, from the
- * Android implementations of the ports of `:core`.
+ * Facade of the Android glue and the one place where all services are built by hand (7.4, 13.3 AP-17, AP-18, wiring).
+ * The app creates it once in `NcApplication.onCreate` with [init] and calls [start]; the screens reach everything through
+ * its members. It builds the Android implementations of the ports of `:core` and the services of `:core` from them, in
+ * dependency order, with one application wide [CoroutineScope] (`SupervisorJob`, `Default`).
  *
- * Built today (AP-17): the database with the Android driver, `LocalStore`, account and calendar repositories, the
- * settings store, the credential and pending-login stores, connectivity, permissions, the Custom Tabs launcher, the
- * remote clients and the wipe and database-closer ports. AP-18 adds the alarm scheduler, the reminder notifier, the
- * WorkManager sync scheduler and the APK installer, and the `hooks` seam that the workers and receivers call.
+ * Nothing here opens the database or touches the network at construction; everything that needs the database is lazy and
+ * is first used by [start] on an IO thread. The database open path refuses (throws) while `AppSettings.teardownPending` is
+ * set, so a half finished logout or wipe can never be run over by the app.
  *
- * Nothing here opens the database or touches the network at construction. The database is opened on first use of
- * [store], and that open path refuses (throws) while `AppSettings.teardownPending` is set, so a half finished logout
- * or wipe can never be run over by the app.
+ * **Cycles.** The sync coordinator, the account service and the teardown refer to each other (the coordinator runs the
+ * engine, the engine calls the account service, the teardown stops the coordinator); the materializer, the planner and the
+ * store refer to each other (the store calls them on every write, they read objects from the store). The wiring breaks both
+ * with lazy references that are asked only when a method is called, never while objects are built.
  *
- * START-UP ORDER once the services of the LATER block exist (the `Application` or the first activity does this, before
- * any screen reads data):
- * 1. `NcPlatform.init(context)`: cheap objects only, no database, no network.
- *    Also call [cleanUpUpdateCache] once (leftover update APKs of an earlier run; it touches no database and can run
- *    in parallel to the next steps).
- * 2. Build `SettingsService(settingsStore, syncScheduler)` and `AccountTeardown(...)` from the ports. None of them touches
- *    the database.
- * 3. Call `accountTeardown.completePendingTeardown()` (suspend) FIRST, before [store], [accounts] or [calendars] is
- *    touched and before any sync, alarm or reminder work is started:
- *    - `NONE_PENDING` or `COMPLETED`: go on with step 4.
- *    - `STILL_INCOMPLETE`: do NOT touch [store], [accounts] or [calendars] (they throw while the marker is set). Show a
- *      "try again" screen that calls `completePendingTeardown()` again; go on only after it returned `COMPLETED`.
- * 4. Now build the services that use the database (sync engine, event service, reminders, `AccountService`,
- *    `LogoutService`, `SetupFlow`), schedule the background work and run the remote wipe re-check. [accounts] already
- *    gets the state of [databaseCloser] as its `isDatabaseClosed`; pass `::isDatabaseClosed` to anything else that
- *    takes such a check.
- * 5. After a logout or remote wipe (`WIPED` or `WIPE_INCOMPLETE`) in this process the database is closed for good: the
- *    Android side restarts the process, and the start-up above runs again (step 3 finishes what is left).
+ * START-UP ORDER, run by [start] (the unit is `StartupSequence`, tested with fakes):
+ * 1. [cleanUpUpdateCache] (leftover update APKs; no database).
+ * 2. `accountTeardown.completePendingTeardown()`, before the database is opened. `STILL_INCOMPLETE`: [startupState] becomes
+ *    `TeardownIncomplete`, nothing else runs and the database stays closed; the app shows "try again" and calls
+ *    [retryTeardown], which runs the sequence again from step 1.
+ * 3. Open the database (on an IO thread); [startupState] becomes `Running`: the services may be used now.
+ * 4. `reminderService.refreshAndSchedule()`, `settingsService.applySyncInterval()`, and `accountService.recheckRemoteWipe()`
+ *    (does something only while the account is invalid). After `WIPED` or `WIPE_INCOMPLETE` the process is restarted
+ *    ([restartProcess]) and the state is `Restarting`.
+ * 5. `coordinator.request(APP_START)` and `updateService.checkOnStart()` (throttled to once in 24 hours).
+ *
+ * **Restart.** After a logout ([logoutAndRestart]), a remote wipe found by a sync run (the auth handler of the engine
+ * restarts after a short delay) and a wipe found at start, the database is closed for good and the process is restarted
+ * by [ProcessRestart]: with the app in the foreground a small activity in the process `:restart` starts the launcher
+ * activity and kills the old process; in the background the process is killed. No library, no alarm, no background
+ * activity start.
+ *
+ * **Workers and receivers** (alarm, boot and zone events, WorkManager) call [hooks], which does nothing while a teardown is
+ * pending or the database is closed, and otherwise calls the core services (`runUntilIdle`, `deliverDueAndSchedule`,
+ * `refreshAndSchedule`, and for a zone change `materializer.onTimeZoneChanged()` then `rebuildAfterZoneChange()`).
+ *
+ * @param updateRepo `owner/repo` of the update check (`BuildConfig.UPDATE_REPO` of the app), null or blank = not configured.
  */
 class NcPlatform private constructor(
     /** Application context, safe to keep for the life of the process. */
     val appContext: Context,
+    private val updateRepo: String?,
 ) {
+    /** Application wide scope for work that must outlive a screen (sync runs, start-up, restart). */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** Current time and zone (SY-03, ER-03). */
     val time: TimeSource = SystemTimeSource()
 
-    // ---- ports implemented in :platform (AP-17) ----
+    // ---- ports implemented in :platform ----
 
     /** Device settings (ES-01 to ES-06, teardown marker). */
     val settingsStore: SettingsStore = PrefsSettingsStore(appContext)
@@ -113,30 +173,31 @@ class NcPlatform private constructor(
     /** The system accent colour (DA-01), or null when the system gives none. Read on demand. */
     fun systemAccent(): SystemAccentColors? = SystemAccent.read(appContext)
 
-    // ---- background, alarms, notifications, installer (AP-18); all created on first use ----
-
-    /**
-     * The seam of workers and receivers to the core services (sync coordinator, reminder service).
-     * LATER (AP-21): replace [NoOpPlatformHooks] by the binding to `SyncCoordinator.runUntilIdle`,
-     * `ReminderService.deliverDueAndSchedule` and the reschedule steps, and remove it from [STAND_INS]. Until then no
-     * background sync runs and no reminder is delivered.
-     */
-    internal val hooks: PlatformHooks = NoOpPlatformHooks
-
     /** The one exact alarm of the next reminder (ER-03, 8.3). */
     val alarmScheduler: AlarmScheduler by lazy { AndroidAlarmScheduler(appContext) }
 
     /** Reminder notifications in the channel "Erinnerungen" (ER-03, ER-04, 8.4). Creates the channel on first use. */
     val reminderNotifier: ReminderNotifier by lazy { AndroidReminderNotifier(appContext, time) }
 
-    /** Periodic and one-time background sync on WorkManager (SY-05, SY-06, 7.9). */
-    val syncScheduler: SyncScheduler by lazy { WorkManagerSyncScheduler(appContext) }
-
-    /** Deletes leftover update files in `cacheDir/updates` (10.3). Best effort, no database; call it once at start-up. */
-    fun cleanUpUpdateCache(): Boolean = UpdateCache.cleanUp(appContext)
-
     /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
     val apkInstaller: ApkInstaller by lazy { PackageInstallerApkInstaller(appContext) }
+
+    /** Deletes leftover update files in `cacheDir/updates` (10.3). Best effort, no database. Part of [start]. */
+    fun cleanUpUpdateCache(): Boolean = UpdateCache.cleanUp(appContext)
+
+    // ---- remote access (created on first use) ----
+
+    /** The XML pull parser of the platform for the CalDAV client. */
+    internal val xmlParsers: XmlParserFactory = AndroidXmlParserFactory()
+
+    /** Windows time zone names to IANA ids through ICU (TE-12). */
+    internal val windowsZones: WindowsZoneMapper = IcuWindowsZoneMapper()
+
+    /** Factory of the HTTP clients, one connection pool, User-Agent of this installation (7.1). */
+    internal val remoteApis: RemoteApiFactory by lazy { RemoteApiFactory(PlatformUserAgent.create(appContext)) }
+
+    /** The server side of the account code: status, Login Flow v2, wipe check, app password, discovery. */
+    val accountRemote: AccountRemote by lazy { RemoteApiAccountRemote(remoteApis, xmlParsers) }
 
     // ---- database and wiping ----
 
@@ -146,89 +207,292 @@ class NcPlatform private constructor(
         AndroidDatabase.openDriver(appContext)
     }
 
+    private val database: NcDatabase by lazy { createDatabase(driver) }
+
     /**
      * Closes the database for good (7.11 step 5): every later use throws, the process must be restarted. Idempotent.
      * Must not race a running transaction; the teardown stops the sync first.
      */
     val databaseCloser: DatabaseCloser = DatabaseCloser { driver.close() }
 
-    /** True once [databaseCloser] was used. Pass it as `isDatabaseClosed` to `AccountRepository`. */
-    fun isDatabaseClosed(): Boolean = driver.isClosed
+    /** True once the database was closed by a logout or wipe of this process. */
+    fun isDatabaseClosed(): Boolean = driver.isClosed || accountTeardown.databaseClosed
 
-    /**
-     * Deletes database files, objects and caches (KO-06, 7.11 step 5). It does not touch credentials, pending login or
-     * settings: the teardown clears the secrets itself, last.
-     */
+    /** Deletes database files, objects and caches (KO-06, 7.11 step 5). Credentials, pending login and settings are not touched. */
     val localDataWiper: LocalDataWiper = AndroidLocalDataWiper(appContext)
+
+    // ---- time zones, reading and the local store ----
+
+    private val resolver: TimeZoneResolver by lazy { TimeZoneResolver(windowsZones) }
+    private val reader: EventReader by lazy { EventReader(resolver) }
+    private val contentSource = ObjectContentSource { id -> store.objectContent(id) }
+
+    /** Keeps the occurrence rows up to date (5.3). The store calls it inside every write. */
+    val materializer: OccurrenceMaterializer by lazy { OccurrenceMaterializer(database, time, reader, resolver, contentSource) }
+
+    private val planner: ReminderPlanner by lazy { ReminderPlanner(database, time, reader, resolver, contentSource) }
 
     /** The local database access (5, 7.6). The first access opens the database (and throws while a teardown is pending). */
     val store: LocalStore by lazy {
         LocalStore(
-            database = createDatabase(driver),
+            database = database,
             objectsDirectory = File(appContext.noBackupFilesDir, AndroidLocalDataWiper.OBJECTS_DIRECTORY),
             time = time,
-            // LATER (AP-12 part 2): the occurrence materializer is plugged in here (same transaction as the object write).
-            listener = ObjectWriteListener.None,
+            // Occurrences and reminder rows are committed with the text of the object (SY-03).
+            listener = chainListeners(materializer, planner),
+        )
+    }
+
+    // ---- reminders ----
+
+    /** Delivers due reminders and keeps the one alarm on the next trigger; also the `ReminderRefresher` of sync and edits (8.4, 8.9). */
+    val reminderService: ReminderService by lazy {
+        ReminderService(database, time, planner, materializer, reminderNotifier, alarmScheduler, permissions)
+    }
+
+    // ---- sync ----
+
+    private val workScheduler: SyncScheduler by lazy { WorkManagerSyncScheduler(appContext) }
+
+    /**
+     * What the core services use to ask for a sync (7.9): sets the re-run flag of the coordinator and queues the one-time
+     * work, so a run finishes even if the app is left at once. Also takes the interval (SY-06) and `cancelAll`.
+     */
+    val syncScheduler: SyncScheduler by lazy { CoordinatedSyncScheduler(workScheduler) { trigger -> coordinator.request(trigger) } }
+
+    private val syncControl = LazySyncControl { coordinator }
+
+    /** The sync engine of one account (7.5). */
+    private val engine: SyncEngine by lazy {
+        SyncEngine(
+            store = store,
+            accounts = accounts,
+            auth = RestartingAuthHandler(accountService) { appScope.launch { delay(RESTART_DELAY_MILLIS); restartProcess() } },
+            davFactory = RemoteDavClientFactory(remoteApis, xmlParsers),
+            reader = reader,
+            reminders = reminderService,
+            connectivity = connectivity,
+            time = time,
+            uploads = QueueUploader(store, time, reader),
+            appVersion = PlatformUserAgent.installedVersion(appContext),
+            versionStore = PrefsSyncVersionStore(appContext),
+        )
+    }
+
+    /** Runs the engine one run at a time, never loses a request; also the `SyncControl` of the account code (7.9, 7.10). */
+    val coordinator: SyncCoordinator by lazy { SyncCoordinator(engine, store, connectivity, time, appScope) }
+
+    /** The open conflicts and their resolution (SY-08, 7.7). */
+    val conflictService: ConflictService by lazy { ConflictService(store, reader, reminderService, syncScheduler, time) }
+
+    /** The rejected objects and their actions (SY-10, 7.7). */
+    val rejectedObjectService: RejectedObjectService by lazy { RejectedObjectService(store, reminderService, syncScheduler, time) }
+
+    // ---- settings and account ----
+
+    /** The device settings with their rules (ES-01 to ES-06, SY-06). */
+    val settingsService: SettingsService by lazy { SettingsService(settingsStore, syncScheduler) }
+
+    /** Logout and remote wipe, crash consistent (KO-06, 7.11, 7.2). Needs no database to finish a pending teardown. */
+    val accountTeardown: AccountTeardown by lazy {
+        AccountTeardown(
+            syncControl = syncControl,
+            syncScheduler = syncScheduler,
+            alarms = alarmScheduler,
+            notifier = reminderNotifier,
+            credentials = credentialStore,
+            pendingLogins = pendingLoginStore,
+            databaseCloser = databaseCloser,
+            wiper = localDataWiper,
+            settings = settingsService,
+            remote = accountRemote,
         )
     }
 
     /** The account row and its state (7.2). After the database was closed it answers "no account" (B1). */
     val accounts: AccountRepository by lazy { AccountRepository(store, isDatabaseClosed = ::isDatabaseClosed) }
 
+    /** Reaction to rejected credentials and the remote wipe check (KO-04, 7.2). */
+    val accountService: AccountService by lazy { AccountService(accountRemote, accounts, credentialStore, accountTeardown) }
+
     /**
-     * The calendar list and its settings (KA-01 to KA-03).
-     * LATER (AP-16): pass the real `ReminderRefresher` instead of the no-op, as soon as the reminder service exists.
+     * The setup and re-login flow (KO-02 to KO-05). It runs on a single-threaded dispatcher and uses the monotonic clock
+     * (`elapsedRealtimeNanos`, also while the device sleeps) for the 20 minute expiry of the login.
      */
-    val calendars: CalendarRepository by lazy { CalendarRepository(store, NoOpReminderRefresher) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val setupFlow: SetupFlow by lazy {
+        SetupFlow(
+            dispatcher = Dispatchers.Default.limitedParallelism(1),
+            remote = accountRemote,
+            accounts = accounts,
+            credentialStore = credentialStore,
+            pendingLogins = pendingLoginStore,
+            syncScheduler = syncScheduler,
+            syncControl = syncControl,
+            time = time,
+            ticker = { SystemClock.elapsedRealtimeNanos() },
+        )
+    }
 
-    // ---- remote access (created on first use) ----
+    /** Logout with the warning numbers (KO-06). After `logout()` use [restartProcess], or call [logoutAndRestart]. */
+    val logoutService: LogoutService by lazy {
+        LogoutService(accountRemote, store, accounts, credentialStore, accountTeardown, settingsService, setupFlow)
+    }
 
-    /** The XML pull parser of the platform for the CalDAV client. */
-    internal val xmlParsers: XmlParserFactory = AndroidXmlParserFactory()
+    // ---- calendars, events, import, update ----
 
-    /** Windows time zone names to IANA ids through ICU (TE-12). Used when the sync engine reads events. */
-    internal val windowsZones: WindowsZoneMapper = IcuWindowsZoneMapper()
+    /** The calendar list and its settings (KA-01 to KA-03). */
+    val calendars: CalendarRepository by lazy { CalendarRepository(store, reminderService) }
 
-    /** Factory of the HTTP clients, one connection pool, User-Agent of this installation (7.1). */
-    internal val remoteApis: RemoteApiFactory by lazy { RemoteApiFactory(PlatformUserAgent.create(appContext)) }
+    /** The queries of the views and the event detail (AN-04, TE-14). */
+    val eventQueries: EventQueries by lazy { EventQueries(store, materializer, reader, time) }
 
-    /** The server side of the account code: status, Login Flow v2, wipe check, app password, discovery. */
-    val accountRemote: AccountRemote by lazy { RemoteApiAccountRemote(remoteApis, xmlParsers) }
+    private val chooser: DefaultCalendarChooser by lazy { DefaultCalendarChooser(store) }
 
-    // ---- LATER: services that do not exist yet are added here ----
-    // The order of construction follows the START-UP ORDER of the class comment:
-    // - SettingsService(settingsStore, syncScheduler) and AccountTeardown(syncControl, syncScheduler, alarms, notifier,
-    //   credentialStore, pendingLoginStore, databaseCloser, localDataWiper, settingsService, accountRemote):
-    //   first, they need no database. Then completePendingTeardown() as described above.
-    // - Bind `hooks` (see its comment) to the coordinator and the reminder service; use `syncScheduler`, `alarmScheduler`,
-    //   `reminderNotifier` and `apkInstaller` above as the ports of AccountTeardown, SettingsService, ReminderService
-    //   and UpdateService (no stand-in is needed for them any more).
-    // - OccurrenceMaterializer and ReminderRefresher/ReminderService (AP-12 part 2, AP-16): replace the stand-ins above
-    //   (see STAND_INS) and set WIRING_COMPLETE to true.
-    // - SyncEngine, SyncCoordinator and the SyncControl seam (AP-10 to AP-13).
-    // - AccountService, LogoutService, SetupFlow.
-    // - EventService (AP-15) and UpdateService with PackageInstallerApkInstaller (AP-16, AP-18).
+    /** Create, change, move, delete and undo of events (TE-01 to TE-15, WH-05, WH-06, GE-03). */
+    val eventService: EventService by lazy {
+        EventService(
+            store = store,
+            reader = reader,
+            editor = EventEditor(resolver),
+            seriesEditor = SeriesEditor(resolver),
+            builder = NewEventBuilder(PlatformUserAgent.installedVersion(appContext)),
+            chooser = chooser,
+            settings = settingsService,
+            reminders = reminderService,
+            requestSync = syncScheduler::requestSoon,
+            time = time,
+        )
+    }
+
+    /** Import of `.ics` files (IM-01 to IM-04). */
+    val importService: ImportService by lazy {
+        ImportService(store, IcsImportSplitter(resolver), chooser, reminderService, syncScheduler::requestSoon, time)
+    }
+
+    /** The update check, download and installation (UP-01 to UP-05). */
+    val updateService: UpdateService by lazy {
+        UpdateService(
+            repo = updateRepo,
+            installedVersion = PlatformUserAgent.installedVersion(appContext),
+            releases = remoteApis.gitHubReleasesApi(),
+            downloader = GitHubApkDownloader(remoteApis.gitHubDownloadApi()),
+            installer = apkInstaller,
+            settings = settingsService,
+            time = time,
+            updateDirectory = UpdateCache.directory(appContext),
+            availableStore = DatabaseAvailableUpdateStore(database),
+        )
+    }
+
+    // ---- workers and receivers ----
+
+    /** The seam of workers and receivers to the core services (see the class comment). */
+    internal val hooks: PlatformHooks = CorePlatformHooks(
+        available = { !isDatabaseClosed() && !settingsStore.settings.value.teardownPending },
+        sync = { trigger -> coordinator.runUntilIdle(trigger) },
+        deliver = { reminderService.deliverDueAndSchedule() },
+        refresh = { reminderService.refreshAndSchedule() },
+        zoneChanged = {
+            materializer.onTimeZoneChanged()
+            reminderService.rebuildAfterZoneChange()
+        },
+    )
+
+    // ---- start-up and restart ----
+
+    private val state = MutableStateFlow<StartupState>(StartupState.NotStarted)
+    private val startMutex = Mutex()
+
+    /** Where the start-up is. The app shows data for `Running`, a "try again" screen for `TeardownIncomplete`. */
+    val startupState: StateFlow<StartupState> = state.asStateFlow()
+
+    private val sequence = StartupSequence(
+        cleanUpUpdateCache = { cleanUpUpdateCache() },
+        completePendingTeardown = { accountTeardown.completePendingTeardown() },
+        openDatabase = { withContext(Dispatchers.IO) { store.database } },
+        refreshReminders = { withContext(Dispatchers.IO) { reminderService.refreshAndSchedule() } },
+        applySyncInterval = { settingsService.applySyncInterval() },
+        recheckRemoteWipe = { accountService.recheckRemoteWipe() },
+        requestSync = { coordinator.request(SyncTrigger.APP_START) },
+        checkForUpdate = { updateService.checkOnStart() },
+        restart = { restartProcess() },
+    )
+
+    /**
+     * Runs the start-up (see the class comment) and returns as soon as the app can act on it: `Running` (database open),
+     * `TeardownIncomplete` or `Restarting`. The remaining steps go on in the application scope. Safe to call twice (the
+     * second call returns the current state); after `TeardownIncomplete` it runs again, see [retryTeardown].
+     */
+    suspend fun start(): StartupState {
+        startMutex.withLock {
+            val current = state.value
+            if (current != StartupState.NotStarted && current != StartupState.TeardownIncomplete) return current
+            state.value = StartupState.Starting
+            val ready = CompletableDeferred<StartupState>()
+            appScope.launch {
+                try {
+                    val end = sequence.run { reached ->
+                        state.value = reached
+                        ready.complete(reached)
+                    }
+                    state.value = end
+                } catch (e: Exception) {
+                    state.value = StartupState.NotStarted
+                    ready.completeExceptionally(e)
+                }
+            }
+            return ready.await()
+        }
+    }
+
+    /** The "try again" of the screen for `TeardownIncomplete`: runs the start-up again, which finishes the pending teardown first. */
+    suspend fun retryTeardown(): StartupState = start()
+
+    /**
+     * Logs out (KO-06) and restarts the process. A logout whose last steps failed still restarts: the marker stays and the
+     * next start finishes it. The notice "device entry may remain" is in the settings for the setup screen.
+     */
+    suspend fun logoutAndRestart() {
+        try {
+            logoutService.logout()
+        } catch (_: TeardownIncompleteException) {
+            // The restart finishes it (start-up step 2).
+        }
+        restartProcess()
+    }
+
+    /** Restarts the app process (see [ProcessRestart]). Call it after a logout or wipe; the database must not be used afterwards. */
+    fun restartProcess() {
+        ProcessRestart.restart(appContext)
+    }
 
     companion object {
+        /** How long the auth handler waits after a wipe before it restarts, so the sync run can unwind (milliseconds). */
+        private const val RESTART_DELAY_MILLIS = 500L
+
         /**
          * True when the final wiring is done and no stand-in of [STAND_INS] is left. `NcPlatformStandInsTest` fails with
          * "replace the stand-ins in NcPlatform (AP-21)" if this is true while stand-ins are still listed.
          */
-        internal const val WIRING_COMPLETE = false
+        internal const val WIRING_COMPLETE = true
 
-        /** The stand-ins of the current wiring, by name; they must all appear in this file's source. */
-        internal val STAND_INS: List<String> = listOf("ObjectWriteListener.None", "NoOpReminderRefresher", "NoOpPlatformHooks")
+        /** The stand-ins of the current wiring, by name; they must all appear in this file's source. None is left. */
+        internal val STAND_INS: List<String> = emptyList()
 
         @Volatile
         private var instance: NcPlatform? = null
 
-        /** Creates the facade on first use and returns the same instance afterwards. */
-        fun init(context: Context): NcPlatform =
+        /**
+         * Creates the facade on first use and returns the same instance afterwards. [updateRepo] is `owner/repo` of the
+         * update check (`BuildConfig.UPDATE_REPO`), null or blank = no update check; it is only used by the first call.
+         */
+        fun init(context: Context, updateRepo: String? = null): NcPlatform =
             instance ?: synchronized(this) {
-                instance ?: NcPlatform(context.applicationContext).also { instance = it }
+                instance ?: NcPlatform(context.applicationContext, updateRepo).also { instance = it }
             }
 
-        /** Returns the facade; creates it if [init] has not run yet (e.g. in a receiver). */
+        /** Returns the facade; creates it without an update repository if [init] has not run yet. `Application.onCreate` runs [init] first. */
         fun get(context: Context): NcPlatform = init(context)
     }
 }

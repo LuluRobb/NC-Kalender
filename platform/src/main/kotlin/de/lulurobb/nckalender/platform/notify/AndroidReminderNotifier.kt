@@ -57,6 +57,23 @@ class AndroidReminderNotifier(
         manager.notify(tag, id, build(reminder, tag, id))
     }
 
+    /**
+     * One summary notification "N weitere Erinnerungen" for the reminders a delivery run did not show one by one (8.4,
+     * flood rule). It has no event content and no tap target; a newer summary replaces the older one.
+     */
+    override fun showSummary(count: Int) {
+        if (count <= 0) return
+        val text = context.resources.getQuantityString(R.plurals.platform_reminder_summary, count, count)
+        val notification = Notification.Builder(context, NotificationContract.CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.platform_ic_notification)
+            .setCategory(Notification.CATEGORY_EVENT)
+            .setContentTitle(text)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(SUMMARY_TAG, SUMMARY_ID, notification)
+    }
+
     override fun cancelAll() {
         for (active in manager.activeNotifications) {
             if (active.notification.channelId == NotificationContract.CHANNEL_REMINDERS) manager.cancel(active.tag, active.id)
@@ -125,4 +142,10 @@ class AndroidReminderNotifier(
             allDayRange = context.getString(R.string.platform_reminder_all_day_range),
             locale = Locale.getDefault(),
         )
+
+    internal companion object {
+        /** Tag and id of the summary notification; they cannot collide with a reminder (those have a fire key as tag). */
+        const val SUMMARY_TAG = "summary"
+        const val SUMMARY_ID = 0x4E53
+    }
 }

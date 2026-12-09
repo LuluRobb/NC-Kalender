@@ -13,6 +13,10 @@
 
     <!-- Reminder notification (8.4) -->
     <string name="platform_reminder_public_title">Termin-Erinnerung</string>
+    <plurals name="platform_reminder_summary">
+        <item quantity="one">%d weitere Erinnerung</item>
+        <item quantity="other">%d weitere Erinnerungen</item>
+    </plurals>
     <string name="platform_reminder_untitled">(Ohne Titel)</string>
     <string name="platform_reminder_today">Heute</string>
     <string name="platform_reminder_tomorrow">Morgen</string>
