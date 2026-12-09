@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the calendar views (AP-19a). German only (DA-03), informal address. -->
+<resources>
+    <!-- Title of the main view (AN-17): "Dezember 2026", "Dez. / Jan. 2027", then " - KW 50" as second part -->
+    <string-array name="calendar_months_long">
+        <item>Januar</item>
+        <item>Februar</item>
+        <item>März</item>
+        <item>April</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>August</item>
+        <item>September</item>
+        <item>Oktober</item>
+        <item>November</item>
+        <item>Dezember</item>
+    </string-array>
+    <string-array name="calendar_months_short">
+        <item>Jan.</item>
+        <item>Feb.</item>
+        <item>März</item>
+        <item>Apr.</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>Aug.</item>
+        <item>Sep.</item>
+        <item>Okt.</item>
+        <item>Nov.</item>
+        <item>Dez.</item>
+    </string-array>
+    <string name="calendar_title_month">%1$s %2$d</string>
+    <string name="calendar_title_two_months">%1$s / %2$s %3$d</string>
+
+    <!-- Day header of the week views: Monday first -->
+    <string-array name="calendar_weekdays_short">
+        <item>Mo</item>
+        <item>Di</item>
+        <item>Mi</item>
+        <item>Do</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>So</item>
+    </string-array>
+
+    <!-- Descriptions for screen readers -->
+    <string name="calendar_cd_day_header">%1$s, %2$d. %3$s</string>
+    <string name="calendar_cd_day_today">Heute, %1$s, %2$d. %3$s</string>
+    <string name="calendar_cd_event_timed">%1$s, %2$s bis %3$s Uhr</string>
+    <string name="calendar_cd_event_all_day">%1$s, ganztägig</string>
+    <string name="calendar_cd_event_location">%1$s, %2$s</string>
+    <string name="calendar_cd_event_read_only">%1$s, nur lesbar</string>
+    <string name="calendar_cd_event_conflict">%1$s, Konflikt</string>
+    <string name="calendar_cd_event_past">%1$s, vergangen</string>
+    <string name="calendar_cd_conflict_icon">Konflikt</string>
+    <string name="calendar_cd_time_axis">Zeitachse</string>
+</resources>
