@@ -210,6 +210,62 @@ class ConfigTest {
     }
 
     @Test
+    fun `a login that is literally a placeholder word still records cleanly and a longer word holding it is still a leak`() {
+        val (config, reason) = Config.load(file(complete.replace("alice-login", "user1")))
+        assertNull(reason)
+        val sanitizer = Sanitizer().also { it.register(config!!) }
+        val text = "GET /remote.php/dav/calendars/user1/work/ owner=user1 other=bob-login host cloud.example.org"
+        val clean = sanitizer.clean(text)
+        assertEquals("GET /remote.php/dav/calendars/user1/work/ owner=user1 other=user2 host server.invalid", clean)
+        assertFalse(sanitizer.leaks(clean), clean)
+        // Without a word boundary the value is no placeholder: it is a leak, as for every other short value.
+        assertTrue(sanitizer.leaks("owner=xuser1y"))
+        assertTrue(sanitizer.leaks("owner=bob-login"))
+
+        val old = System.getProperty("nck.servercheck.recorded")
+        System.setProperty("nck.servercheck.recorded", File(dir, "rec").path)
+        try {
+            Recorder(sanitizer).record("alias", "GET", "/remote.php/dav/calendars/user1/work/", null, Resp(200, emptyMap(), "owner=user1 other=bob-login"))
+            val recorded = File(dir, "rec/alias.txt").readText()
+            assertFalse(recorded.startsWith("(not recorded"), recorded)
+            assertTrue(recorded.contains("owner=user1 other=user2"), recorded)
+        } finally {
+            if (old == null) System.clearProperty("nck.servercheck.recorded") else System.setProperty("nck.servercheck.recorded", old)
+        }
+    }
+
+    @Test
+    fun `a value with a quote or a backslash is masked in its JSON escaped form`() {
+        val sanitizer = Sanitizer()
+        sanitizer.add("Hans \"Hansi\" Meyer", "user1 display")
+        sanitizer.add("DOM\\carol", "user2 display")
+        val json = "{\"displayname\":\"Hans \\\"Hansi\\\" Meyer\",\"account\":\"DOM\\\\carol\"}"
+        val clean = sanitizer.clean(json)
+        assertEquals("{\"displayname\":\"user1 display\",\"account\":\"user2 display\"}", clean)
+        assertFalse(sanitizer.leaks(clean), clean)
+        // Forms that no variant covers are found on the decoded text: quote and backslash written with backslash-u.
+        assertTrue(sanitizer.leaks("{\"displayname\":\"Hans \\u0022Hansi\\u0022 Meyer\"}"))
+        assertTrue(sanitizer.leaks("{\"account\":\"DOM\\u005ccarol\"}"))
+        assertTrue(sanitizer.leaks(json))
+        assertEquals("a\\\"b\\\\c\\/d", Scrub.jsonEscape("a\"b\\c/d"))
+        assertEquals("a\"b\\c/d", Scrub.unescape("a\\\"b\\\\c\\/d"))
+    }
+
+    @Test
+    fun `the pieces of a subscription address with a scheme the URL parser refuses are masked`() {
+        val address = "webcal://feeds-user:feeds-pass99@feeds.example.org/c/abcd1234.ics?key=tok-98765"
+        val sanitizer = sanitizerFor("\nsubscriptionUrl=$address\n")
+        val text = "src $address https host feeds.example.org path /c/abcd1234.ics query key=tok-98765 " +
+            "as https https://feeds.example.org/c/abcd1234.ics?key=tok-98765 login feeds-user pw feeds-pass99"
+        val clean = sanitizer.clean(text)
+        for (secret in listOf("feeds.example.org", "abcd1234", "tok-98765", "feeds-user", "feeds-pass99")) {
+            assertFalse(clean.contains(secret), "leaked $secret in: $clean")
+        }
+        assertFalse(sanitizer.leaks(clean), clean)
+        assertTrue(sanitizer.leaks(text))
+    }
+
+    @Test
     fun `scrub drops the instance id`() {
         val out = Scrub.json("""{"installed":true,"instanceid":"oc1234abcd","version":"31.0.1"}""")
         assertFalse(out.contains("oc1234abcd"), out)

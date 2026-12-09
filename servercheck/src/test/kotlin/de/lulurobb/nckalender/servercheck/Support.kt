@@ -94,6 +94,7 @@ internal fun String.toHttpUrlOrNull(): HttpUrl? = try { toHttpUrl() } catch (_: 
 class Sanitizer {
     private val map = LinkedHashMap<String, String>()
     private var regex: Regex? = null
+    private var aliasRegex: Regex? = null
 
     @Synchronized
     fun add(real: String?, alias: String) {
@@ -102,7 +103,10 @@ class Sanitizer {
         // The same value as the server may write it: percent encoded, JSON escaped (slash, non-ASCII) or XML escaped (&amp;).
         val variants = setOf(text, URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"), Scrub.jsonEscape(text), Scrub.xmlEscape(text))
         for (variant in variants) {
-            if (map.putIfAbsent(variant.lowercase(), alias) == null) regex = null
+            if (map.putIfAbsent(variant.lowercase(), alias) == null) {
+                regex = null
+                aliasRegex = null
+            }
         }
     }
 
@@ -135,8 +139,11 @@ class Sanitizer {
         c.subscriptionUrl?.let { u ->
             val masked = "https://subscription.invalid/source"
             add(u, masked)
-            add(u.replace("&", "&amp;"), masked)
-            u.toHttpUrlOrNull()?.let { parsed ->
+            add(u.replace(Regex("^[A-Za-z][A-Za-z0-9+.-]*://"), "https://"), masked)
+            // A scheme the URL parser refuses (webcal://, webcals://) is read as https: host, path and query are the same.
+            (u.toHttpUrlOrNull() ?: u.replace(Regex("^[A-Za-z][A-Za-z0-9+.-]*://"), "https://").toHttpUrlOrNull())?.let { parsed ->
+                add(parsed.username.takeIf { it.isNotEmpty() }, "subscription-user")
+                add(parsed.password.takeIf { it.isNotEmpty() }, "***")
                 add(parsed.host, "subscription.invalid")
                 if (parsed.encodedPath.length > 1) add(parsed.encodedPath, "/path")
                 parsed.encodedQuery?.let { q ->
@@ -151,7 +158,7 @@ class Sanitizer {
     fun clean(text: String): String {
         if (map.isEmpty()) return text
         val rx = regex ?: Regex(
-            map.keys.sortedByDescending { it.length }.joinToString("|") { "(?<![A-Za-z0-9])" + Regex.escape(it) + "(?![A-Za-z0-9])" },
+            map.keys.sortedByDescending { it.length }.joinToString("|") { wholeWord(it) },
             RegexOption.IGNORE_CASE,
         ).also { regex = it }
         val plain = rx.replace(text) { map[it.value.lowercase()] ?: "***" }
@@ -169,7 +176,21 @@ class Sanitizer {
         return holds(text) || (decoded != text && holds(decoded))
     }
 
-    private fun holds(text: String): Boolean {
+    /**
+     * The placeholders [clean] writes (user1, server.invalid, query, ***, ...) are replaced by a neutral character before the
+     * check, as whole words like in [clean]: a registered value that is a part of a placeholder (a login that is literally
+     * "user1") must not make every recorded text a leak. A value inside a longer word is still found.
+     */
+    private fun withoutAliases(text: String): String {
+        val rx = aliasRegex ?: Regex(
+            map.values.distinct().sortedByDescending { it.length }.joinToString("|") { wholeWord(it) },
+            RegexOption.IGNORE_CASE,
+        ).also { aliasRegex = it }
+        return rx.replace(text, "\u0000")
+    }
+
+    private fun holds(raw: String): Boolean {
+        val text = if (map.isEmpty()) raw else withoutAliases(raw)
         val lower = text.lowercase()
         return map.keys.any { lower.contains(it) } || maskEncoded(text) != text
     }
@@ -201,6 +222,14 @@ class Sanitizer {
     }
 
     private companion object {
+        /** [value] as a pattern that does not match inside a longer word; an edge that is an ASCII symbol needs no boundary. */
+        fun wholeWord(value: String): String {
+            fun symbol(c: Char) = c.code < 128 && !c.isLetterOrDigit()
+            val before = if (symbol(value.first())) "" else "(?<![A-Za-z0-9])"
+            val after = if (symbol(value.last())) "" else "(?![A-Za-z0-9])"
+            return before + Regex.escape(value) + after
+        }
+
         val BASE64_TOKEN = Regex("[A-Za-z0-9+/_-]{10,}={0,2}")
         val PERCENT_TOKEN = Regex("(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*%[0-9A-Fa-f]{2}(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*")
     }
@@ -214,13 +243,22 @@ object Scrub {
     /** Names of string fields whose value is replaced (links hold hosts, paths with the login, ids). */
     private val maskedFields = listOf("link", "instanceid")
 
-    private val ESCAPE = Regex("""\\\\|\\/|\\u([0-9a-fA-F]{4})""")
+    private val ESCAPE = Regex("""\\\\|\\/|\\"|\\u([0-9a-fA-F]{4})""")
     private val ENTITY = Regex("&(amp|lt|gt|quot|apos|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});")
 
-    /** [text] as PHP writes it into JSON: `/` as backslash-slash and every non-ASCII character as backslash-u and 4 hex digits. */
+    /**
+     * [text] as PHP writes it into JSON: `/`, quote and backslash with a backslash in front, and every non-ASCII character
+     * as backslash-u and 4 hex digits.
+     */
     fun jsonEscape(text: String): String = buildString {
         for (c in text) {
-            if (c == '/') append("\\/") else if (c.code > 127) append("\\u%04x".format(c.code)) else append(c)
+            when {
+                c == '/' -> append("\\/")
+                c == '"' -> append("\\\"")
+                c == '\\' -> append("\\\\")
+                c.code > 127 -> append("\\u%04x".format(c.code))
+                else -> append(c)
+            }
         }
     }
 
@@ -228,14 +266,14 @@ object Scrub {
     fun xmlEscape(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 
-    /** The text with JSON escapes (escaped slash, backslash-u; not quote, backslash or control characters) and XML entities decoded. */
+    /** The text with JSON escapes (escaped slash, quote, backslash, backslash-u; not control characters) and XML entities decoded. */
     fun unescape(text: String): String {
         val json = ESCAPE.replace(text) { m ->
-            val hex = m.groupValues[1]
             when {
                 m.value == "\\/" -> "/"
-                hex.isEmpty() -> m.value
-                else -> hex.toInt(16).let { code -> if (code < 0x20 || code == 0x22 || code == 0x5c) m.value else code.toChar().toString() }
+                m.value == "\\\\" -> "\\"
+                m.value == "\\\"" -> "\""
+                else -> m.groupValues[1].toInt(16).let { code -> if (code < 0x20) m.value else code.toChar().toString() }
             }
         }
         return ENTITY.replace(json) { m ->
