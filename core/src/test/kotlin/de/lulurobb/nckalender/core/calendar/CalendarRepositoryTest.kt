@@ -52,6 +52,24 @@ class CalendarRepositoryTest {
     }
 
     @Test
+    fun `ER-08 change notifications can be switched on for a shared calendar only, not for an own calendar or a subscription`() = runTest {
+        withEnv { env ->
+            val own = CalendarId(env.db.addCalendar(href = "/cal/own/", name = "Own", kind = "OWN"))
+            val shared = CalendarId(env.db.addCalendar(href = "/cal/shared/", name = "Shared", kind = "SHARED"))
+            val feed = CalendarId(env.db.addCalendar(href = "/cal/feed/", name = "Feed", kind = "SUBSCRIPTION"))
+            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
+
+            assertTrue(repo.setNotifyChanges(shared, true))
+            assertFalse(repo.setNotifyChanges(own, true))
+            assertFalse(repo.setNotifyChanges(feed, true))
+
+            assertTrue(repo.get(shared)!!.notifyChanges)
+            assertFalse(repo.get(own)!!.notifyChanges)
+            assertFalse(repo.get(feed)!!.notifyChanges)
+        }
+    }
+
+    @Test
     fun `KA-02 a hidden calendar disappears from the views and comes back`() = runTest {
         withEnv { env ->
             val cal = env.db.addCalendar()

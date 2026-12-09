@@ -182,4 +182,68 @@ class SubscriptionSyncTest {
             assertEquals(1, s.objectCount(holidays), "nothing is deleted because the listing could not be read")
         }
     }
+
+    @Test
+    fun `FR-04 a first empty listing keeps the stored events, an empty listing again removes them`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            holidays.put("b.ics", event("ferien-2", "Osterferien"))
+            s.run()
+            assertEquals(2, s.objectCount(holidays))
+
+            holidays.removeSilently("a.ics")
+            holidays.removeSilently("b.ics")
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+            assertEquals(2, s.objectCount(holidays), "the first empty listing may be a cache refresh")
+
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+            assertEquals(0, s.objectCount(holidays), "the second empty listing in a row is believed")
+        }
+    }
+
+    @Test
+    fun `FR-04 an empty listing followed by a non-empty one keeps and updates the events and clears the marker`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+
+            holidays.removeSilently("a.ics")
+            s.run(SyncTrigger.MANUAL)
+            assertEquals(1, s.objectCount(holidays))
+
+            holidays.put("a.ics", event("ferien-1", "Winterferien"))
+            holidays.put("b.ics", event("ferien-2", "Osterferien"))
+            s.run(SyncTrigger.MANUAL)
+            assertEquals(2, s.objectCount(holidays))
+            assertEquals(holidays.etagOf("a.ics"), s.local("a.ics", holidays)!!.etag)
+
+            // The marker was cleared: a single empty listing keeps the events again.
+            holidays.removeSilently("a.ics")
+            holidays.removeSilently("b.ics")
+            s.run(SyncTrigger.MANUAL)
+            assertEquals(2, s.objectCount(holidays))
+        }
+    }
+
+    @Test
+    fun `FR-04 a subscription never produces change notifications, even if the flag is set in the database`() = runTest {
+        val shown = mutableListOf<ChangeNotice>()
+        SyncEnv(changeNotifier = ChangeNotifier { shown += it }).use { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+            s.db.calendarQueries.updateCalendarNotifyChanges(true, s.row(holidays).id)
+            s.clock.advance(java.time.Duration.ofHours(1))
+
+            holidays.put("a.ics", event("ferien-1", "Winterferien"))
+            holidays.put("b.ics", event("ferien-2", "Osterferien"))
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+
+            assertEquals(2, s.objectCount(holidays))
+            assertTrue(shown.isEmpty(), "feed updates are no changes by others")
+            assertEquals(0, s.server.callCount("calendarActivity"))
+        }
+    }
 }

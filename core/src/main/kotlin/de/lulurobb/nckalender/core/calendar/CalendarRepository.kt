@@ -58,14 +58,15 @@ class CalendarRepository(
 
     /**
      * Switches the change notifications of a shared or group calendar on or off on this device (ER-08, default off).
-     * An own calendar never notifies (nobody else writes there by default), so it is refused.
-     * @return false if the calendar does not exist or is an own calendar.
+     * An own calendar never notifies (nobody else writes there by default), and neither does a subscription (its events are the
+     * feed's), so both are refused.
+     * @return false if the calendar does not exist, is an own calendar or a subscription.
      */
     suspend fun setNotifyChanges(id: CalendarId, enabled: Boolean): Boolean =
         withContext(store.ioDispatcher) {
             store.transaction {
                 val current = store.database.calendarQueries.selectCalendarById(id.value).executeAsOneOrNull()
-                val allowed = current != null && current.kind != CalendarKind.OWN.name
+                val allowed = current != null && current.kind == CalendarKind.SHARED.name
                 if (allowed) store.database.calendarQueries.updateCalendarNotifyChanges(enabled, id.value)
                 allowed
             }

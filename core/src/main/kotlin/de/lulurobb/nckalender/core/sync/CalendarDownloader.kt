@@ -44,7 +44,9 @@ import java.util.concurrent.ConcurrentHashMap
  * **Subscriptions** (FR-04, [SubscriptionStrategy.SERVER_CACHE]) always take the full comparison and never store a token: Nextcloud
  * does not record the objects of a subscription in the sync-changes log, so `sync-collection` is always empty there (verified at
  * a real server, 0 objects and token `sync/1`) and would hide every event. The ctag skip is off for them as well, because a
- * subscription's ctag follows that same token. Cost: one `calendar-query` per subscription and run. There is no further
+ * subscription's ctag follows that same token. A first empty listing over stored events is not applied (the server's cache may be
+ * refreshing); only an empty listing again in a later run removes them. Subscriptions never produce change notifications.
+ * Cost: one `calendar-query` per subscription and run. There is no further
  * fallback: if the listing is truncated or too large the run goes on without this subscription (stored events stay).
  *
  * **Server trouble per calendar (m12).** A server that answers "report not supported" is not asked again for 7 days.
@@ -63,6 +65,9 @@ internal class CalendarDownloader(
 
     /** Calendars whose server said "report not supported", until when that is remembered. */
     private val unsupportedUntil = ConcurrentHashMap<Long, Instant>()
+
+    /** Subscriptions whose last listing was empty while they hold events (in memory: after a restart it waits one more run). */
+    private val emptyListingSeen = ConcurrentHashMap.newKeySet<Long>()
 
     /** Consecutive failed downloads per calendar, address and ETag. */
     private val failedRuns = ConcurrentHashMap<String, Int>()
@@ -95,7 +100,8 @@ internal class CalendarDownloader(
         // ER-08: only a real delta of a calendar that was synced before can notify. The first sync and a calendar that was just
         // shared never do, nor does the forced comparison after an app update; every other full comparison (invalid token, safety
         // net, no sync-collection) is a real delta, and the summary rule of the notifier bounds a large one.
-        val capture = row.notify_changes && row.kind != CalendarKind.OWN.name && row.last_synced_at != null &&
+        // A subscription never notifies: its events are the feed's, not another person's edits (ER-08 is for shared calendars).
+        val capture = row.notify_changes && row.kind == CalendarKind.SHARED.name && row.last_synced_at != null &&
             (mode == Mode.INCREMENTAL || (mode == Mode.FULL && !row.force_full_sync))
         when (mode) {
             Mode.FULL -> fullComparison(dav, row, remote, state, storeToken = supports, capture = capture)
@@ -145,9 +151,20 @@ internal class CalendarDownloader(
         }
         val present = etags.mapTo(HashSet()) { it.href }
         // A CLEAN object without an ETag (reset to the server, or downloaded without one) that is not listed is gone as well (m2).
-        val gone = objects.selectObjectSyncInfo(row.id).executeAsList()
+        var gone = objects.selectObjectSyncInfo(row.id).executeAsList()
             .filter { (it.etag != null || (it.state == ObjectState.CLEAN.name && !it.deleted)) && it.href !in present }
             .map { it.href }
+        // A subscription's cache may be empty for a moment while the server refreshes it: the first empty listing over stored
+        // events keeps them, only an empty listing again in a later run removes them. Any non-empty listing clears the marker.
+        if (row.kind == CalendarKind.SUBSCRIPTION.name) {
+            if (etags.isNotEmpty() || gone.isEmpty()) {
+                emptyListingSeen.remove(row.id)
+            } else if (emptyListingSeen.add(row.id)) {
+                gone = emptyList()
+            } else {
+                emptyListingSeen.remove(row.id)
+            }
+        }
         if (applyChanges(dav, row, etags, gone, state, capture)) {
             val token = if (storeToken && remote.supportsSyncCollection) remote.syncToken else null
             calendars.updateCalendarFullSyncResult(remote.ctag, token, time.now().toEpochMilli(), row.id)
