@@ -63,17 +63,21 @@ class NewEventBuilderTest {
         )
         val expectedHead = listOf(
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NC Kalender//NC Kalender 0.1.0//DE", "CALSCALE:GREGORIAN",
+            "BEGIN:VTIMEZONE", "TZID:Europe/Berlin",
+        )
+        val expectedEvent = listOf(
             "BEGIN:VEVENT", "UID:$uid", "DTSTAMP:20261209T101530Z", "CREATED:20261209T101530Z", "LAST-MODIFIED:20261209T101530Z",
             "SEQUENCE:0", "SUMMARY:Team meeting",
             "DTSTART;TZID=Europe/Berlin:20261209T140000", "DTEND;TZID=Europe/Berlin:20261209T150000",
             "LOCATION:Room 4\\, Building A", "DESCRIPTION:Line 1\\nLine 2\\; done",
             "RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=5",
             "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "TRIGGER:-PT15M", "END:VALARM",
-            "END:VEVENT", "BEGIN:VTIMEZONE", "TZID:Europe/Berlin",
+            "END:VEVENT", "END:VCALENDAR",
         )
         val written = lines(event.text)
         assertEquals(expectedHead, written.take(expectedHead.size))
-        assertEquals(listOf("END:VTIMEZONE", "END:VCALENDAR"), written.takeLast(2))
+        assertEquals(expectedEvent, written.takeLast(expectedEvent.size))
+        assertTrue("END:VTIMEZONE" in written && written.indexOf("END:VTIMEZONE") < written.indexOf("BEGIN:VEVENT"), "the VTIMEZONE comes first")
         assertEquals(uid, event.uid)
         assertEquals("$uid.ics", event.fileName)
         assertTrue(event.text.endsWith("\r\n"))

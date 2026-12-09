@@ -9,6 +9,8 @@ import de.lulurobb.nckalender.ical.value.IcsValueException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.zone.ZoneOffsetTransition
 import java.time.zone.ZoneRules
 
 /** One STANDARD or DAYLIGHT observance of a VTIMEZONE. */
@@ -67,14 +69,19 @@ internal object VTimeZoneReader {
             }
         }
 
-    /** The offset to use when no platform zone matches: TZOFFSETTO of the latest STANDARD, else of any observance. */
-    fun standardOffset(observances: List<Observance>): ZoneOffset {
+    /**
+     * The standard offset in effect in [year]: TZOFFSETTO of the latest STANDARD observance that starts in that
+     * year or before; if none does, of the earliest STANDARD (any observance if there is no STANDARD). An observance
+     * that starts later (for example in 2030) must not decide for an event of 2026 (AP-07 review 2).
+     */
+    fun standardOffset(observances: List<Observance>, year: Int): ZoneOffset {
         val standard = observances.filter { !it.isDaylight }.ifEmpty { observances }
-        return standard.maxByOrNull { it.start }!!.offsetTo
+        val inEffect = standard.filter { it.start.year <= year }.maxByOrNull { it.start }
+        return (inEffect ?: standard.minByOrNull { it.start }!!).offsetTo
     }
 
     /** All offset changes with an instant in [from, to), sorted. Observances that change nothing are skipped. */
-    fun transitions(observances: List<Observance>, from: Instant, to: Instant): List<OffsetTransition> {
+    fun transitions(observances: List<Observance>, from: Instant, to: Instant, budget: Budget? = null): List<OffsetTransition> {
         val result = HashSet<OffsetTransition>()
         for (observance in observances) {
             if (observance.offsetFrom == observance.offsetTo) continue
@@ -89,7 +96,8 @@ internal object VTimeZoneReader {
             val lowerLocal = LocalDateTime.ofInstant(from.minusSeconds(2 * 86_400), observance.offsetFrom)
             val iterator = RuleIteration.iterate(parsed, observance.start, allDay = false, fastForwardTo = lowerLocal)
             var steps = 0
-            while (iterator.hasNext() && steps++ < 10_000) {
+            while (iterator.hasNext() && steps++ < MAX_RULE_STEPS) {
+                if (budget != null && budget.expired()) break
                 val local = iterator.next()
                 val instant = local.toInstant(observance.offsetFrom)
                 if (instant >= to) break
@@ -99,6 +107,39 @@ internal object VTimeZoneReader {
             }
         }
         return result.sortedBy { it.instant }
+    }
+
+    private const val MAX_RULE_STEPS = 10_000
+
+    /** Longest list of offset changes that is turned into zone rules; more means a hostile or broken VTIMEZONE. */
+    private const val MAX_TRANSITIONS = 2_000
+
+    /**
+     * Zone rules built from the observances alone, for a VTIMEZONE that matches no platform zone (AP-07 review 2).
+     * The changes between 1900 and 2100 are listed explicitly (beyond 2100 the last offset stays). Null if the
+     * observances give no usable rules (no change at all, too many changes, budget used up): the caller then
+     * uses a fixed offset.
+     */
+    fun rules(observances: List<Observance>, budget: Budget?): ZoneRules? {
+        val from = ZonedDateTime.of(1900, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant()
+        val to = ZonedDateTime.of(2101, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC).toInstant()
+        val raw = transitions(observances, from, to, budget)
+        if (raw.isEmpty() || raw.size > MAX_TRANSITIONS || (budget != null && budget.expired())) return null
+        // Make the list consistent: every change starts from the offset the previous one ended in.
+        val list = ArrayList<ZoneOffsetTransition>()
+        var current = raw.first().before
+        for (t in raw) {
+            if (t.after == current) continue
+            val local = LocalDateTime.ofEpochSecond(t.instant.epochSecond, 0, current)
+            list.add(ZoneOffsetTransition.of(local, current, t.after))
+            current = t.after
+        }
+        if (list.isEmpty()) return null
+        return try {
+            ZoneRules.of(list.first().offsetBefore, list.first().offsetBefore, emptyList(), list, emptyList())
+        } catch (_: RuntimeException) {
+            null
+        }
     }
 
     /** The offset changes of a platform zone with an instant in [from, to). */

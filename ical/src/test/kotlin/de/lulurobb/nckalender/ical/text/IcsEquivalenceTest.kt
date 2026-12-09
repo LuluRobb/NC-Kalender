@@ -59,10 +59,45 @@ class IcsEquivalenceTest {
         assertFalse(same(event(), event("LOCATION:Here")))
         assertFalse(same(event("LOCATION;LANGUAGE=de:Here"), event("LOCATION:Here")))
         assertFalse(same(event("LOCATION;LANGUAGE=de:Here"), event("LOCATION;LANGUAGE=en:Here")))
-        assertFalse(same(event("LAST-MODIFIED:20261209T100000Z"), event("LAST-MODIFIED:20261209T110000Z")))
-        assertFalse(same(event("SEQUENCE:1"), event("SEQUENCE:2")))
         assertFalse(same(event("X-ANYTHING:1"), event("X-ANYTHING:2")))
         assertFalse(same(event("ATTENDEE:mailto:a@example.org"), event("ATTENDEE:mailto:a@example.org", "ATTENDEE:mailto:a@example.org")))
+    }
+
+    @Test
+    fun `a touch-only save does not count - LAST-MODIFIED, SEQUENCE, PRODID and SCHEDULE-STATUS are ignored`() {
+        assertTrue(same(event("LAST-MODIFIED:20261209T100000Z", "SEQUENCE:1"), event("LAST-MODIFIED:20261209T110000Z", "SEQUENCE:2")))
+        assertTrue(same(event(), event().replace("PRODID:-//Test//Test//EN", "PRODID:-//Other//Other//EN")))
+        assertTrue(same(event("ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:a@example.org"), event("ATTENDEE;PARTSTAT=NEEDS-ACTION;SCHEDULE-STATUS=1.2:mailto:a@example.org")))
+        assertFalse(same(event("ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:a@example.org"), event("ATTENDEE;PARTSTAT=ACCEPTED:mailto:a@example.org")))
+    }
+
+    @Test
+    fun `list properties compare by their items, enumerated values by their meaning`() {
+        assertTrue(same(event("EXDATE:20261201T100000Z,20261202T100000Z"), event("EXDATE:20261202T100000Z", "EXDATE:20261201T100000Z")))
+        assertTrue(same(event("CATEGORIES:Work,Home"), event("CATEGORIES:Home", "CATEGORIES:Work")))
+        assertFalse(same(event("EXDATE:20261201T100000Z"), event("EXDATE:20261201T100000Z,20261202T100000Z")))
+        assertFalse(same(event("EXDATE;TZID=Europe/Berlin:20261201T100000"), event("EXDATE:20261201T100000")))
+        assertTrue(same(event("ATTENDEE;PARTSTAT=accepted;ROLE=chair:mailto:a@example.org"), event("ATTENDEE;PARTSTAT=ACCEPTED;ROLE=CHAIR:mailto:a@example.org")))
+        assertTrue(same(event("STATUS:confirmed"), event("STATUS:CONFIRMED")))
+        assertFalse(same(event("LOCATION:Here"), event("LOCATION:here")))
+    }
+
+    @Test
+    fun `values with delimiter characters cannot be confused`() {
+        assertFalse(same(event("X-P;X=\"1:2\":3"), event("X-P;X=1:2:3")))
+        assertFalse(same(event("X-P;X=\"a,b\":v"), event("X-P;X=a;X=b:v")))
+    }
+
+    @Test
+    fun `all calendars of a text and text around them are compared`() {
+        val one = event()
+        val two = one + one.replace("Hello world", "Second")
+        assertTrue(same(two, two.replace("\r\n", "\n")))
+        assertFalse(same(two, one))
+        assertFalse(same(two, one + one.replace("Hello world", "Other")))
+        assertFalse(same("leading text\r\n" + one, one))
+        assertFalse(same(one + "trailing text\r\n", one))
+        assertTrue(same("leading text\r\n" + one, "leading text\n" + one.replace("\r\n", "\n")))
     }
 
     @Test

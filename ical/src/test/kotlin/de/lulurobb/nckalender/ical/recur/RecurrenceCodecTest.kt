@@ -106,7 +106,6 @@ class RecurrenceCodecTest {
         assertEquals(RecurrenceSpec(Frequency.DAILY), parse("FREQ=DAILY;WKST=SU"))
         assertEquals(RecurrenceSpec(Frequency.YEARLY), parse("FREQ=YEARLY;BYMONTH=12"))
         assertEquals(RecurrenceSpec(Frequency.YEARLY), parse("FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=8"))
-        assertEquals(RecurrenceSpec(Frequency.MONTHLY, monthlyMode = MonthlyMode.ByNthWeekday(5, DayOfWeek.MONDAY)), parse("FREQ=MONTHLY;BYDAY=5MO"))
     }
 
     // ---- custom rules (WH-07) ----
@@ -121,6 +120,7 @@ class RecurrenceCodecTest {
             "FREQ=MONTHLY;BYDAY=TU",                             // no ordinal
             "FREQ=MONTHLY;BYDAY=1MO,2TU",                        // two weekdays
             "FREQ=MONTHLY;BYDAY=6MO",                            // ordinal out of range
+            "FREQ=MONTHLY;BYDAY=5MO",                            // fifth Monday: months without one are skipped
             "FREQ=MONTHLY;BYDAY=2TU;BYMONTHDAY=8",               // both
             "FREQ=WEEKLY;BYDAY=2MO",                             // ordinal in a weekly rule
             "FREQ=WEEKLY;BYMONTHDAY=8",
@@ -243,7 +243,7 @@ class RecurrenceCodecTest {
         assertFailsWith<IllegalArgumentException> { RecurrenceCodec.format(RecurrenceSpec(Frequency.DAILY, interval = 0), zonedStart) }
         assertFailsWith<IllegalArgumentException> { RecurrenceCodec.format(RecurrenceSpec(Frequency.DAILY, end = RecurrenceEnd.Count(0)), zonedStart) }
         assertFailsWith<IllegalArgumentException> {
-            RecurrenceCodec.format(RecurrenceSpec(Frequency.MONTHLY, monthlyMode = MonthlyMode.ByNthWeekday(6, DayOfWeek.MONDAY)), zonedStart)
+            RecurrenceCodec.format(RecurrenceSpec(Frequency.MONTHLY, monthlyMode = MonthlyMode.ByNthWeekday(5, DayOfWeek.MONDAY)), zonedStart)
         }
     }
 

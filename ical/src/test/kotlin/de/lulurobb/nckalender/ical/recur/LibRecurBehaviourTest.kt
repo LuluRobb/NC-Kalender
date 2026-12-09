@@ -64,7 +64,13 @@ class LibRecurBehaviourTest {
 
     @Test
     fun `a rule that never matches ends instead of running forever`() {
-        val result = take("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", LocalDateTime.of(2026, 1, 1, 9, 0), 3)
-        assertTrue(result.size <= 3)
+        val parsed = assertNotNull(RuleIteration.parse("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"))
+        val iterator = RuleIteration.iterate(parsed, LocalDateTime.of(2026, 1, 1, 9, 0), false, null)
+        // Either no instance at all, or the iterator ends before the cap of 3: it does not run forever and does not throw.
+        val result = ArrayList<LocalDateTime>()
+        var steps = 0
+        while (iterator.hasNext() && steps++ < 10) result.add(iterator.next())
+        assertTrue(steps < 10, "the iteration ended on its own")
+        assertTrue(result.none { it.monthValue == 2 && it.dayOfMonth == 30 })
     }
 }

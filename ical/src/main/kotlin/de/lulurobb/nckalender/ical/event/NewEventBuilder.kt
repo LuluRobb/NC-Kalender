@@ -12,6 +12,7 @@ import de.lulurobb.nckalender.ical.zone.VTimeZoneBuilder
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
+import de.lulurobb.nckalender.model.event.ReminderSpec
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -28,9 +29,17 @@ class NewEvent(val uid: String, val document: IcsDocument, val text: String) {
  * Builds the iCalendar text of a new event (TE-01, TE-02, TE-03, TE-07, WH-01 to WH-04, ER-01, ER-10, TE-12,
  * docs/architektur.md 6.10).
  *
- * Timed events are written in the device zone with `TZID` and a VTIMEZONE from `VTimeZoneBuilder`; all-day
- * events as `VALUE=DATE` without VTIMEZONE (the end is exclusive). A device zone that is UTC (or a plain offset)
- * is written as UTC time with `Z`, without VTIMEZONE. Reminders are always `ACTION:DISPLAY` (ER-10).
+ * Timed events are written in the device zone with `TZID` and a VTIMEZONE (written before the VEVENT) from
+ * `VTimeZoneBuilder`; all-day events as `VALUE=DATE` without VTIMEZONE (the end is exclusive). Only a device zone
+ * with the offset zero and a UTC name (`UTC`, `GMT`, `Etc/UTC`, ...) or a bare [ZoneOffset] is written as UTC time
+ * with `Z`, without VTIMEZONE; every other zone, fixed ones such as `Etc/GMT-5` included, gets its name as TZID and a
+ * VTIMEZONE (STANDARD only if it has no DST). A bare offset text is never written as TZID.
+ * A recurrence is written with the weekdays shifted into the rule's frame if that has another date for the start
+ * than the device zone (UTC start near midnight); an n-th weekday cannot be written then ([check]).
+ * For a zone with irregular rules the VTIMEZONE holds the transitions of the year of the start only (6.3), which is
+ * right for a single event; later occurrences of a recurring event may then be off by the irregular change.
+ * Reminders are always `ACTION:DISPLAY` (ER-10) and must fit the kind of the event: `BeforeStart` for timed events,
+ * `AllDayAt` for all-day events (absolute ones fit both); [check] reports a mismatch.
  *
  * @param appVersion the app version for the PRODID (`-//NC Kalender//NC Kalender <version>//DE`)
  * @param newUid creates the UID of an event; the default is a random UUID. Tests pass a fixed one.
@@ -42,14 +51,37 @@ class NewEventBuilder(
     private val newUid: () -> String = { UUID.randomUUID().toString() },
 ) {
 
+    /** Why a form cannot be written as a new event; [check] reports it, [build] throws for it. */
+    enum class Problem { END_BEFORE_START, REMINDER_DOES_NOT_FIT_EVENT, RECURRENCE_NOT_WRITABLE }
+
+    /** The reason [build] would refuse [fields], or null if they can be written. */
+    fun check(fields: EventFields, deviceZone: ZoneId): Problem? {
+        when (val time = fields.time) {
+            is EventTime.AllDay -> if (time.endInclusive.isBefore(time.start)) return Problem.END_BEFORE_START
+            is EventTime.Timed -> if (time.end.isBefore(time.start)) return Problem.END_BEFORE_START
+        }
+        val allDay = fields.time is EventTime.AllDay
+        for (reminder in fields.reminders) {
+            if (reminder is ReminderSpec.BeforeStart && allDay) return Problem.REMINDER_DOES_NOT_FIT_EVENT
+            if (reminder is ReminderSpec.AllDayAt && !allDay) return Problem.REMINDER_DOES_NOT_FIT_EVENT
+        }
+        val choice = fields.recurrence
+        if (choice is RecurrenceChoice.Set) {
+            val times = timeProperties(fields.time, deviceZone)
+            if (RecurrenceCodec.write(choice.spec, times.seriesStart) is RecurrenceCodec.WriteResult.Refused) return Problem.RECURRENCE_NOT_WRITABLE
+        }
+        return null
+    }
+
     /**
      * @param fields the form values; [EventFields.calendarId] and the zone of a timed [EventFields.time] are not
      * used (new events get the device zone, 6.3)
      * @param now creation time: DTSTAMP, CREATED and LAST-MODIFIED (UTC, whole seconds)
      * @param deviceZone the zone the event is written in
-     * @throws IllegalArgumentException if the end is before the start
+     * @throws IllegalArgumentException if [check] finds a problem
      */
     fun build(fields: EventFields, now: Instant, deviceZone: ZoneId): NewEvent {
+        check(fields, deviceZone)?.let { throw IllegalArgumentException("Cannot write the event: $it") }
         val uid = newUid()
         val stamp = IcsDateTime.Utc(now.truncatedTo(ChronoUnit.SECONDS)).format()
 
@@ -59,7 +91,7 @@ class NewEventBuilder(
         event.addProperty(IcsProperty("CREATED", value = stamp))
         event.addProperty(IcsProperty("LAST-MODIFIED", value = stamp))
         event.addProperty(IcsProperty("SEQUENCE", value = "0"))
-        if (fields.title.isNotEmpty()) event.setText("SUMMARY", fields.title)
+        if (fields.title.isNotBlank()) event.setText("SUMMARY", fields.title)
 
         val times = timeProperties(fields.time, deviceZone)
         times.properties.forEach { event.addProperty(it) }
@@ -75,8 +107,8 @@ class NewEventBuilder(
         calendar.addProperty(IcsProperty("VERSION", value = "2.0"))
         calendar.addProperty(IcsProperty("PRODID", value = prodId()))
         calendar.addProperty(IcsProperty("CALSCALE", value = "GREGORIAN"))
-        calendar.children.add(event)
         times.zone?.let { calendar.children.add(VTimeZoneBuilder.build(it, times.referenceYear)) }
+        calendar.children.add(event)
 
         val document = IcsDocument(calendar)
         return NewEvent(uid, document, IcsWriter.write(document))
@@ -124,13 +156,10 @@ class NewEventBuilder(
             }
         }
 
-    private fun isUtcLike(zone: ZoneId): Boolean =
-        zone is ZoneOffset || zone.id in UTC_IDS || zone.id.startsWith("Etc/")
+    private fun isUtcLike(zone: ZoneId): Boolean = TimeFrame.isUtcLike(zone)
 
     companion object {
         /** The version in the PRODID until the app passes its own. */
         const val DEFAULT_APP_VERSION = "0.1.0"
-
-        private val UTC_IDS = setOf("UTC", "UT", "GMT", "Z")
     }
 }

@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.ical.recur.LibRecurExpander
 import de.lulurobb.nckalender.ical.recur.OccurrenceSpec
 import de.lulurobb.nckalender.ical.recur.RecurrenceCodec
 import de.lulurobb.nckalender.ical.recur.RecurrenceExpander
+import de.lulurobb.nckalender.ical.recur.RecurringEvent
 import de.lulurobb.nckalender.ical.recur.SeriesStart
 import de.lulurobb.nckalender.ical.recur.TimeWindow
 import de.lulurobb.nckalender.ical.text.IcsComponent
@@ -17,6 +18,7 @@ import de.lulurobb.nckalender.model.EventTime
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.math.abs
@@ -73,12 +75,30 @@ class EventReader(
             standalone = true
         }
         used.add(master)
+        val standalones = LinkedHashMap<String, IcsComponent>()
+        if (standalone) {
+            val singles = withRid.filter { it === master || it !in used }
+            if (singles.size == 1) {
+                standalones[""] = master
+            } else {
+                for (candidate in singles) {
+                    val ridProperty = candidate.property("RECURRENCE-ID") ?: continue
+                    val rid = IcsDateTime.parseOrNull(ridProperty.value, ridProperty.paramValue("TZID")?.trim(), isDateParam(ridProperty)) ?: continue
+                    val ownStart = candidate.property("DTSTART")?.let { IcsDateTime.parseOrNull(it.value, it.paramValue("TZID")?.trim(), isDateParam(it)) }
+                    val key = TimeFrame.of(ownStart ?: rid, document, resolver, deviceZone).keyOf(rid)
+                    if (key in standalones) continue
+                    standalones[key] = candidate
+                    used.add(candidate)
+                }
+                if (standalones.isEmpty()) standalones[""] = master
+            }
+        }
 
         val masterStart = master.property("DTSTART")?.let { IcsDateTime.parseOrNull(it.value, it.paramValue("TZID")?.trim(), isDateParam(it)) }
         val overrides = LinkedHashMap<String, IcsComponent>()
         val ranges = ArrayList<IcsComponent>()
         if (!standalone) {
-            val keys = RecurrenceKeys(masterStart, document, resolver, deviceZone)
+            val keys = TimeFrame.of(masterStart, document, resolver, deviceZone)
             for (candidate in withRid) {
                 val ridProperty = candidate.property("RECURRENCE-ID") ?: continue
                 val rid = IcsDateTime.parseOrNull(ridProperty.value, ridProperty.paramValue("TZID")?.trim(), isDateParam(ridProperty)) ?: continue
@@ -89,7 +109,7 @@ class EventReader(
                 if (ridProperty.paramValue("RANGE")?.trim().equals("THISANDFUTURE", ignoreCase = true)) ranges.add(candidate)
             }
         }
-        val alarms = AlarmCodec.read(master, masterStart is IcsDateTime.Date, deviceZone)
+        val alarms = AlarmCodec.read(master, masterStart is IcsDateTime.Date, deviceZone, resolver, document)
         return ParsedEvent(
             document = document,
             uid = chosen,
@@ -100,20 +120,54 @@ class EventReader(
             alarms = alarms,
             otherEvents = all.filter { it !in used },
             isStandaloneOverride = standalone,
+            standalones = standalones,
         )
     }
 
     // ---- occurrences ----
 
-    /** All occurrences of the object that overlap [window] (6.5), sorted; cancelled overrides are not in the list. */
-    fun occurrences(parsed: ParsedEvent, window: TimeWindow, deviceZone: ZoneId): Expansion =
-        expander.expand(parsed.recurringEvent(), window, deviceZone)
+    /**
+     * All occurrences of the object that overlap [window] (6.5), sorted. Cancelled events are not in the list and get
+     * no reminders (6.4): neither cancelled overrides nor a cancelled master or single event; [EventContent.isCancelled]
+     * still tells about a component that is looked at directly.
+     */
+    fun occurrences(parsed: ParsedEvent, window: TimeWindow, deviceZone: ZoneId): Expansion {
+        if (parsed.isStandaloneOverride) {
+            val parts = parsed.standalones.map { (key, component) ->
+                val one = expander.expand(RecurringEvent(parsed.document, component), window, deviceZone)
+                one.copy(occurrences = one.occurrences.map { it.copy(recurrenceKey = key) })
+            }
+            val merged = parts.flatMap { it.occurrences }.filter { !isCancelled(it.source) }
+                .sortedWith(compareBy<OccurrenceSpec> { startOf(it) }.thenBy { it.recurrenceKey })
+            val first = parts.firstOrNull() ?: return Expansion(emptyList())
+            return first.copy(occurrences = merged, truncated = parts.any { it.truncated }, timedOut = parts.any { it.timedOut })
+        }
+        val expansion = expander.expand(parsed.recurringEvent(), window, deviceZone)
+        return expansion.copy(occurrences = expansion.occurrences.filter { !isCancelled(it.source) })
+    }
+
+    private fun startOf(spec: OccurrenceSpec): Instant =
+        when (val time = spec.time) {
+            is EventTime.Timed -> time.start
+            is EventTime.AllDay -> time.start.atStartOfDay(ZoneOffset.UTC).toInstant()
+        }
 
     /**
-     * The occurrence with this key, or null if there is none (unknown key, cancelled override, no readable DTSTART).
+     * The occurrence with this key, or null if there is none (unknown key, cancelled event, no readable DTSTART).
      * The key is "" for a single event and otherwise the value of 6.5 step 7.
      */
     fun occurrence(parsed: ParsedEvent, recurrenceKey: String, deviceZone: ZoneId): OccurrenceSpec? {
+        val found = findOccurrence(parsed, recurrenceKey, deviceZone) ?: return null
+        return found.takeIf { !isCancelled(it.source) }
+    }
+
+    private fun findOccurrence(parsed: ParsedEvent, recurrenceKey: String, deviceZone: ZoneId): OccurrenceSpec? {
+        if (parsed.isStandaloneOverride) {
+            val component = parsed.standalones[recurrenceKey] ?: return null
+            val start = component.property("DTSTART")?.let { instantOf(it.value, it.paramValue("TZID"), isDateParam(it), parsed, deviceZone) } ?: return null
+            val window = TimeWindow(start.minus(Duration.ofDays(2)), start.plus(Duration.ofDays(2)))
+            return expander.expand(RecurringEvent(parsed.document, component), window, deviceZone).occurrences.firstOrNull()?.copy(recurrenceKey = recurrenceKey)
+        }
         val override = parsed.overrides[recurrenceKey]
         val center = (if (override != null) override.property("DTSTART")?.let { instantOf(it.value, it.paramValue("TZID"), isDateParam(it), parsed, deviceZone) } else null)
             ?: centerOfKey(parsed, recurrenceKey, deviceZone)
@@ -145,17 +199,16 @@ class EventReader(
         userAddresses: Collection<String>,
     ): EventContent {
         val start = parsed.masterStart?.let { seriesStart(it, parsed.document, deviceZone) }
-        val invitationSource = if (source.property("ORGANIZER") == null && source.property("ATTENDEE") == null) parsed.master else source
         return EventContent(
             uid = parsed.uid,
             title = source.property("SUMMARY")?.text().orEmpty(),
             description = source.property("DESCRIPTION")?.text()?.takeIf { it.isNotEmpty() },
             location = source.property("LOCATION")?.text()?.takeIf { it.isNotEmpty() },
             time = time,
-            alarms = if (source === parsed.master) parsed.alarms else AlarmCodec.read(source, time is EventTime.AllDay, deviceZone),
+            alarms = if (source === parsed.master) parsed.alarms else AlarmCodec.read(source, time is EventTime.AllDay, deviceZone, resolver, parsed.document),
             recurrence = RecurrenceCodec.read(parsed.master, start),
             isRecurring = RecurrenceCodec.isRecurring(parsed.master),
-            isInvitation = Invitations.isInvitation(invitationSource, userAddresses),
+            isInvitation = Invitations.isInvitation(source, userAddresses, fallback = parsed.master),
             isCancelled = isCancelled(source),
         )
     }

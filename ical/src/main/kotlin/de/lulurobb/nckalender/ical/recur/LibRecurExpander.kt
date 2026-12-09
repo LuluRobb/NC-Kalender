@@ -6,7 +6,9 @@ import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.value.IcsDuration
 import de.lulurobb.nckalender.ical.value.IcsPeriod
 import de.lulurobb.nckalender.ical.value.IcsValueException
+import de.lulurobb.nckalender.ical.zone.Budget
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
+import de.lulurobb.nckalender.ical.zone.ZoneConversion
 import de.lulurobb.nckalender.model.EventTime
 import java.time.Duration
 import java.time.Instant
@@ -14,7 +16,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
@@ -33,11 +34,27 @@ import kotlin.math.abs
  * - overrides by RECURRENCE-ID, cancelled overrides (hidden), overrides without a regular instance (shown),
  *   `RECURRENCE-ID;RANGE=THISANDFUTURE` (shift and duration apply to all following instances)
  *
- * @param maxOccurrences safety limit of generated instances per expansion (default 5000, 6.5 step 3)
+ * Durations: a later occurrence has the exact elapsed duration of the first one in days of the wall clock plus
+ * exact seconds, as RFC 5545 3.3.6 says. Example: a first occurrence that spans a DST change (Sat 22:00 to
+ * Sun 06:00 on the night the clocks go forward is 7 hours long, not 8) gives a 7-hour duration for all later
+ * occurrences too, also those that do not span a change. This is deliberate (AP-07 review 9).
+ *
+ * Sub-daily rules without BY parts (HOURLY, MINUTELY, SECONDLY) in a zone with DST step in absolute time: the
+ * instances in a DST gap are not doubled. An instance in the hour that exists twice gets the same recurrence
+ * key as the first one and is dropped (a key names one occurrence).
+ *
+ * Hostile input does not hang or throw: INTERVAL above 9999 makes the rule invalid, lib-recur failures end the
+ * iteration as invalid rule, loops have step caps, and one expansion has a time budget ([Expansion.timedOut]).
+ *
+ * @param maxOccurrences safety limit of instances that overlap the window (default 5000, 6.5 step 3)
+ * @param nanoClock monotonic time source for the budget
+ * @param budgetNanos time one expansion may take
  */
 class LibRecurExpander(
     private val resolver: TimeZoneResolver,
     private val maxOccurrences: Int = DEFAULT_MAX_OCCURRENCES,
+    private val nanoClock: () -> Long = System::nanoTime,
+    private val budgetNanos: Long = DEFAULT_BUDGET_NANOS,
 ) : RecurrenceExpander {
 
     override fun expand(source: RecurringEvent, window: TimeWindow, deviceZone: ZoneId): Expansion =
@@ -51,8 +68,14 @@ class LibRecurExpander(
     private enum class Kind { DATE, FLOATING, UTC, ZONED }
 
     /** The form of a DTSTART: how local times map to instants and how keys are written. */
-    private class Basis(val kind: Kind, val conversionZone: ZoneId, val zoneIdText: String?) {
-        fun instant(local: LocalDateTime): Instant = ZonedDateTime.ofLocal(local, conversionZone, null).toInstant()
+    private class Basis(
+        val kind: Kind,
+        val conv: ZoneConversion,
+        val zoneIdText: String?,
+        val exact: Boolean = true,
+        val tzid: String? = null,
+    ) {
+        fun instant(local: LocalDateTime): Instant = conv.instant(local)
 
         fun key(local: LocalDateTime): String =
             when (kind) {
@@ -78,11 +101,16 @@ class LibRecurExpander(
     private inner class Run(val source: RecurringEvent, val window: TimeWindow, val deviceZone: ZoneId) {
 
         var truncated = false
+        var timedOut = false
         var invalidRule = false
+        var unreadableOverrides = 0
+        private val budget = Budget(nanoClock, budgetNanos)
 
         fun expand(): Expansion {
             val master = source.master
-            val masterSpec = specOf(master, null) ?: return Expansion(emptyList())
+            val ignoredExrule = master.property("EXRULE") != null
+            val masterSpec = specOf(master, null)
+                ?: return Expansion(emptyList(), ignoredExrule = ignoredExrule, masterStartUnreadable = true)
             val basis = masterSpec.basis
             val rules = master.properties("RRULE")
             val recurring = rules.isNotEmpty() || master.properties("RDATE").isNotEmpty()
@@ -93,30 +121,42 @@ class LibRecurExpander(
 
             val result = ArrayList<OccurrenceSpec>()
             if (!recurring) {
-                result.add(OccurrenceSpec("", timeOf(masterSpec.startLocal, basis, masterSpec.duration), master, false))
+                result.add(spec("", timeOf(masterSpec.startLocal, basis, masterSpec.duration), master, false, basis))
             } else {
                 for ((key, seed) in seeds(rules, masterSpec, rangeOverrides)) {
                     if (key in overrideKeys) continue
                     val range = rangeOverrides.lastOrNull { !it.ridLocal.isAfter(seed.local) }
                     if (range != null) {
+                        // A cancelled THISANDFUTURE override removes this and all following instances.
+                        if (range.cancelled) continue
                         val shift = Duration.between(range.ridLocal, normalize(startOf(range.component), basis) ?: range.ridLocal)
                         result.add(
-                            OccurrenceSpec(key, timeOf(seed.local.plus(shift), basis, range.spec.duration), range.component, true),
+                            spec(key, timeOf(seed.local.plus(shift), basis, range.spec.duration), range.component, false, basis, rangeShifted = true),
                         )
                     } else {
-                        result.add(OccurrenceSpec(key, timeOf(seed.local, basis, seed.duration ?: masterSpec.duration), master, false))
+                        result.add(spec(key, timeOf(seed.local, basis, seed.duration ?: masterSpec.duration), master, false, basis))
                     }
                 }
             }
             for (override in overrides) {
                 if (override.cancelled) continue
-                result.add(OccurrenceSpec(override.key, timeOf(override.spec.startLocal, override.spec.basis, override.spec.duration), override.component, true))
+                result.add(spec(override.key, timeOf(override.spec.startLocal, override.spec.basis, override.spec.duration), override.component, true, override.spec.basis))
             }
 
             val inWindow = result.filter { overlaps(it.time) }
                 .sortedWith(compareBy<OccurrenceSpec> { startInstant(it.time) }.thenBy { it.recurrenceKey })
-            return Expansion(inWindow, truncated, invalidRule, rules.size > 1)
+            return Expansion(
+                inWindow, truncated, invalidRule, rules.size > 1,
+                timedOut = timedOut,
+                ignoredExrule = ignoredExrule,
+                unreadableOverrides = unreadableOverrides,
+                zoneExact = basis.exact,
+                tzid = basis.tzid,
+            )
         }
+
+        private fun spec(key: String, time: EventTime, component: IcsComponent, isOverride: Boolean, basis: Basis, rangeShifted: Boolean = false) =
+            OccurrenceSpec(key, time, component, isOverride, rangeShifted, basis.exact, basis.tzid)
 
         // ---- reading times ----
 
@@ -132,12 +172,12 @@ class LibRecurExpander(
 
         fun basisOf(value: IcsDateTime): Basis =
             when (value) {
-                is IcsDateTime.Date -> Basis(Kind.DATE, deviceZone, null)
-                is IcsDateTime.Floating -> Basis(Kind.FLOATING, deviceZone, null)
-                is IcsDateTime.Utc -> Basis(Kind.UTC, ZoneOffset.UTC, "UTC")
+                is IcsDateTime.Date -> Basis(Kind.DATE, ZoneConversion(deviceZone, null), null)
+                is IcsDateTime.Floating -> Basis(Kind.FLOATING, ZoneConversion(deviceZone, null), null)
+                is IcsDateTime.Utc -> Basis(Kind.UTC, ZoneConversion.UTC, "UTC")
                 is IcsDateTime.Zoned -> {
                     val resolved = resolver.resolve(value.tzid, source.document, value.dateTime.year, deviceZone)
-                    Basis(Kind.ZONED, resolved.zoneId, resolved.zoneId.id)
+                    Basis(Kind.ZONED, ZoneConversion(resolved), resolved.zoneId.id, resolved.exact, value.tzid.trim())
                 }
             }
 
@@ -157,7 +197,11 @@ class LibRecurExpander(
                 is IcsDateTime.Zoned -> value.dateTime
             }
 
-        /** The value expressed as local time in the form of [basis] (the form of the master's DTSTART). */
+        /**
+         * The value expressed as local time in the form of [basis] (the form of the master's DTSTART). A zoned
+         * value in the zone of the master keeps its wall clock, so a time inside a DST gap still matches the
+         * instance that has this wall clock (AP-07 review 4).
+         */
         fun normalize(value: IcsDateTime?, basis: Basis): LocalDateTime? {
             if (value == null) return null
             return when (basis.kind) {
@@ -171,7 +215,10 @@ class LibRecurExpander(
                 }
                 Kind.UTC, Kind.ZONED -> when (value) {
                     is IcsDateTime.Floating, is IcsDateTime.Date -> localOf(value)
-                    else -> LocalDateTime.ofInstant(instantOf(value), basis.conversionZone)
+                    is IcsDateTime.Zoned ->
+                        if (basis.kind == Kind.ZONED && basisOf(value).conv.sameAs(basis.conv)) value.dateTime
+                        else basis.conv.local(instantOf(value))
+                    else -> basis.conv.local(instantOf(value))
                 }
             }
         }
@@ -228,13 +275,13 @@ class LibRecurExpander(
                 val day = local.toLocalDate()
                 return EventTime.AllDay(day, day.plusDays(maxOf(duration.days, 1) - 1))
             }
-            val startZoned = ZonedDateTime.ofLocal(local, basis.conversionZone, null)
+            val start = basis.instant(local)
             val end = if (basis.kind == Kind.FLOATING) {
                 basis.instant(local.plusDays(duration.days).plusSeconds(duration.seconds))
             } else {
-                startZoned.plusDays(duration.days).plusSeconds(duration.seconds).toInstant()
+                basis.conv.endInstant(local, duration.days, duration.seconds)
             }
-            return EventTime.Timed(startZoned.toInstant(), end, basis.zoneIdText)
+            return EventTime.Timed(start, end, basis.zoneIdText)
         }
 
         fun startInstant(time: EventTime): Instant =
@@ -257,10 +304,23 @@ class LibRecurExpander(
 
         fun readOverrides(basis: Basis, masterSpec: Spec): List<Override> =
             source.overrides.mapNotNull { component ->
-                val ridProperty = component.property("RECURRENCE-ID") ?: return@mapNotNull null
-                val rid = parseOrNull { IcsDateTime.fromProperty(ridProperty) } ?: return@mapNotNull null
-                val ridLocal = normalize(rid, basis) ?: return@mapNotNull null
-                val spec = specOf(component, basis to ridLocal, masterSpec.duration) ?: return@mapNotNull null
+                val ridProperty = component.property("RECURRENCE-ID")
+                val rid = ridProperty?.let { parseOrNull { IcsDateTime.fromProperty(it) } }
+                if (ridProperty == null || rid == null) {
+                    unreadableOverrides++
+                    return@mapNotNull null
+                }
+                // A RECURRENCE-ID that is a date on a timed series names the instance of that day: at the time of the start.
+                val ridLocal = if (rid is IcsDateTime.Date && basis.kind != Kind.DATE) {
+                    rid.date.atTime(masterSpec.startLocal.toLocalTime())
+                } else {
+                    normalize(rid, basis)!!
+                }
+                val spec = specOf(component, basis to ridLocal, masterSpec.duration)
+                if (spec == null) {
+                    unreadableOverrides++
+                    return@mapNotNull null
+                }
                 Override(
                     component = component,
                     key = basis.key(ridLocal),
@@ -313,10 +373,12 @@ class LibRecurExpander(
             val shiftPad = rangeOverrides.maxOfOrNull {
                 abs(Duration.between(it.ridLocal, normalize(startOf(it.component), basis) ?: it.ridLocal).seconds) + it.spec.duration.approximateSeconds
             } ?: 0
-            val pad = masterSpec.duration.approximateSeconds + shiftPad + 2 * 86_400
+            val pad = masterSpec.duration.approximateSeconds + shiftPad + 86_400
             val lower = window.start.minusSeconds(pad)
             val upper = window.end.plusSeconds(pad)
-            val lowerLocal = LocalDateTime.ofInstant(lower, basis.conversionZone)
+            // Only instances that can overlap the window count against the cap, not the margin around it.
+            val countLower = window.start.minusSeconds(masterSpec.duration.approximateSeconds + shiftPad)
+            val countUpper = window.end.plusSeconds(shiftPad)
 
             for (rule in rules) {
                 val parsed = RuleIteration.parse(rule.value)
@@ -325,24 +387,35 @@ class LibRecurExpander(
                     continue
                 }
                 val allDay = basis.kind == Kind.DATE
-                val lastAllowed = RuleIteration.lastAllowedInstance(parsed, masterSpec.startLocal, allDay)
-                val iterator = RuleIteration.iterate(parsed, masterSpec.startLocal, allDay, lowerLocal)
+                // Sub-daily rules without BY parts step in absolute time (UTC), not on the wall clock of a zone with DST.
+                val absolute = parsed.pureSubDaily && basis.kind == Kind.ZONED
+                val startForRule = if (absolute) LocalDateTime.ofInstant(basis.instant(masterSpec.startLocal), ZoneOffset.UTC) else masterSpec.startLocal
+                val lowerForRule = if (absolute) LocalDateTime.ofInstant(lower, ZoneOffset.UTC) else basis.conv.local(lower)
+                val lastAllowed = RuleIteration.lastAllowedInstance(parsed, startForRule, allDay)
+                val iterator = RuleIteration.iterate(parsed, startForRule, allDay, lowerForRule)
                 var steps = 0
                 var generated = 0
                 while (iterator.hasNext()) {
-                    if (steps++ >= MAX_STEPS || generated >= maxOccurrences) {
+                    if (steps++ >= RuleIteration.MAX_STEPS || generated >= maxOccurrences) {
                         truncated = true
                         break
                     }
-                    val local = iterator.next()
-                    if (lastAllowed != null && local.isAfter(lastAllowed)) break
-                    val instant = basis.instant(local)
+                    if (budget.expired()) {
+                        truncated = true
+                        timedOut = true
+                        break
+                    }
+                    val raw = iterator.next()
+                    if (lastAllowed != null && raw.isAfter(lastAllowed)) break
+                    val instant = if (absolute) raw.toInstant(ZoneOffset.UTC) else basis.instant(raw)
+                    val local = if (absolute) basis.conv.local(instant) else raw
                     if (!instant.isBefore(upper)) break
                     val until = parsed.until
-                    if (until != null && RuleIteration.isAfterUntil(until, local, instant)) break
-                    generated++
+                    if (until != null && RuleIteration.isAfterUntil(until, local, instant, allDay)) break
+                    if (!instant.isBefore(countLower) && instant.isBefore(countUpper)) generated++
                     put(Seed(local, null))
                 }
+                if (iterator.failed) invalidRule = true
             }
 
             val excludedKeys = HashSet<String>()
@@ -372,11 +445,11 @@ class LibRecurExpander(
     }
 
     companion object {
-        /** Safety limit from 6.5 step 3. */
+        /** Safety limit from 6.5 step 3: instances that overlap the window. */
         const val DEFAULT_MAX_OCCURRENCES = 5000
 
-        /** Hard limit of iteration steps per rule, protects against rules that never match. */
-        private const val MAX_STEPS = 200_000
+        /** Time budget of one expansion (three seconds). */
+        const val DEFAULT_BUDGET_NANOS = 3_000_000_000L
 
         private fun formatDate(local: LocalDateTime): String =
             String.format(Locale.ROOT, "%04d%02d%02d", local.year, local.monthValue, local.dayOfMonth)

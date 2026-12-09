@@ -14,6 +14,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
@@ -35,6 +36,8 @@ class SeriesStart private constructor(
     val ruleLocal: LocalDateTime,
     val userLocal: LocalDateTime,
     val deviceZone: ZoneId,
+    /** The zone of [ruleLocal]: the resolved zone of a zoned start, UTC for `Z`, the device zone otherwise. */
+    val ruleZone: ZoneId = deviceZone,
 ) {
     /** True if the series starts on an all-day date (`VALUE=DATE`). */
     val isAllDay: Boolean get() = value is IcsDateTime.Date
@@ -58,10 +61,11 @@ class SeriesStart private constructor(
                     LocalDateTime.ofInstant(value.instant, ZoneOffset.UTC),
                     LocalDateTime.ofInstant(value.instant, deviceZone),
                     deviceZone,
+                    ZoneOffset.UTC,
                 )
                 is IcsDateTime.Zoned -> {
                     val instant = ZonedDateTime.ofLocal(value.dateTime, zone ?: deviceZone, null).toInstant()
-                    SeriesStart(value, value.dateTime, LocalDateTime.ofInstant(instant, deviceZone), deviceZone)
+                    SeriesStart(value, value.dateTime, LocalDateTime.ofInstant(instant, deviceZone), deviceZone, zone ?: deviceZone)
                 }
             }
     }
@@ -75,15 +79,14 @@ class SeriesStart private constructor(
  * - `FREQ` (daily, weekly, monthly, yearly), `INTERVAL` and either `COUNT` or `UNTIL`
  * - weekly: `BYDAY` with plain weekdays
  * - monthly: nothing, or `BYMONTHDAY` with the one value that is the day of the start, or `BYDAY` with one
- *   weekday and an ordinal (1 to 5, or -1 for the last)
+ *   weekday and an ordinal (1 to 4, or -1 for the last; `5MO` is custom: months without a fifth Monday are skipped)
  *
  * and the series has exactly one RRULE and no RDATE. Everything else is `RecurrenceInfo.Custom` (shown
  * correctly, changed only if the user sets the recurrence anew).
  *
  * Extensions to the wording of 6.5 that do not change the meaning of a rule: a `WKST` is ignored if it has no
  * effect (not weekly, interval 1, or Monday); a yearly rule may carry `BYMONTH` and `BYMONTHDAY` equal to the
- * month and day of the start (some programs write them); an ordinal of 5 is accepted because
- * `MonthlyMode.ByNthWeekday` allows it. [format] never writes these redundant parts.
+ * month and day of the start (some programs write them). [format] never writes these redundant parts.
  *
  * `RecurrenceEnd.Until` is the last day with an occurrence, as a date in the device zone ([SeriesStart.userLocal]).
  * Reading maps `UNTIL` to the last day on which an occurrence still falls before it: an `UNTIL` earlier than the
@@ -167,8 +170,10 @@ object RecurrenceCodec {
             }
             Frequency.WEEKLY -> {
                 if (byMonthDay != null || byMonth != null) return null
+                // Without BYDAY the weekday of the start is meant, and that is another day for the user: not shown blindly.
+                if (!sameDay) return null
                 if (byDay == null) return RecurrenceSpec(frequency, interval, end = end)
-                if (!sameDay || byDay.any { it.first != null }) return null
+                if (byDay.any { it.first != null }) return null
                 RecurrenceSpec(frequency, interval, weekdays = byDay.mapTo(LinkedHashSet()) { it.second }, end = end)
             }
             Frequency.MONTHLY -> {
@@ -178,7 +183,7 @@ object RecurrenceCodec {
                     byDay != null -> {
                         val only = byDay.singleOrNull() ?: return null
                         val nth = only.first ?: return null
-                        if (nth !in 1..5 && nth != -1) return null
+                        if (nth !in 1..4 && nth != -1) return null
                         MonthlyMode.ByNthWeekday(nth, only.second)
                     }
                     byMonthDay != null -> {
@@ -211,20 +216,42 @@ object RecurrenceCodec {
         return result.takeIf { it.isNotEmpty() }
     }
 
-    /** The last day with an occurrence for an UNTIL value (see the class description), null if unreadable or before the start. */
+    /**
+     * The last day with an occurrence for an UNTIL value (see the class description), null if unreadable or before
+     * the start. A floating or date UNTIL on a zoned start is a wall clock of the rule's frame (as the expander
+     * reads it); it is converted to the device zone like a UTC UNTIL, so both agree.
+     */
     private fun untilDate(text: String, start: SeriesStart): LocalDate? {
         val until = IcsDateTime.parseOrNull(text) ?: return null
         val startDate = start.userLocal.toLocalDate()
-        val date = when (until) {
-            is IcsDateTime.Date -> until.date
-            is IcsDateTime.Floating -> dayOfLastOccurrence(until.dateTime, start.ruleLocal.toLocalTime())
-            is IcsDateTime.Zoned -> dayOfLastOccurrence(until.dateTime, start.ruleLocal.toLocalTime())
-            is IcsDateTime.Utc ->
-                if (start.isAllDay) {
-                    LocalDateTime.ofInstant(until.instant, start.deviceZone).toLocalDate()
-                } else {
-                    dayOfLastOccurrence(LocalDateTime.ofInstant(until.instant, start.deviceZone), start.userLocal.toLocalTime())
+        val date = when {
+            start.isAllDay -> when (until) {
+                is IcsDateTime.Date -> until.date
+                is IcsDateTime.Floating -> until.dateTime.toLocalDate()
+                is IcsDateTime.Zoned -> until.dateTime.toLocalDate()
+                // An all-day series counts a UTC UNTIL by its date in UTC (AP-07 review 12).
+                is IcsDateTime.Utc -> LocalDateTime.ofInstant(until.instant, ZoneOffset.UTC).toLocalDate()
+            }
+            until is IcsDateTime.Utc ->
+                dayOfLastOccurrence(LocalDateTime.ofInstant(until.instant, start.deviceZone), start.userLocal.toLocalTime())
+            !start.isZonedOrUtc -> {
+                val local = when (until) {
+                    is IcsDateTime.Date -> until.date.atTime(23, 59, 59)
+                    is IcsDateTime.Floating -> until.dateTime
+                    is IcsDateTime.Zoned -> until.dateTime
                 }
+                dayOfLastOccurrence(local, start.ruleLocal.toLocalTime())
+            }
+            else -> {
+                // Zoned or UTC start with a floating or date UNTIL: a wall clock of the rule's zone, shown in the device zone.
+                val local = when (until) {
+                    is IcsDateTime.Date -> until.date.atTime(23, 59, 59)
+                    is IcsDateTime.Floating -> until.dateTime
+                    is IcsDateTime.Zoned -> until.dateTime
+                }
+                val instant = ZonedDateTime.ofLocal(local, start.ruleZone, null).toInstant()
+                dayOfLastOccurrence(LocalDateTime.ofInstant(instant, start.deviceZone), start.userLocal.toLocalTime())
+            }
         }
         return date.takeIf { !it.isBefore(startDate) }
     }
@@ -235,25 +262,51 @@ object RecurrenceCodec {
 
     // ---- writing ----
 
+    /** Why a [RecurrenceSpec] cannot be written for a start. */
+    enum class WriteProblem {
+        /** Interval or count below 1, an ordinal outside 1..4 and -1. */
+        INVALID_VALUE,
+
+        /** The end date lies before the start date: the rule would have no occurrence besides the start. */
+        UNTIL_BEFORE_START,
+
+        /**
+         * An n-th weekday ("second Tuesday") for a start whose day in the rule's frame is another day than the user
+         * sees (event zone other than the device zone, or UTC start near midnight): the n-th weekday would be another one.
+         */
+        NTH_WEEKDAY_ACROSS_DAY_BOUNDARY,
+    }
+
+    /** The result of [write]: the rule text, or why there is none. */
+    sealed interface WriteResult {
+        data class Rule(val text: String) : WriteResult
+        data class Refused(val problem: WriteProblem) : WriteResult
+    }
+
     /**
-     * The RRULE value for [spec] (without the `RRULE:` name), for a series that starts at [start]. For example
-     * `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;COUNT=10` or `FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20271231T225959Z`.
-     * Monthly by date writes `BYMONTHDAY` with the day of the start, so the rule survives programs that need it.
+     * The RRULE value for [spec] (without the `RRULE:` name), for a series that starts at [start], or the reason
+     * it cannot be written. For example `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH` or `FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20271231T225959Z`.
      *
-     * @throws IllegalArgumentException for an interval or count below 1 or an ordinal outside 1..5 and -1
+     * The weekdays of the form are the user's (device zone). If the rule's frame has another date for the start
+     * (see [SeriesStart]), the weekdays are shifted by that difference, so the series stays on the user's days
+     * (AP-10a review M1). Monthly by date writes `BYMONTHDAY` with the day of the start in the rule's frame.
      */
-    fun format(spec: RecurrenceSpec, start: SeriesStart): String {
-        require(spec.interval >= 1) { "Interval must be at least 1" }
+    fun write(spec: RecurrenceSpec, start: SeriesStart): WriteResult {
+        if (spec.interval < 1) return WriteResult.Refused(WriteProblem.INVALID_VALUE)
+        val dayShift = ChronoUnit.DAYS.between(start.userLocal.toLocalDate(), start.ruleLocal.toLocalDate())
         val parts = ArrayList<String>()
         parts.add("FREQ=" + spec.frequency.name)
         if (spec.interval > 1) parts.add("INTERVAL=${spec.interval}")
         when (spec.frequency) {
             Frequency.WEEKLY ->
-                if (spec.weekdays.isNotEmpty()) parts.add("BYDAY=" + spec.weekdays.sorted().joinToString(",") { code(it) })
+                if (spec.weekdays.isNotEmpty()) {
+                    parts.add("BYDAY=" + spec.weekdays.map { it.plus(dayShift) }.sorted().joinToString(",") { code(it) })
+                }
             Frequency.MONTHLY -> when (val mode = spec.monthlyMode) {
                 MonthlyMode.ByMonthDay -> parts.add("BYMONTHDAY=${start.ruleLocal.dayOfMonth}")
                 is MonthlyMode.ByNthWeekday -> {
-                    require(mode.nth in 1..5 || mode.nth == -1) { "Ordinal must be 1..5 or -1" }
+                    if (mode.nth !in 1..4 && mode.nth != -1) return WriteResult.Refused(WriteProblem.INVALID_VALUE)
+                    if (dayShift != 0L) return WriteResult.Refused(WriteProblem.NTH_WEEKDAY_ACROSS_DAY_BOUNDARY)
                     parts.add("BYDAY=${mode.nth}${code(mode.day)}")
                 }
             }
@@ -262,13 +315,27 @@ object RecurrenceCodec {
         when (val end = spec.end) {
             RecurrenceEnd.Never -> Unit
             is RecurrenceEnd.Count -> {
-                require(end.n >= 1) { "Count must be at least 1" }
+                if (end.n < 1) return WriteResult.Refused(WriteProblem.INVALID_VALUE)
                 parts.add("COUNT=${end.n}")
             }
-            is RecurrenceEnd.Until -> parts.add("UNTIL=" + formatUntil(end.date, start))
+            is RecurrenceEnd.Until -> {
+                if (end.date.isBefore(start.userLocal.toLocalDate())) return WriteResult.Refused(WriteProblem.UNTIL_BEFORE_START)
+                parts.add("UNTIL=" + formatUntil(end.date, start))
+            }
         }
-        return parts.joinToString(";")
+        return WriteResult.Rule(parts.joinToString(";"))
     }
+
+    /**
+     * [write] for callers that have validated the spec: the rule text.
+     *
+     * @throws IllegalArgumentException if the spec cannot be written (see [WriteProblem])
+     */
+    fun format(spec: RecurrenceSpec, start: SeriesStart): String =
+        when (val result = write(spec, start)) {
+            is WriteResult.Rule -> result.text
+            is WriteResult.Refused -> throw IllegalArgumentException("Cannot write the recurrence: ${result.problem}")
+        }
 
     /** The `UNTIL` value for "last day [date], inclusive", in the form that fits the start (RFC 5545 3.3.10). */
     fun formatUntil(date: LocalDate, start: SeriesStart): String =

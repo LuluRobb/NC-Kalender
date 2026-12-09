@@ -1,10 +1,13 @@
 package de.lulurobb.nckalender.ical.alarm
 
 import de.lulurobb.nckalender.ical.text.IcsComponent
+import de.lulurobb.nckalender.ical.text.IcsDocument
 import de.lulurobb.nckalender.ical.text.IcsParameter
 import de.lulurobb.nckalender.ical.text.IcsProperty
 import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.value.IcsDuration
+import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
+import de.lulurobb.nckalender.ical.zone.ZoneConversion
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -41,6 +44,11 @@ sealed interface AlarmTrigger {
  * @param repeatCount additional firings after the first (REPEAT); 0 if absent or invalid (no usable DURATION)
  * @param repeatInterval the DURATION between the firings, null if [repeatCount] is 0
  * @param spec the form view of this alarm (6.9)
+ * @param acknowledgedAt the `ACKNOWLEDGED` time (RFC 9074): the alarm was dismissed elsewhere, so the reminder
+ * planner skips every trigger time up to and including this instant; null if the alarm was not acknowledged
+ *
+ * Equality compares the content (position, key, action, trigger, repeat, spec, acknowledgement), not the node
+ * [component], so two reads of the same alarm are equal.
  */
 class AlarmInfo(
     val component: IcsComponent,
@@ -51,7 +59,17 @@ class AlarmInfo(
     val repeatCount: Int,
     val repeatInterval: IcsDuration?,
     val spec: ReminderSpec,
+    val acknowledgedAt: Instant? = null,
 ) {
+    /** True if a firing at [trigger] was already dismissed elsewhere (`ACKNOWLEDGED`, RFC 9074). */
+    fun isAcknowledged(trigger: Instant): Boolean = acknowledgedAt != null && !trigger.isAfter(acknowledgedAt)
+
+    override fun equals(other: Any?): Boolean =
+        other is AlarmInfo && position == other.position && key == other.key && action == other.action && trigger == other.trigger &&
+            repeatCount == other.repeatCount && repeatInterval == other.repeatInterval && spec == other.spec && acknowledgedAt == other.acknowledgedAt
+
+    override fun hashCode(): Int = 31 * key.hashCode() + position
+
     /** True for DISPLAY and AUDIO, the only kinds that fire a reminder on the phone (6.9, 14.1 Nr. 11). */
     val firesReminder: Boolean get() = action == "DISPLAY" || action == "AUDIO"
 
@@ -90,22 +108,47 @@ object AlarmCodec {
      * @param allDay whether the event the alarms belong to is an all-day event: all-day events map offsets to
      * [ReminderSpec.AllDayAt], others to [ReminderSpec.BeforeStart]
      * @param deviceZone zone for an absolute trigger written without `Z` (floating)
+     * @param resolver resolves the TZID of an absolute trigger like every other TZID; without it a TZID that is no
+     * IANA id falls back to the device zone
+     * @param document the document with the VTIMEZONEs for [resolver]
      */
-    fun read(owner: IcsComponent, allDay: Boolean, deviceZone: ZoneId): List<AlarmInfo> =
-        owner.components("VALARM").mapIndexed { position, alarm -> readAlarm(alarm, position, allDay, deviceZone) }
+    fun read(
+        owner: IcsComponent,
+        allDay: Boolean,
+        deviceZone: ZoneId,
+        resolver: TimeZoneResolver? = null,
+        document: IcsDocument? = null,
+    ): List<AlarmInfo> {
+        val alarms = owner.components("VALARM")
+        val seen = HashMap<String, Int>()
+        return alarms.mapIndexed { position, alarm ->
+            val content = canonicalContent(alarm)
+            val ordinal = seen.merge(content, 1, Int::plus)!! - 1
+            readAlarm(alarm, position, ordinal, allDay, deviceZone, resolver, document)
+        }
+    }
 
-    private fun readAlarm(alarm: IcsComponent, position: Int, allDay: Boolean, deviceZone: ZoneId): AlarmInfo {
+    private fun readAlarm(
+        alarm: IcsComponent,
+        position: Int,
+        ordinal: Int,
+        allDay: Boolean,
+        deviceZone: ZoneId,
+        resolver: TimeZoneResolver?,
+        document: IcsDocument?,
+    ): AlarmInfo {
         val action = alarm.property("ACTION")?.value?.trim()?.uppercase(Locale.ROOT).orEmpty()
-        val trigger = readTrigger(alarm.property("TRIGGER"), deviceZone)
+        val trigger = readTrigger(alarm.property("TRIGGER"), deviceZone, resolver, document)
+        val acknowledged = alarm.property("ACKNOWLEDGED")?.value?.let { IcsDateTime.parseOrNull(it) } as? IcsDateTime.Utc
         val interval = alarm.property("DURATION")?.value?.let { IcsDuration.parseOrNull(it) }?.takeIf { !it.isZero && !it.negative }
         val rawRepeat = alarm.property("REPEAT")?.value?.trim()?.toIntOrNull() ?: 0
         val repeat = if (interval != null && rawRepeat > 0) minOf(rawRepeat, MAX_REPEAT) else 0
-        val key = keyOf(alarm, position)
+        val key = keyOf(alarm, ordinal)
         val spec = specOf(action, trigger, repeat, allDay, key)
-        return AlarmInfo(alarm, position, key, action, trigger, repeat, if (repeat > 0) interval else null, spec)
+        return AlarmInfo(alarm, position, key, action, trigger, repeat, if (repeat > 0) interval else null, spec, acknowledged?.instant)
     }
 
-    private fun readTrigger(property: IcsProperty?, deviceZone: ZoneId): AlarmTrigger? {
+    private fun readTrigger(property: IcsProperty?, deviceZone: ZoneId, resolver: TimeZoneResolver?, document: IcsDocument?): AlarmTrigger? {
         if (property == null) return null
         val valueType = property.paramValue("VALUE")?.trim()
         if (valueType.equals("DATE-TIME", ignoreCase = true)) {
@@ -114,12 +157,16 @@ object AlarmCodec {
                 is IcsDateTime.Utc -> parsed.instant
                 is IcsDateTime.Floating -> parsed.dateTime.atZone(deviceZone).toInstant()
                 is IcsDateTime.Zoned -> {
-                    val zone = try {
-                        ZoneId.of(parsed.tzid.trim().trim('"'))
-                    } catch (_: DateTimeException) {
-                        deviceZone
+                    if (resolver != null) {
+                        ZoneConversion(resolver.resolve(parsed.tzid, document, parsed.dateTime.year, deviceZone)).instant(parsed.dateTime)
+                    } else {
+                        val zone = try {
+                            ZoneId.of(parsed.tzid.trim().trim('"'))
+                        } catch (_: DateTimeException) {
+                            deviceZone
+                        }
+                        ZonedDateTime.ofLocal(parsed.dateTime, zone, null).toInstant()
                     }
-                    ZonedDateTime.ofLocal(parsed.dateTime, zone, null).toInstant()
                 }
                 is IcsDateTime.Date -> return null
             }
@@ -166,23 +213,36 @@ object AlarmCodec {
 
     // ---- alarm key (m7) ----
 
-    /**
-     * The alarm key of a VALARM: a hash of its content and its [position] among the VALARMs of its component, so
-     * two identical VALARMs of one event get different keys (m7).
-     *
-     * Deviation from the wording "hash of the raw text": the hashed content is the unfolded properties (name,
-     * parameters, value) in sorted order, not the physical lines. A server that re-folds or reorders the lines
-     * of an unchanged alarm then does not change its key, which would otherwise show the reminder twice.
-     */
-    fun keyOf(alarm: IcsComponent, position: Int): String {
-        val lines = alarm.children.filterIsInstance<IcsProperty>().map { property ->
+    /** Properties that only record that an alarm was shown or dismissed; they must not change the key. */
+    private fun isAcknowledgementMarker(name: String): Boolean =
+        name == "ACKNOWLEDGED" || name == "X-MOZ-LASTACK" || name.startsWith("X-MOZ-SNOOZE-TIME") || name == "X-LAST-ACK"
+
+    /** The content of a VALARM in a form that does not depend on folding, line order or parameter order. */
+    private fun canonicalContent(alarm: IcsComponent): String =
+        alarm.children.filterIsInstance<IcsProperty>().filter { !isAcknowledgementMarker(it.name) }.map { property ->
             buildString {
                 append(property.name)
-                for (param in property.params) append(';').append(param.name).append('=').append(param.values.joinToString(","))
+                for (param in property.params.sortedBy { it.name }) {
+                    append(';').append(param.name).append('=').append(param.values.joinToString(","))
+                }
                 append(':').append(property.value)
             }
-        }.sorted()
-        val text = lines.joinToString("\n") + "\n#" + position
+        }.sorted().joinToString("\n")
+
+    /**
+     * The alarm key of a VALARM (m7): a hash of its content and its [ordinal], the number of VALARMs of the same
+     * component that come before it and have exactly the same content. Two identical VALARMs of one event get
+     * different keys, and removing or reordering an unrelated alarm does not change the key of the others.
+     *
+     * Deviation from the wording "hash of the raw text plus position" (review AP-10a): the hashed content is the
+     * unfolded properties with sorted parameters in sorted order, not the physical lines, so a server that re-folds
+     * or reorders an unchanged alarm does not change its key; `ACKNOWLEDGED`, `X-MOZ-LASTACK` and similar markers
+     * are left out, so dismissing an alarm in another client does not change it either. The key is the first 16 hex
+     * characters of SHA-256 over `content + "\n#" + ordinal`; this form is pinned by a test, because a change would
+     * re-key every stored alarm.
+     */
+    fun keyOf(alarm: IcsComponent, ordinal: Int): String {
+        val text = canonicalContent(alarm) + "\n#" + ordinal
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { String.format(Locale.ROOT, "%02x", it) }
     }

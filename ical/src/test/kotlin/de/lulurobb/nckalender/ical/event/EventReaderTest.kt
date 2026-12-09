@@ -338,8 +338,13 @@ class EventReaderTest {
 
     @Test
     fun `a cancelled single event is reported as cancelled`() {
-        val content = single(parse(Cal.calendar(Cal.vevent("DTSTART:20261209T100000Z", "STATUS:CANCELLED")))!!)
-        assertTrue(content.isCancelled)
+        val parsed = parse(Cal.calendar(Cal.vevent("DTSTART:20261209T100000Z", "STATUS:CANCELLED")))!!
+        val time = EventTime.Timed(utc("2026-12-09T10:00:00Z"), utc("2026-12-09T10:00:00Z"), "UTC")
+        assertTrue(reader.content(parsed, parsed.master, time, berlin, nobody).isCancelled)
+        // A cancelled event is not shown and gets no reminders: it is not among the occurrences (6.4).
+        assertTrue(reader.occurrences(parsed, Cal.wide, berlin).occurrences.isEmpty())
+        assertNull(reader.occurrence(parsed, "", berlin))
+        assertNull(reader.readOccurrence(parsed, "", berlin, nobody))
     }
 
     @Test

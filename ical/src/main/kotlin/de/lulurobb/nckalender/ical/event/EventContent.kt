@@ -9,7 +9,7 @@ import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
 
 /**
- * The fields of one occurrence as the app shows them (docs/architektur.md 6.4). Everything the app does not
+ * The fields of one occurrence as the app shows them (TE-01 to TE-03, TE-07, ER-01, WH-07, TE-08, docs/architektur.md 6.4). Everything the app does not
  * evaluate (attendees, attachments, colour, class, categories, X- properties) is not in here and stays in the text (TE-13).
  *
  * @param title the SUMMARY unescaped; empty if missing (the UI shows "(Ohne Titel)")

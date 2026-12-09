@@ -19,6 +19,9 @@ import de.lulurobb.nckalender.ical.value.IcsDateTime
  * hidden, see [EventContent.isCancelled]); `RANGE=THISANDFUTURE` ones are in here too, keyed by their own RECURRENCE-ID
  * @param rangeOverrides the overrides with `RANGE=THISANDFUTURE` (6.5 step 6), a subset of [overrides]
  * @param alarms the alarms of the master (6.9)
+ * @param standalones for an object without master: every RECURRENCE-ID event as a single occurrence, by key. One event
+ * has the key "" (single event); several (an invitation to several instances of a series) are keyed by their own
+ * RECURRENCE-ID in the form of their own DTSTART. Empty if there is a master.
  * @param otherEvents VEVENTs of the document that are not used: another UID, a second master, a duplicate
  * RECURRENCE-ID, an unreadable RECURRENCE-ID. They stay in the text.
  */
@@ -32,6 +35,7 @@ class ParsedEvent(
     val alarms: List<AlarmInfo>,
     val otherEvents: List<IcsComponent>,
     val isStandaloneOverride: Boolean,
+    val standalones: Map<String, IcsComponent> = emptyMap(),
 ) {
     /** The input of the recurrence expander for this object. */
     fun recurringEvent(): RecurringEvent = RecurringEvent(document, master, overrides.values.toList())

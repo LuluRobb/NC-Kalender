@@ -99,4 +99,28 @@ class VTimeZoneBuilderTest {
             }
         }
     }
+
+    @Test
+    fun `a built VTIMEZONE gives the known UTC times for a few zones`() {
+        // Expected values written down by hand from the zone rules, independent of the reader and the builder.
+        val expected = mapOf(
+            "Europe/Berlin" to ("2026-01-15T11:00:00Z" to "2026-07-15T10:00:00Z"),
+            "America/New_York" to ("2026-01-15T17:00:00Z" to "2026-07-15T16:00:00Z"),
+            "Australia/Sydney" to ("2026-01-15T01:00:00Z" to "2026-07-15T02:00:00Z"),
+        )
+        for ((id, times) in expected) {
+            val built = VTimeZoneBuilder.build(ZoneId.of(id), 2026)
+            val renamed = IcsComponent("VTIMEZONE", built.children.toMutableList())
+            renamed.setProperty(IcsProperty("TZID", value = "Built"))
+            val text = de.lulurobb.nckalender.ical.Cal.calendar(
+                IcsWriter.writeComponent(renamed).trimEnd(),
+                de.lulurobb.nckalender.ical.Cal.vevent("DTSTART;TZID=Built:20260115T120000"),
+            )
+            val summer = text.replace("20260115T120000", "20260715T120000")
+            for ((source, instant) in listOf(text to times.first, summer to times.second)) {
+                val start = (de.lulurobb.nckalender.ical.Cal.expand(source, deviceZone = ZoneId.of("Asia/Tokyo")).occurrences.single().time as de.lulurobb.nckalender.model.EventTime.Timed).start
+                assertEquals(Instant.parse(instant), start, id)
+            }
+        }
+    }
 }

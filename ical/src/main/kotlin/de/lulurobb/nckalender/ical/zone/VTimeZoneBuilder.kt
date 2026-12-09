@@ -20,6 +20,10 @@ import java.util.Locale
  *   (for example `FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU`), starting in 1970.
  * - Everything else (irregular zones) gets one observance per change of the reference year, without RRULE.
  *
+ * Irregular zones get observances for the reference year (and its neighbours) only; the component then holds
+ * the zone correctly for these years, not for others (AP-07 review 13). A fixed UTC offset ([ZoneOffset]) has no
+ * TZID and is refused: callers write such times as UTC (`NewEventBuilder`, the editor).
+ *
  * The result is checked against the platform rules of the reference year and its neighbours, so the
  * component always reproduces the zone for these years; if the yearly pattern does not, the explicit form is used.
  */
@@ -27,6 +31,7 @@ object VTimeZoneBuilder {
 
     /** Builds the VTIMEZONE for [zone] as valid around [referenceYear] (normally the year of the event). */
     fun build(zone: ZoneId, referenceYear: Int): IcsComponent {
+        require(zone !is ZoneOffset) { "A fixed offset has no TZID; write the time as UTC" }
         val rules = zone.rules
         val from = yearStart(referenceYear)
         val to = yearStart(referenceYear + 1)

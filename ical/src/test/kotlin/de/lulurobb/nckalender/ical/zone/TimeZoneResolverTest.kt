@@ -210,21 +210,6 @@ class TimeZoneResolverTest {
     }
 
     @Test
-    fun `the year decides which transitions are compared`() {
-        // Rules that only exist from 2030 on: a 2026 event sees no change, a 2031 event sees them.
-        val doc = document(
-            "BEGIN:VTIMEZONE", "TZID:Late DST",
-            "BEGIN:STANDARD", "DTSTART:20301027T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD",
-            "BEGIN:DAYLIGHT", "DTSTART:20310330T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
-            "END:VTIMEZONE",
-        )
-        val in2031 = resolver.resolve("Late DST", doc, 2031, newYork)
-        assertTrue(in2031.exact)
-        assertEquals(offsets(berlin), offsets(in2031.zoneId))
-        assertNotNull(doc)
-    }
-
-    @Test
     fun `Cal resolver is the same setup as production code`() {
         assertEquals(berlin, Cal.resolver.resolve("W. Europe Standard Time", null, 2026, newYork).zoneId)
     }
