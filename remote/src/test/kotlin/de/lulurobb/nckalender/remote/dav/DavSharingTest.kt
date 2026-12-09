@@ -110,6 +110,32 @@ class DavSharingTest {
         }
     }
 
+    @Test
+    fun `FR-04 the ETag listing, multiget and its single GET fallback of a subscription all carry the caching header`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(ms(ok("${sub}a.ics", "<d:getetag>\"e1\"</d:getetag>")))
+            server.enqueueMultistatus(EMPTY_MULTISTATUS)
+            server.enqueue(404)
+            val dav = davClient(server)
+
+            val listed = (dav.objectEtags(sub) as DavResult.Ok).value
+            dav.multiget(sub, listOf("${sub}a.ics"))
+
+            assertEquals(listOf(HrefEtag("${sub}a.ics", "\"e1\"")), listed)
+            val listing = server.takeRequest()
+            assertEquals("REPORT", listing.method)
+            assertEquals("1", listing.headers["Depth"])
+            assertEquals("On", listing.headers[DavClient.WEBCAL_CACHING_HEADER])
+            val multiget = server.takeRequest()
+            assertEquals("REPORT", multiget.method)
+            assertEquals("On", multiget.headers[DavClient.WEBCAL_CACHING_HEADER])
+            val single = server.takeRequest()
+            assertEquals("GET", single.method)
+            assertEquals("On", single.headers[DavClient.WEBCAL_CACHING_HEADER])
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     // ---- FR-05: create subscription ----
 
     @Test

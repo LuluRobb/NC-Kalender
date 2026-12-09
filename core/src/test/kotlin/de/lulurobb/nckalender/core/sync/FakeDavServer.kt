@@ -123,6 +123,9 @@ class FakeDavServer : DavClient {
         /** FR-04: the server serves its cached copy of this subscription with the caching header. */
         var cacheServed = true
 
+        /** Nextcloud keeps no sync-changes log for subscription objects: sync-collection is always empty (token `sync/1`). */
+        var syncAlwaysEmpty = false
+
         /** What the listing claims instead of [rights] (a missing privilege set reads as no rights); null = the truth. */
         var listedRights: RemoteRights? = null
         private var revision = 1L
@@ -176,6 +179,7 @@ class FakeDavServer : DavClient {
 
         fun delta(token: String?): DavResult<SyncDelta> {
             if (!supportsSync) return DavResult.Failed(RemoteFailure.Protocol("unsupported-report"))
+            if (syncAlwaysEmpty) return DavResult.Ok(SyncDelta(emptyList(), emptyList(), "http://sabre.io/ns/sync/1"))
             val since = if (token.isNullOrEmpty()) 0L else token.toLongOrNull() ?: return DavResult.Failed(RemoteFailure.InvalidSyncToken)
             if (!token.isNullOrEmpty() && since < oldestValid) return DavResult.Failed(RemoteFailure.InvalidSyncToken)
             val changed = stored.filter { it.value.revision > since }.map { HrefEtag(it.key, it.value.etag) }
@@ -321,6 +325,7 @@ class FakeDavServer : DavClient {
         val calendar = calendar(name, display)
         calendar.subscriptionSource = source
         calendar.rights = RemoteRights.NONE
+        calendar.syncAlwaysEmpty = true
         return calendar
     }
 

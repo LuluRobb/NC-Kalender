@@ -41,6 +41,12 @@ import java.util.concurrent.ConcurrentHashMap
  * [SyncPolicy.PERMANENT_FAILURE_RUNS] runs in a row, is not held back any longer: the token advances, the run is PARTIAL and a
  * notice per calendar tells the user the number (once per address and ETag, per process).
  *
+ * **Subscriptions** (FR-04, [SubscriptionStrategy.SERVER_CACHE]) always take the full comparison and never store a token: Nextcloud
+ * does not record the objects of a subscription in the sync-changes log, so `sync-collection` is always empty there (verified at
+ * a real server, 0 objects and token `sync/1`) and would hide every event. The ctag skip is off for them as well, because a
+ * subscription's ctag follows that same token. Cost: one `calendar-query` per subscription and run. There is no further
+ * fallback: if the listing is truncated or too large the run goes on without this subscription (stored events stay).
+ *
  * **Server trouble per calendar (m12).** A server that answers "report not supported" is not asked again for 7 days.
  *
  * One batch of up to 50 objects is applied in one database transaction (m15); the state guards still read inside it.
@@ -69,14 +75,15 @@ internal class CalendarDownloader(
         var row = local
         val now = time.now()
         val remembered = unsupportedUntil[row.id]?.isAfter(now) == true
-        val supports = remote.supportsSyncCollection && !remembered
+        val subscription = row.kind == CalendarKind.SUBSCRIPTION.name
+        val supports = remote.supportsSyncCollection && !remembered && !subscription
         if (!remembered && remote.supportsSyncCollection != row.supports_sync_collection) {
             if (remote.supportsSyncCollection) calendars.updateCalendarSupportsSyncCollection(true, row.id) else calendars.updateCalendarSyncTokenUnsupported(row.id)
             row = calendars.selectCalendarById(row.id).executeAsOneOrNull() ?: return
         }
         val fullFresh = row.last_full_sync_at.youngerThan(now, SyncPolicy.FULL_COMPARISON_EVERY)
         val syncFresh = row.last_synced_at.youngerThan(now, SyncPolicy.TOKEN_MAX_AGE)
-        if (remote.ctag != null && remote.ctag == row.ctag && row.sync_token != null && !row.force_full_sync && fullFresh && syncFresh) return
+        if (!subscription && remote.ctag != null && remote.ctag == row.ctag && row.sync_token != null && !row.force_full_sync && fullFresh && syncFresh) return
 
         val knowsObjects = objects.selectObjectSyncInfo(row.id).executeAsList().any { it.etag != null }
         val mode = when {

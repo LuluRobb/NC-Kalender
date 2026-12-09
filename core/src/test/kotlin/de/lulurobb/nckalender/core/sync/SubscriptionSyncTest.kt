@@ -4,6 +4,7 @@ import de.lulurobb.nckalender.core.store.toInfo
 import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.remote.http.ProtocolIssue
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -31,7 +32,8 @@ class SubscriptionSyncTest {
             assertEquals("https://ics.example.org/ferien.ics", row.toInfo(null).subscriptionSource)
             assertEquals(1, s.objectCount(holidays))
             assertTrue("subscriptionCalendar:${holidays.href}" in s.server.calls)
-            assertTrue(s.server.calls.any { it == "syncCollection:${holidays.href}" })
+            assertEquals(0, s.server.callCount("syncCollection:${holidays.href}"), "sync-collection is always empty at a subscription")
+            assertTrue(s.server.calls.any { it == "objectEtags:${holidays.href}" })
             assertEquals(CalendarKind.OWN.name, s.row().kind, "the own calendar stays own")
         }
     }
@@ -97,6 +99,87 @@ class SubscriptionSyncTest {
                 s.clock.advance(java.time.Duration.ofHours(25))
             }
             assertEquals(0L, s.row(holidays).missing_count)
+        }
+    }
+
+    @Test
+    fun `FR-04 a subscription whose sync-collection is always empty is read by the ETag listing and its events arrive`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            repeat(3) { holidays.put("e$it.ics", event("ferien-$it", "Ferien $it")) }
+
+            assertEquals(SyncOutcome.SUCCESS, s.run().outcome)
+
+            assertEquals(3, s.objectCount(holidays))
+            assertEquals(0, s.server.callCount("syncCollection:${holidays.href}"))
+            assertEquals(1, s.server.callCount("objectEtags:${holidays.href}"))
+            assertEquals(null, s.row(holidays).sync_token, "no token is kept for a subscription")
+            assertEquals(1, s.server.callCount("syncCollection:${s.work.href}"), "an ordinary calendar still uses sync-collection")
+            assertEquals(0, s.server.callCount("objectEtags:${s.work.href}"))
+        }
+    }
+
+    @Test
+    fun `FR-04 a subscription is compared on every run even if its ctag did not change`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+            s.run(SyncTrigger.MANUAL)
+            s.run(SyncTrigger.MANUAL)
+
+            assertEquals(3, s.server.callCount("objectEtags:${holidays.href}"))
+            assertEquals(1, s.server.multigetBatches.count { holidays.hrefOf("a.ics") in it }, "an unchanged ETag is not fetched again")
+        }
+    }
+
+    @Test
+    fun `FR-04 a changed ETag in the listing refetches the object of a subscription`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+            val before = s.local("a.ics", holidays)!!.etag
+
+            holidays.put("a.ics", event("ferien-1", "Winterferien"))
+            s.run(SyncTrigger.MANUAL)
+
+            assertEquals(holidays.etagOf("a.ics"), s.local("a.ics", holidays)!!.etag)
+            assertTrue(before != s.local("a.ics", holidays)!!.etag)
+            assertEquals(1, s.objectCount(holidays))
+            assertEquals(2, s.server.multigetBatches.count { holidays.hrefOf("a.ics") in it })
+        }
+    }
+
+    @Test
+    fun `FR-04 an object that is no longer listed is removed locally, a new one is added`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            holidays.put("b.ics", event("ferien-2", "Osterferien"))
+            s.run()
+            assertEquals(2, s.objectCount(holidays))
+
+            holidays.removeSilently("a.ics")
+            holidays.put("c.ics", event("ferien-3", "Sommerferien"))
+            assertEquals(SyncOutcome.SUCCESS, s.run(SyncTrigger.MANUAL).outcome)
+
+            assertEquals(null, s.local("a.ics", holidays))
+            assertTrue(s.local("b.ics", holidays) != null && s.local("c.ics", holidays) != null)
+            assertEquals(2, s.objectCount(holidays))
+        }
+    }
+
+    @Test
+    fun `FR-04 a failed listing of one subscription makes the run partial and keeps its stored events`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            holidays.put("a.ics", event("ferien-1", "Weihnachtsferien"))
+            s.run()
+
+            s.server.failOn("objectEtags:${holidays.href}", RemoteFailure.Protocol(ProtocolIssue.TOO_LARGE))
+            assertEquals(SyncOutcome.PARTIAL, s.run(SyncTrigger.MANUAL).outcome)
+            assertEquals(1, s.objectCount(holidays), "nothing is deleted because the listing could not be read")
         }
     }
 }
