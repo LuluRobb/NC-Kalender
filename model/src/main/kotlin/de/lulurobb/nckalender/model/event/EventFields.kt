@@ -34,4 +34,6 @@ data class EventDetail(
     val hasConflict: Boolean,
     /** The server rejected the upload of this object. */
     val uploadRejected: Boolean,
+    /** Of an invitation: the name of the organizer (ORGANIZER `CN`, else the mail address); null otherwise or when unknown. */
+    val organizerName: String? = null,
 )

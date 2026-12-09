@@ -167,11 +167,22 @@ class EventQueries(
                 calendarCanDelete = snapshot.calendar.rights.canDelete,
                 hasConflict = snapshot.state == ObjectState.CONFLICT,
                 uploadRejected = snapshot.state == ObjectState.REJECTED,
-            )
+            ).let { detail ->
+                if (detail.isInvitation) detail.copy(organizerName = organizerName(spec.source, parsed.master)) else detail
+            }
         } catch (_: Exception) {
             // Unreadable text: no detail. A broken object never breaks the screen (SY-03).
             null
         }
+    }
+
+    /** The organizer of an invitation as the detail names it: the `CN`, else the address without `mailto:` (null if there is none). */
+    private fun organizerName(event: IcsComponent, master: IcsComponent): String? {
+        val organizer = event.property("ORGANIZER") ?: master.property("ORGANIZER") ?: return null
+        val name = organizer.paramValue("CN")?.trim()?.removeSurrounding("\"")?.trim()
+        if (!name.isNullOrEmpty()) return name
+        val address = organizer.value.trim().let { if (it.startsWith("mailto:", ignoreCase = true)) it.substring(MAILTO.length) else it }
+        return address.ifEmpty { null }
     }
 
     /**
@@ -185,4 +196,8 @@ class EventQueries(
             description = if (override.property("DESCRIPTION") == null) master.property("DESCRIPTION")?.text()?.takeIf { it.isNotEmpty() } else content.description,
             location = if (override.property("LOCATION") == null) master.property("LOCATION")?.text()?.takeIf { it.isNotEmpty() } else content.location,
         )
+
+    private companion object {
+        const val MAILTO = "mailto:"
+    }
 }

@@ -184,6 +184,19 @@ class EventQueriesTest {
     }
 
     @Test
+    fun `an invitation names its organizer by CN, else by the mail address`() = runTest {
+        withOcc { occ ->
+            occ.account("Me@Example.org")
+            val named = occ.server(eventText("n", *meeting, "ORGANIZER;CN=\"Anna Muster\":mailto:boss@example.org", "ATTENDEE:mailto:me@example.org"))
+            val bare = occ.server(eventText("b", *meeting, "ORGANIZER:MAILTO:boss@example.org", "ATTENDEE:mailto:me@example.org"))
+            val own = occ.server(eventText("o", *meeting, "ORGANIZER:mailto:me@example.org", "ATTENDEE:mailto:other@example.org"))
+            assertEquals("Anna Muster", occ.queries.detail(ref(named))?.organizerName)
+            assertEquals("boss@example.org", occ.queries.detail(ref(bare))?.organizerName)
+            assertNull(occ.queries.detail(ref(own))?.organizerName)
+        }
+    }
+
+    @Test
     fun `SY-08 and M6 the detail reports a conflict and a rejected upload`() = runTest {
         withOcc { occ ->
             val conflict = occ.server(eventText("c", *meeting))
