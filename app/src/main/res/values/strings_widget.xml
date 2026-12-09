@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (WI-01 bis WI-04). Nur Deutsch (DA-03), Du-Form. -->
+<resources>
+    <!-- Name in der Widget-Auswahl des Startbildschirms -->
+    <string name="widget_month_label">Monat</string>
+    <string name="widget_month_description">Der aktuelle Monat mit deinen Terminen. Tippen auf einen Tag öffnet seine Tagesansicht.</string>
+    <string name="widget_week_label">Woche</string>
+    <string name="widget_week_description">Die Termine der aktuellen Woche. Tippen auf einen Termin öffnet seine Details.</string>
+
+    <!-- Ohne Konto oder bevor die Daten geöffnet sind; ein Tipp öffnet die App -->
+    <string name="widget_sign_in">In NC Kalender anmelden</string>
+
+    <!-- Zeitangaben der Wochenliste: Ganztägig, und das Ende eines mehrtägigen Termins am letzten Tag (%1$s = Uhrzeit) -->
+    <string name="widget_all_day">Ganztägig</string>
+    <string name="widget_until">bis %1$s</string>
+</resources>

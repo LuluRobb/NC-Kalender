@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.detail
 
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppSheet
@@ -39,4 +40,7 @@ interface EventHost {
 
     /** Starts resolving the conflict of the event (SY-08). */
     fun resolveConflict(ref: OccurrenceRef)
+
+    /** Opens the form "Neuer Termin" with the copy [fields] (TE-09 "Duplizieren"). */
+    fun openDuplicate(fields: EventFields) {}
 }

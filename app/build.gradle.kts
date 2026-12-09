@@ -166,6 +166,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.haze)
     implementation(libs.haze.blur)
+    // Home screen widgets (WI-01 to WI-04).
+    implementation(libs.androidx.glance.appwidget)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     // Instrumented Compose tests (app/src/androidTest). The manifest artifact only registers

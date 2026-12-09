@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.EventDetail
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
 
@@ -20,6 +21,8 @@ import de.lulurobb.nckalender.model.event.ReminderSpec
  * @param recurrence what the master says about repetition (also for an occurrence taken from an override)
  * @param isRecurring true if the master repeats (RRULE or RDATE)
  * @param isInvitation true if the user is invited by someone else (14.1 Nr. 7)
+ * @param color the `COLOR` value as written (TE-05), null if missing or empty
+ * @param visibility the `CLASS` (TE-06); a missing or unknown value is public
  * @param isCancelled true if the source has `STATUS:CANCELLED`; such an occurrence is treated as deleted (6.4)
  */
 data class EventContent(
@@ -33,6 +36,8 @@ data class EventContent(
     val isRecurring: Boolean,
     val isInvitation: Boolean,
     val isCancelled: Boolean,
+    val color: String? = null,
+    val visibility: EventVisibility = EventVisibility.PUBLIC,
 ) {
     /** The reminders as the form shows them, in the order of the alarms; [ReminderSpec.Kept] with `visible = false` is in there too. */
     val reminders: List<ReminderSpec> get() = alarms.map { it.spec }
@@ -63,5 +68,7 @@ data class EventContent(
             isInvitation = isInvitation,
             hasConflict = hasConflict,
             uploadRejected = uploadRejected,
+            color = color,
+            visibility = visibility,
         )
 }

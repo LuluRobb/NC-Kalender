@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.remote.dav
 
 import de.lulurobb.nckalender.remote.http.DavResult
+import de.lulurobb.nckalender.remote.http.ProtocolIssue
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 
 /**
@@ -82,6 +83,36 @@ interface DavClient {
 
     /** `DELETE` with `If-Match: <etag>` (sent exactly as given). An unsendable ETag is `Rejected(400)`. */
     suspend fun delete(href: String, etag: String): DavResult<DeleteOutcome>
+
+    // ---- calendar management (KA-04, KA-05, KA-08; stage 2) ----
+    // Default bodies keep test fakes compiling; they fail with Protocol(INVALID_REQUEST) and never touch a server.
+
+    /**
+     * `MKCALENDAR <calendarHref>` (KA-04) with `d:displayname`, `ic:calendar-color` (`#RRGGBBFF`, see
+     * [DavRequests.colorValue]) and `c:supported-calendar-component-set` = VEVENT. [calendarHref] is the new collection
+     * (home plus slug, trailing slash). 201 (any 2xx) is [MkcalendarOutcome.Created]; 405 (sabre: "already exists") and 409
+     * are [MkcalendarOutcome.NameTaken], the caller may retry with another slug. Other answers are failures (403
+     * `Forbidden`, 507 `InsufficientStorage`, ...).
+     */
+    suspend fun createCalendar(calendarHref: String, displayName: String, colorRgb: Int): DavResult<MkcalendarOutcome> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `PROPPATCH <calendarHref>` (KA-04 rename, KA-08 server colour): sets [displayName] and/or [colorRgb] (null = leave
+     * unchanged; both null is `Protocol(INVALID_REQUEST)` without a request). Success needs a 207 whose propstats are all
+     * 2xx (or a plain 2xx without body). A propstat 403 is `Forbidden`; any other failed propstat (424 included) is
+     * `Rejected(status)`: sabre applies PROPPATCH atomically, so nothing was changed then.
+     */
+    suspend fun updateCalendar(calendarHref: String, displayName: String?, colorRgb: Int?): DavResult<Unit> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `DELETE <calendarHref>` of a whole calendar collection (KA-05), without a precondition. 2xx (204) is
+     * [DeleteOutcome.Deleted], 404 [DeleteOutcome.NotFound] (already gone); 403 `Forbidden`, others by status. The href
+     * must be a collection (trailing slash) below the principal's home: an object href is `Protocol(INVALID_REQUEST)`.
+     */
+    suspend fun deleteCalendar(calendarHref: String): DavResult<DeleteOutcome> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
 
     companion object {
         /** Hrefs per calendar-multiget request (prototyp-ergebnisse 2, assumption to be measured at the server). */
@@ -264,6 +295,15 @@ sealed interface PutOutcome {
 
     /** 409 with `no-uid-conflict`; [existingHref] is the address of the object that has the UID, if the server named it. */
     data class UidConflict(val existingHref: String?) : PutOutcome
+}
+
+/** Result of [DavClient.createCalendar] (KA-04). */
+sealed interface MkcalendarOutcome {
+    /** 2xx: the calendar exists now; a calendar list sync makes it visible locally. */
+    data object Created : MkcalendarOutcome
+
+    /** 405 or 409: the address is in use (also by a calendar in the server's trash bin); try another slug. */
+    data object NameTaken : MkcalendarOutcome
 }
 
 sealed interface DeleteOutcome {

@@ -44,6 +44,39 @@
         </activity>
 
         <!--
+            Home screen widgets (WI-01, WI-02, Jetpack Glance). Not exported: the launcher update comes from the system. The clock
+            actions redraw after midnight and after a time or zone change (WI-03); they are protected system broadcasts.
+        -->
+        <receiver
+            android:name=".widget.MonthWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_month_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.WeekWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_week_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_week_info" />
+        </receiver>
+
+        <!--
             Calls from other apps (IM-01, IM-03, 10.1): open or share an .ics file, "Zum Kalender hinzufuegen". A separate activity in the task of
             the caller (empty task affinity), so back returns to the calling app. Only content addresses, no file scheme. Exported on purpose: the intent filters are the interface; the input is checked in
             ExternalIntents and nothing is read except the file the caller hands over.
@@ -88,6 +121,17 @@
                 <data android:mimeType="vnd.android.cursor.item/event" />
             </intent-filter>
         </activity>
+
+        <!-- Sharing an event as an .ics file (TE-10): the files are written to the cache folder "share" and handed out for reading only. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
     </application>
 
 </manifest>

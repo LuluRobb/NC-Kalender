@@ -103,14 +103,14 @@ private fun ColumnScope.ColorSheetContent(model: DrawerModel, id: CalendarId, ti
 
 /** Circle size of the dummy swatches (`.swatches button`, 32) and the margin that makes the touch target around it. */
 private val CIRCLE_SIZE = 32.dp
-private val CIRCLE_MARGIN = 6.dp
+internal val CIRCLE_MARGIN = 6.dp
 
 /**
  * A 32 dp circle in a touch target of 44 x 48 (so neighbouring circles stand 12 apart); the selected one has a 2 px ring
  * in `label` with 2 dp air to the circle.
  */
 @Composable
-private fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(width = CIRCLE_SIZE + CIRCLE_MARGIN * 2, height = NcTheme.dimens.touchTarget)

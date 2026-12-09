@@ -665,6 +665,7 @@ Geprüft am 09.12.2026 über die Maven-Metadaten (`maven-metadata.xml`), POM- un
 | `androidx.activity:activity-compose` | 1.13.0 | Activity, BackHandler, Ergebnis-APIs | Apache-2.0 | ja | lifecycle 2.9.4, navigationevent 1.0.0, core-ktx 1.18.0 (Apache-2.0) | Google Maven | geprüft |
 | `dev.chrisbanes.haze:haze`, `haze-blur` | 2.2.0 | Hintergrund-Unschärfe der Leisten (DA-01) | Apache-2.0 | ja | `org.jetbrains.compose.ui`/`animation` 1.12.2 und `org.jetbrains.androidx.lifecycle` 2.11.0 (JetBrains, Apache-2.0, verweisen auf AndroidX 1.12.1), `haze-utils`, core-ktx 1.19.1, collection 1.7.0 | Maven Central | geprüft |
 | `androidx.browser:browser` | 1.10.0 | Custom Tab für Login Flow v2 | Apache-2.0 | ja | core, annotation, concurrent-futures, `com.google.guava:listenablefuture` 1.0 (Apache-2.0) | Google Maven | geprüft |
+| `androidx.glance:glance-appwidget` | 1.2.0 | Startbildschirm-Widgets (WI-01 bis WI-04) | Apache-2.0 | ja | glance, datastore-preferences, work-runtime-ktx, compose-runtime, core-remoteviews (alle `androidx.*`, Apache-2.0) | Google Maven | geprüft am 09.12.2026 (Maven-Metadaten, `.module` und POM; Lizenz im POM gelesen; 1.3.0 nur alpha). Abdeckung in `third_party.tsv` durch `androidx.*:*` |
 | `androidx.work:work-runtime` | 2.12.0 | Hintergrund-Sync, Neuplanung | Apache-2.0 | ja | room-runtime 2.7.0 (intern in WorkManager), tracing, jspecify 1.0.0 (Apache-2.0) | Google Maven | geprüft |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core`, `-android` | 1.11.0 | Nebenläufigkeit, Flows | Apache-2.0 | ja | kotlin-stdlib | Maven Central | geprüft |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | 1.13.0 | JSON lesen (Login Flow, `status.php`, OCS, GitHub), nur `JsonElement`-API | Apache-2.0 | ja | serialization-core (Apache-2.0) | Maven Central | geprüft (gebaut mit Kotlin 2.4.10) |
@@ -705,7 +706,7 @@ Haze zieht die JetBrains-Artefakte `org.jetbrains.compose.ui:ui-android` 1.12.2 
 | Hilt, Koin | KeyPass verdrahtet von Hand, reicht hier ebenso |
 | Navigation Compose | KeyPass leitet die Route aus dem Zustand ab |
 | DataStore, `security-crypto` | `SharedPreferences` reicht (wie KeyPass); `EncryptedSharedPreferences` ist abgekündigt |
-| Glance | Widgets sind Stufe 2 |
+| Glance (zunächst) | Widgets waren Stufe 2; seit S2-4 verwendet die App Glance 1.2.0 (Abschnitt 4.1) |
 | Robolectric, Mockito, MockK, Turbine | Fakes statt Mocks (KeyPass-Stil), `kotlinx-coroutines-test` reicht für Flows |
 | OkHttp `logging-interceptor` | SE-02 |
 

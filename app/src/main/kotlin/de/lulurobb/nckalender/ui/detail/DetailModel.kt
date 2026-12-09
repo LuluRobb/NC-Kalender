@@ -7,7 +7,10 @@ import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
+import de.lulurobb.nckalender.model.event.EventColors
 import de.lulurobb.nckalender.model.event.EventDetail
+import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
@@ -82,6 +85,10 @@ data class DetailView(
     val uploadRejected: Boolean,
     /** Of an invitation: who invited (the notice names them); null when unknown. */
     val organizerName: String? = null,
+    /** TE-05: the own colour of the event as the views show it (the nearest palette colour), null = the calendar colour. */
+    val eventColor: Int? = null,
+    /** TE-06 */
+    val visibility: EventVisibility = EventVisibility.PUBLIC,
 ) {
     val isRecurring: Boolean get() = recurrence !is RecurrenceInfo.None
 }
@@ -107,6 +114,15 @@ sealed interface DetailEffect {
 
     /** Open the form for [ref] in [scope]. */
     data class OpenForm(val ref: OccurrenceRef, val scope: SeriesScope) : DetailEffect
+
+    /** "Duplizieren" (TE-09): open the form "Neuer Termin" with the copy [fields]; nothing is saved yet. */
+    data class OpenDuplicate(val fields: EventFields) : DetailEffect
+
+    /** "Teilen" (TE-10) as a file: [ics] is the text of the file, [title] names it. */
+    data class ShareFile(val title: String, val ics: String) : DetailEffect
+
+    /** "Teilen" (TE-10) as text: the screen builds the text from the view it shows. */
+    data object ShareText : DetailEffect
 
     /** The event is gone (deleted): close the detail screen. */
     data object Close : DetailEffect
@@ -153,6 +169,45 @@ class DetailModel(
                 channel.send(DetailEffect.AskScope(ScopePurpose.EDIT, scopes))
             }
         }
+    }
+
+    /**
+     * "Duplizieren" in the "Mehr" menu (TE-09): asks the platform for the copy and opens the new-event form with it. A copy that is not
+     * possible (the event is gone) is a snackbar.
+     */
+    fun onDuplicate() {
+        if (state.value.view == null || busy.value) return
+        scope.launch {
+            val fields = try {
+                platform.fieldsForDuplicate(ref)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (fields == null) messages.post(UiMessage.ChangeFailed) else channel.send(DetailEffect.OpenDuplicate(fields))
+        }
+    }
+
+    /** "Als Datei teilen" (TE-10): the .ics text comes from the platform; without it the share fails with a snackbar. */
+    fun shareAsFile() {
+        val view = state.value.view ?: return
+        scope.launch {
+            val ics = try {
+                platform.shareIcs(ref)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (ics == null) messages.post(UiMessage.ShareFailed) else channel.send(DetailEffect.ShareFile(view.title, ics))
+        }
+    }
+
+    /** "Als Text teilen" (TE-10). */
+    fun shareAsText() {
+        if (state.value.view == null) return
+        channel.trySend(DetailEffect.ShareText)
     }
 
     /** "Termin löschen": a series asks the scope, a single event asks for confirmation (TE-11). */
@@ -254,6 +309,8 @@ class DetailModel(
                 hasConflict = detail.hasConflict,
                 uploadRejected = detail.uploadRejected,
                 organizerName = detail.organizerName?.trim()?.ifEmpty { null },
+                eventColor = EventColors.displayArgb(detail.color),
+                visibility = detail.visibility,
             )
         }
 

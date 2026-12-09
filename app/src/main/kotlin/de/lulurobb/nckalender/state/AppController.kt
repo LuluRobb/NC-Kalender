@@ -202,9 +202,8 @@ class AppController(
 
     // ---- Navigation from the screens ----
 
-    /** A tab of the navigation bar. Search does nothing in the MVP (AN-16). A tap always goes to the tab's root. */
+    /** A tab of the navigation bar (AN-16). A tap always goes to the tab's root. */
     fun selectTab(tab: MainTab) {
-        if (tab == MainTab.SEARCH) return
         endSelection()
         mutate { copy(tab = tab, settingsPage = null, drawerOpen = false) }
     }
@@ -226,6 +225,12 @@ class AppController(
     fun openLicenses() = push(InAppScreen.Licenses)
 
     fun openLicense(id: String) = push(InAppScreen.LicenseDetail(id))
+
+    /** KA-08: the settings of one calendar (tap on its name in the drawer); the drawer closes. */
+    fun openCalendarSettings(id: de.lulurobb.nckalender.model.CalendarId) = push(InAppScreen.CalendarSettings(id))
+
+    /** KA-04: the "Neuer Kalender" dialog (drawer entry, KA-07); the drawer closes. */
+    fun openNewCalendar() = push(InAppScreen.NewCalendar)
 
     private fun push(screen: InAppScreen) {
         val current = mutableState.value

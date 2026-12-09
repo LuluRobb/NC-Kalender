@@ -9,6 +9,8 @@ import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventColors
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
@@ -21,6 +23,7 @@ import de.lulurobb.nckalender.state.toMessage
 import de.lulurobb.nckalender.ui.common.UiMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +54,8 @@ sealed interface FormTarget {
         val end: LocalDateTime? = null,
         val allDay: Boolean = false,
         val prefill: EventFields? = null,
+        /** "Duplizieren" (TE-09): [prefill] is a copy of an event; its reminders stay as they are (no default reminder is added, an empty list stays empty). */
+        val duplicate: Boolean = false,
     ) : FormTarget
 
     /** [scope] is [SeriesScope.ALL] for an event that is not a series; "Nur dieser Termin" locks calendar and recurrence. */
@@ -113,6 +118,14 @@ data class FormState(
     val description: String = "",
     /** The map button works only with a location (TE-03). */
     val canOpenMap: Boolean = false,
+    /** TE-05: the `COLOR` value; null = the calendar colour. */
+    val color: String? = null,
+    /** TE-05: the palette entry the colour stands for (an unknown value from the server shows the nearest one); null for none. */
+    val colorIndex: Int? = null,
+    /** TE-06 */
+    val visibility: EventVisibility = EventVisibility.PUBLIC,
+    /** TE-04: matching earlier locations while typing, at most 5; empty when there is nothing to offer. */
+    val locationSuggestions: List<String> = emptyList(),
     val saving: Boolean = false,
     /** Unsaved changes: back asks "Änderungen verwerfen?" (AN-18). */
     val dirty: Boolean = false,
@@ -158,8 +171,11 @@ class FormModel(
     /** Effects for the screen: collect once. */
     val effects: Flow<FormEffect> = channel.receiveAsFlow()
 
-    val state: StateFlow<FormState> = combine(draft, recurrence.state, platform.calendars) { d, r, calendars -> build(d, r, calendars) }
-        .stateIn(scope, SharingStarted.Eagerly, build(draft.value, recurrence.state.value, platform.calendars.value))
+    private val suggestions = MutableStateFlow<List<String>>(emptyList())
+    private var suggestionJob: Job? = null
+
+    val state: StateFlow<FormState> = combine(draft, recurrence.state, platform.calendars, suggestions) { d, r, calendars, hints -> build(d, r, calendars, hints) }
+        .stateIn(scope, SharingStarted.Eagerly, build(draft.value, recurrence.state.value, platform.calendars.value, suggestions.value))
 
     init {
         scope.launch { load() }
@@ -183,6 +199,8 @@ class FormModel(
         val remindersTouched: Boolean = false,
         val location: String = "",
         val description: String = "",
+        val color: String? = null,
+        val visibility: EventVisibility = EventVisibility.PUBLIC,
         val showErrors: Boolean = false,
         val saving: Boolean = false,
         /** The service refused the last save because of the end: the error shows until a time field changes. */
@@ -219,7 +237,7 @@ class FormModel(
         fun snapshot() = Snapshot(
             title, calendarId, allDay, startDate, endDate,
             if (allDay) null else startTime, if (allDay) null else endTime,
-            reminders, location, description,
+            reminders, location, description, color, visibility,
         )
     }
 
@@ -236,6 +254,8 @@ class FormModel(
         val reminders: List<ReminderSpec>,
         val location: String,
         val description: String,
+        val color: String?,
+        val visibility: EventVisibility,
     )
 
     // ---- Loading ----
@@ -246,8 +266,9 @@ class FormModel(
             when (val t = target) {
                 is FormTarget.New -> {
                     val fields = t.prefill ?: platform.newEventFields(t.start, t.end, t.allDay)
-                    val reminders = fields.reminders.ifEmpty { ReminderOptions.defaults(platform.settings.value, fields.time is EventTime.AllDay) }
-                    val loaded = draftOf(fields.copy(reminders = reminders), zone)
+                    val duplicate = t.duplicate
+                    val reminders = if (duplicate) fields.reminders else fields.reminders.ifEmpty { ReminderOptions.defaults(platform.settings.value, fields.time is EventTime.AllDay) }
+                    val loaded = draftOf(fields.copy(reminders = reminders), zone).copy(remindersTouched = duplicate)
                     originalCalendar = null
                     base = fields
                     val choice = fields.recurrence
@@ -290,6 +311,8 @@ class FormModel(
             reminders = fields.reminders,
             location = fields.location.orEmpty(),
             description = fields.description.orEmpty(),
+            color = fields.color,
+            visibility = fields.visibility,
         )
         return when (val t = fields.time) {
             is EventTime.AllDay -> base.copy(
@@ -319,7 +342,7 @@ class FormModel(
 
     // ---- The state of the screen ----
 
-    private fun build(d: Draft, r: RecurrenceState, calendars: List<CalendarInfo>): FormState {
+    private fun build(d: Draft, r: RecurrenceState, calendars: List<CalendarInfo>, hints: List<String>): FormState {
         val locked = editScope == SeriesScope.THIS
         val selected = calendars.firstOrNull { it.id == d.calendarId }
         return FormState(
@@ -346,6 +369,10 @@ class FormModel(
             location = d.location,
             description = d.description,
             canOpenMap = d.location.isNotBlank(),
+            color = d.color,
+            colorIndex = EventColors.paletteIndexOf(d.color),
+            visibility = d.visibility,
+            locationSuggestions = hints,
             saving = d.saving,
             dirty = isDirty(d),
         )
@@ -374,7 +401,44 @@ class FormModel(
 
     fun setTitle(value: String) = edit { it.copy(title = value) }
 
-    fun setLocation(value: String) = edit { it.copy(location = value) }
+    /** The user typed in the location field: the text changes and the matching earlier locations are looked up (TE-04). */
+    fun setLocation(value: String) {
+        edit { it.copy(location = value) }
+        suggestionJob?.cancel()
+        if (value.isBlank()) {
+            suggestions.value = emptyList()
+            return
+        }
+        suggestionJob = scope.launch {
+            val found = try {
+                platform.locationSuggestions(value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            suggestions.value = found
+        }
+    }
+
+    /** A suggestion was tapped: it becomes the location, the list closes, the map does not open (TE-03, TE-04). */
+    fun chooseLocationSuggestion(text: String) {
+        suggestionJob?.cancel()
+        suggestions.value = emptyList()
+        edit { it.copy(location = text) }
+    }
+
+    /** The location field lost the focus: the suggestions close. */
+    fun dismissLocationSuggestions() {
+        suggestionJob?.cancel()
+        suggestions.value = emptyList()
+    }
+
+    /** TE-05: [value] is a palette `cssName`, or null for the calendar colour. */
+    fun setColor(value: String?) = edit { it.copy(color = value) }
+
+    /** TE-06 */
+    fun setVisibility(value: EventVisibility) = edit { it.copy(visibility = value) }
 
     fun setDescription(value: String) = edit { it.copy(description = value) }
 
@@ -520,6 +584,8 @@ class FormModel(
             description = untouched(d.description, base?.description),
             location = untouched(d.location, base?.location),
             reminders = d.reminders,
+            color = d.color,
+            visibility = d.visibility,
             recurrence = if (editScope == SeriesScope.THIS) RecurrenceChoice.Unchanged else recurrence.choice(isNew),
         )
     }

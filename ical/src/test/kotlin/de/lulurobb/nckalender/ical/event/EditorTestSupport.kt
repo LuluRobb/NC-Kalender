@@ -34,7 +34,7 @@ object EditorTestSupport {
         val parsed = reader.parse(IcsParser.parse(ics), berlin)!!
         val spec = reader.occurrence(parsed, key, berlin)!!
         val content = reader.content(parsed, spec.source, spec.time, berlin, userAddresses)
-        return EventFields(content.title, content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged)
+        return EventFields(content.title, content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged, content.color, content.visibility)
     }
 
     /** The physical lines of the text, a folded line with its continuation lines as one entry (so byte equality is kept). */

@@ -104,6 +104,15 @@ sealed interface UiMessage {
     /** "Erneut versuchen" or "Server-Fassung uebernehmen" on a rejected event failed with an unexpected error (7.7). */
     data object RejectedActionFailed : UiMessage
 
+    /** Sharing an event (TE-10) is not possible: the event is gone or the file could not be written. */
+    data object ShareFailed : UiMessage
+
+    /** KA-04: "Kalender angelegt". */
+    data object CalendarCreated : UiMessage
+
+    /** KA-05: "Kalender gelöscht". */
+    data object CalendarDeleted : UiMessage
+
     companion object {
         const val PLAIN_MILLIS: Long = 4_000
         const val UNDO_MILLIS: Long = 8_000
@@ -142,6 +151,9 @@ fun UiMessage.text(): String = when (this) {
     UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)
     UiMessage.ChangeFailed -> stringResource(R.string.calendar_change_failed)
     UiMessage.RejectedActionFailed -> stringResource(R.string.msg_rejected_action_failed)
+    UiMessage.CalendarCreated -> stringResource(R.string.msg_calendar_created)
+    UiMessage.CalendarDeleted -> stringResource(R.string.msg_calendar_deleted)
+    UiMessage.ShareFailed -> stringResource(R.string.share_failed)
 }
 
 @Composable

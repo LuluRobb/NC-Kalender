@@ -15,6 +15,7 @@ import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.account.RemoteApiAccountRemote
 import de.lulurobb.nckalender.core.account.SetupFlow
 import de.lulurobb.nckalender.core.account.TeardownIncompleteException
+import de.lulurobb.nckalender.core.calendar.CalendarAdminService
 import de.lulurobb.nckalender.core.calendar.CalendarRepository
 import de.lulurobb.nckalender.core.calendar.DefaultCalendarChooser
 import de.lulurobb.nckalender.core.event.EventQueries
@@ -358,8 +359,29 @@ class NcPlatform private constructor(
     /** The calendar list and its settings (KA-01 to KA-03). */
     val calendars: CalendarRepository by lazy { CalendarRepository(store, reminderService) }
 
+    /**
+     * Create, rename, recolour and delete calendars on the server (KA-04 to KA-06, KA-08). Online only; its server calls run
+     * while no sync run is active (the coordinator is the gate, 7.1).
+     */
+    val calendarAdmin: CalendarAdminService by lazy {
+        CalendarAdminService(
+            store = store,
+            accounts = accounts,
+            auth = accountService,
+            davFactory = RemoteDavClientFactory(remoteApis, xmlParsers),
+            connectivity = connectivity,
+            reminders = reminderService,
+            scheduler = syncScheduler,
+            gate = coordinator,
+            time = time,
+        )
+    }
+
     /** The queries of the views and the event detail (AN-04, TE-14). */
     val eventQueries: EventQueries by lazy { EventQueries(store, materializer, reader, time) }
+
+    /** The search over all events (SU-01, SU-02). */
+    val eventSearch: de.lulurobb.nckalender.core.search.EventSearch by lazy { de.lulurobb.nckalender.core.search.EventSearch(store) }
 
     private val chooser: DefaultCalendarChooser by lazy { DefaultCalendarChooser(store) }
 
@@ -446,7 +468,19 @@ class NcPlatform private constructor(
         cleanUpUpdateCache = { cleanUpUpdateCache() },
         completePendingTeardown = { accountTeardown.completePendingTeardown() },
         openDatabase = { withContext(Dispatchers.IO) { store.database } },
-        refreshReminders = { withContext(Dispatchers.IO) { reminderService.refreshAndSchedule() } },
+        refreshReminders = {
+            withContext(Dispatchers.IO) {
+                // S2-1 TE-05: rows written before schema version 2 get their event colour once.
+                try {
+                    materializer.backfillEventColors()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Colours stay missing until the next change of the object; the start goes on.
+                }
+                reminderService.refreshAndSchedule()
+            }
+        },
         applySyncInterval = { applySyncIntervalIfAccount() },
         recheckRemoteWipe = { accountService.recheckRemoteWipe() },
         checkForUpdate = { updateService.checkOnStart() },

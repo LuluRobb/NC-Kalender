@@ -11,6 +11,7 @@ import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.zone.VTimeZoneBuilder
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import java.time.Instant
@@ -97,6 +98,8 @@ class NewEventBuilder(
         times.properties.forEach { event.addProperty(it) }
         fields.location?.takeIf { it.isNotEmpty() }?.let { event.setText("LOCATION", it) }
         fields.description?.takeIf { it.isNotEmpty() }?.let { event.setText("DESCRIPTION", it) }
+        fields.color?.trim()?.takeIf { it.isNotEmpty() }?.let { event.addProperty(IcsProperty("COLOR", value = it)) }
+        if (fields.visibility != EventVisibility.PUBLIC) event.addProperty(IcsProperty("CLASS", value = fields.visibility.icsValue))
         val choice = fields.recurrence
         if (choice is RecurrenceChoice.Set) {
             event.addProperty(IcsProperty("RRULE", value = RecurrenceCodec.format(choice.spec, times.seriesStart)))

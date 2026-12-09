@@ -373,6 +373,80 @@ internal class OkHttpDavClient(
         }
     }
 
+    // ---- calendar management (KA-04, KA-05, KA-08) ----
+
+    /**
+     * A calendar collection href: canonical, with trailing slash, exactly `<...>/remote.php/dav/calendars/<user>/<calendar>/`.
+     * The home itself, objects and anything else are refused, so a wrong argument can never delete the calendar home.
+     */
+    private fun collectionHref(href: String): String? {
+        val normalized = canon(href)
+        if (!normalized.endsWith("/")) return null
+        val rest = normalized.substringAfter(CALENDARS_ROOT, missingDelimiterValue = "")
+        val segments = rest.trimEnd('/').split('/')
+        return normalized.takeIf { rest.isNotEmpty() && segments.size == 2 && segments.all { it.isNotEmpty() } }
+    }
+
+    override suspend fun createCalendar(calendarHref: String, displayName: String, colorRgb: Int): DavResult<MkcalendarOutcome> = guarded {
+        val href = collectionHref(calendarHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val request = Request.Builder().url(urlOf(href))
+            .method("MKCALENDAR", DavRequests.mkcalendar(displayName, colorRgb).toRequestBody(XML))
+            .header("Accept", "application/xml")
+            .build()
+        client.perform(request) { response ->
+            when {
+                response.isSuccessful -> DavResult.Ok(MkcalendarOutcome.Created)
+                response.code == 405 || response.code == 409 -> DavResult.Ok(MkcalendarOutcome.NameTaken)
+                else -> DavResult.Failed(failureOf(response))
+            }
+        }
+    }
+
+    override suspend fun updateCalendar(calendarHref: String, displayName: String?, colorRgb: Int?): DavResult<Unit> = guarded {
+        val href = collectionHref(calendarHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        if (displayName == null && colorRgb == null) return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val request = Request.Builder().url(urlOf(href))
+            .method("PROPPATCH", DavRequests.proppatchCalendar(displayName, colorRgb).toRequestBody(XML))
+            .header("Accept", "application/xml")
+            .build()
+        client.perform(request) { response ->
+            when {
+                response.code == 207 -> {
+                    val statuses = ArrayList<Int>()
+                    when (val read = streamMultistatus(response) { r -> statuses += r.propstats.map { it.status }; r.status?.let { statuses += it } }) {
+                        is DavResult.Failed -> read
+                        is DavResult.Ok -> proppatchResult(statuses)
+                    }
+                }
+                response.isSuccessful -> DavResult.Ok(Unit)
+                else -> DavResult.Failed(failureOf(response))
+            }
+        }
+    }
+
+    /** All statuses 2xx: done. A 403 anywhere: Forbidden. Else the first failed status. An answer without any status is unreadable. */
+    private fun proppatchResult(statuses: List<Int>): DavResult<Unit> {
+        if (statuses.isEmpty()) return failed(ProtocolIssue.MISSING_FIELD)
+        if (statuses.all { it in 200..299 }) return DavResult.Ok(Unit)
+        if (403 in statuses) return DavResult.Failed(RemoteFailure.Forbidden)
+        // 424 (failed dependency) only says "not done because of another property"; report the cause if there is one.
+        val bad = statuses.firstOrNull { it !in 200..299 && it != 424 } ?: 424
+        if (bad == 0) return failed(ProtocolIssue.UNREADABLE)
+        return DavResult.Failed(if (bad >= 500) RemoteFailure.ServerError(bad) else RemoteFailure.Rejected(bad))
+    }
+
+    override suspend fun deleteCalendar(calendarHref: String): DavResult<DeleteOutcome> = guarded {
+        val href = collectionHref(calendarHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val request = Request.Builder().url(urlOf(href)).delete().build()
+        client.perform(request) { response ->
+            when {
+                response.code == 404 -> DavResult.Ok(DeleteOutcome.NotFound)
+                response.isSuccessful -> DavResult.Ok(DeleteOutcome.Deleted)
+                else -> DavResult.Failed(failureOf(response))
+            }
+        }
+    }
+
     /** A stored ETag that cannot go into a header: this one object cannot be written, the run goes on (per-object failure). */
     private fun unsendableEtag() = DavResult.Failed(RemoteFailure.Rejected(400))
 
@@ -463,6 +537,7 @@ internal class OkHttpDavClient(
         val CALENDAR = "text/calendar; charset=utf-8".toMediaType()
         const val MAX_XML_BYTES = 32L * 1024 * 1024
         const val MAX_ERROR_BYTES = 64L * 1024
+        const val CALENDARS_ROOT = "/remote.php/dav/calendars/"
         val documentIssues = setOf(
             ProtocolIssue.UNREADABLE, ProtocolIssue.TOO_LARGE, ProtocolIssue.MISSING_FIELD, ProtocolIssue.TRUNCATED,
             ProtocolIssue.FOREIGN_HREF, ProtocolIssue.INVALID_HREF, ProtocolIssue.MALFORMED_EXCHANGE, ProtocolIssue.ENCODING,

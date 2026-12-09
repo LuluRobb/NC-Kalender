@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.core.store.ObjectState
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.ical.event.EventContent
 import de.lulurobb.nckalender.ical.event.EventReader
+import de.lulurobb.nckalender.ical.event.EventSharing
 import de.lulurobb.nckalender.ical.text.IcsComponent
 import de.lulurobb.nckalender.ical.text.IcsParser
 import de.lulurobb.nckalender.model.CalendarInfo
@@ -18,6 +19,9 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.EventDetail
+import de.lulurobb.nckalender.model.event.EventVisibility
+import de.lulurobb.nckalender.model.event.LocationSuggestions
+import de.lulurobb.nckalender.model.event.LocationUse
 import de.lulurobb.nckalender.store.db.NcDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -176,6 +180,37 @@ class EventQueries(
         }
     }
 
+    /**
+     * The location suggestions for [input] (TE-04): locations of stored events, ranked by [LocationSuggestions]. Local only. Empty for a blank input.
+     */
+    suspend fun locationSuggestions(input: String): List<String> =
+        if (input.isBlank()) {
+            emptyList()
+        } else {
+            withContext(store.ioDispatcher) {
+                val uses = database.calendarObjectQueries.selectLocationUses().executeAsList()
+                    .map { LocationUse(it.location.orEmpty(), it.uses.toInt(), it.latest ?: 0L) }
+                LocationSuggestions.suggest(input, uses)
+            }
+        }
+
+    /**
+     * The text of the object of [ref] as a file to share (TE-10, [EventSharing]), or null if the event is not there or unreadable.
+     */
+    suspend fun shareIcs(ref: OccurrenceRef): String? =
+        withContext(store.ioDispatcher) {
+            val obj = store.storedObject(ref.objectId)
+            if (obj == null || obj.deleted || obj.component != ComponentType.VEVENT) {
+                null
+            } else {
+                try {
+                    store.objectContent(ref.objectId)?.let { EventSharing.icsFor(it) }
+                } catch (_: ObjectContentUnavailableException) {
+                    null
+                }
+            }
+        }
+
     /** The organizer of an invitation as the detail names it: the `CN`, else the address without `mailto:` (null if there is none). */
     private fun organizerName(event: IcsComponent, master: IcsComponent): String? {
         val organizer = event.property("ORGANIZER") ?: master.property("ORGANIZER") ?: return null
@@ -195,6 +230,8 @@ class EventQueries(
             title = if (override.property("SUMMARY") == null) master.property("SUMMARY")?.text().orEmpty() else content.title,
             description = if (override.property("DESCRIPTION") == null) master.property("DESCRIPTION")?.text()?.takeIf { it.isNotEmpty() } else content.description,
             location = if (override.property("LOCATION") == null) master.property("LOCATION")?.text()?.takeIf { it.isNotEmpty() } else content.location,
+            color = if (override.property("COLOR") == null) master.property("COLOR")?.value?.trim()?.takeIf { it.isNotEmpty() } else content.color,
+            visibility = if (override.property("CLASS") == null) EventVisibility.fromIcs(master.property("CLASS")?.value) else content.visibility,
         )
 
     private companion object {

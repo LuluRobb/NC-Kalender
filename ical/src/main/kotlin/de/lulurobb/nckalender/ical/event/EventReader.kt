@@ -15,6 +15,7 @@ import de.lulurobb.nckalender.ical.text.IcsProperty
 import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.EventVisibility
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -225,6 +226,8 @@ class EventReader(
             isRecurring = RecurrenceCodec.isRecurring(parsed.master),
             isInvitation = Invitations.isInvitation(source, userAddresses, fallback = parsed.master),
             isCancelled = isCancelled(source),
+            color = source.property("COLOR")?.value?.trim()?.takeIf { it.isNotEmpty() },
+            visibility = EventVisibility.fromIcs(source.property("CLASS")?.value),
         )
     }
 

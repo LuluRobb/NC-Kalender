@@ -372,6 +372,23 @@ class OccurrenceMaterializer(
             Computed(null, emptyList(), true)
         }
 
+    /**
+     * TE-05: rebuilds the event objects whose text has a COLOR line but whose rows carry no colour (rows written before schema
+     * version 2). Cheap when there is nothing to do; call it once at start. Returns the number of objects rebuilt.
+     */
+    fun backfillEventColors(): Int {
+        var count = 0
+        for (batch in occurrences.objectsMissingEventColor().executeAsList().chunked(REBUILD_BATCH)) {
+            val done: Int = database.transactionWithResult {
+                val window = windowOrCreate()
+                val addresses = userAddresses()
+                batch.count { rebuildFromStore(ObjectId(it), window, addresses) }
+            }
+            count += done
+        }
+        return count
+    }
+
     private fun rebuildFromStore(id: ObjectId, window: ExpansionWindow, addresses: Collection<String>): Boolean {
         val text = readContent(id) ?: return false
         materialize(id, text, window, addresses)
@@ -402,6 +419,7 @@ class OccurrenceMaterializer(
         val summary: String?,
         val location: String?,
         val isOverride: Boolean,
+        val color: String? = null,
     )
 
     /** The rows of [specs] (cancelled overrides are already left out by the expander). May throw for hostile content; callers guard. */
@@ -420,6 +438,8 @@ class OccurrenceMaterializer(
         val own = spec.source !== master
         val summary = if (own) spec.source.property("SUMMARY")?.text() else null
         val location = if (own) spec.source.property("LOCATION")?.text() else null
+        // TE-05: an override without its own COLOR shows the colour of the series.
+        val color = (spec.source.property("COLOR") ?: master.property("COLOR"))?.value?.trim()?.takeIf { it.isNotEmpty() }
         val key = spec.recurrenceKey
         return when (val time = spec.time) {
             is EventTime.AllDay -> {
@@ -427,7 +447,7 @@ class OccurrenceMaterializer(
                 val end = time.endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 Row(
                     key, start, maxOf(start, end), true, time.start.toEpochDay(), maxOf(time.start.toEpochDay(), time.endInclusive.toEpochDay()),
-                    zoneDependent = true, zoneId = null, summary = summary, location = location, isOverride = spec.isOverride,
+                    zoneDependent = true, zoneId = null, summary = summary, location = location, isOverride = spec.isOverride, color = color,
                 )
             }
             is EventTime.Timed -> {
@@ -439,7 +459,7 @@ class OccurrenceMaterializer(
                 val dependent = time.zoneId == null || (fallback && time.zoneId == zone.id)
                 Row(
                     key, time.start.toEpochMilli(), time.end.toEpochMilli(), false, startDay, maxOf(startDay, endDay),
-                    zoneDependent = dependent, zoneId = time.zoneId, summary = summary, location = location, isOverride = spec.isOverride,
+                    zoneDependent = dependent, zoneId = time.zoneId, summary = summary, location = location, isOverride = spec.isOverride, color = color,
                 )
             }
         }
@@ -452,6 +472,7 @@ class OccurrenceMaterializer(
                 allDay = row.allDay, startDay = row.startDay, endDay = row.endDay, zoneDependent = row.zoneDependent,
                 zoneId = row.zoneId, summary = row.summary, location = row.location, isOverride = row.isOverride,
             )
+            if (row.color != null) occurrences.setOccurrenceColor(eventColor = row.color, objectId = id.value, recurrenceKey = row.key)
         }
     }
 

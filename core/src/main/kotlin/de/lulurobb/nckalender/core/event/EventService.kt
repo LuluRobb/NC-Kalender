@@ -39,7 +39,9 @@ import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
+import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
@@ -218,6 +220,40 @@ class EventService(
                 null
             } else {
                 fieldsOf(occurrence.inherited, calendar.id).also { bases.put(ref, scope, it) }
+            }
+        }
+
+    /**
+     * The values of the form "new event" for "Duplizieren" (TE-09): the occurrence [ref] as the detail shows it, as a new event: the same
+     * title, time, description, location, reminders (silent kept alarms are left out), recurrence (a rule the form cannot show becomes none),
+     * colour and visibility. No attendees, no organizer and a new UID come from creating it (nothing else is copied). The calendar is the one of the
+     * event if it takes new events, else the preselected one. Allowed for events the user may only read, too: the copy is a new event. Nothing is
+     * saved here. Null if the occurrence does not exist or is cancelled.
+     */
+    suspend fun fieldsForDuplicate(ref: OccurrenceRef): EventFields? =
+        withContext(store.ioDispatcher) {
+            val zone = time.zone()
+            val obj = store.storedObject(ref.objectId)
+            val text = obj?.let { readText(it.id) }
+            val parsed = text?.let { parse(it, zone) }
+            val occurrence = parsed?.let { occurrenceOf(it, ref.recurrenceKey, zone, userAddresses()) }
+            if (obj == null || obj.deleted || obj.component != ComponentType.VEVENT || occurrence == null || occurrence.content.isCancelled) {
+                null
+            } else {
+                val content = occurrence.inherited
+                val calendar = if (target(obj.calendarId)?.takesNewObjects == true) obj.calendarId else chooser.choose() ?: NO_CALENDAR
+                val rule = content.recurrence
+                EventFields(
+                    title = content.title,
+                    time = content.time,
+                    calendarId = calendar,
+                    description = content.description,
+                    location = content.location,
+                    reminders = content.reminders.filter { it !is ReminderSpec.Kept },
+                    recurrence = if (rule is RecurrenceInfo.Representable) RecurrenceChoice.Set(rule.spec) else RecurrenceChoice.None,
+                    color = content.color,
+                    visibility = content.visibility,
+                )
             }
         }
 
@@ -433,6 +469,8 @@ class EventService(
             location = content.location,
             reminders = content.reminders,
             recurrence = RecurrenceChoice.Unchanged,
+            color = content.color,
+            visibility = content.visibility,
         )
 
     /** One occurrence as read: [content] as the editor sees it, [inherited] as the detail shows it (an override takes missing fields from the series). */
@@ -454,6 +492,8 @@ class EventService(
             title = if (override.property("SUMMARY") == null) master.property("SUMMARY")?.text().orEmpty() else content.title,
             description = if (override.property("DESCRIPTION") == null) master.property("DESCRIPTION")?.text()?.takeIf { it.isNotEmpty() } else content.description,
             location = if (override.property("LOCATION") == null) master.property("LOCATION")?.text()?.takeIf { it.isNotEmpty() } else content.location,
+            color = if (override.property("COLOR") == null) master.property("COLOR")?.value?.trim()?.takeIf { it.isNotEmpty() } else content.color,
+            visibility = if (override.property("CLASS") == null) EventVisibility.fromIcs(master.property("CLASS")?.value) else content.visibility,
         )
 
     // ---- create ----
@@ -545,6 +585,8 @@ class EventService(
             location = pick(base.location, user.location, current.location),
             reminders = mergeReminders(base.reminders, user.reminders, current.reminders),
             recurrence = user.recurrence,
+            color = pick(base.color, user.color, current.color),
+            visibility = pick(base.visibility, user.visibility, current.visibility),
         )
 
     private fun <T> pick(base: T, user: T, current: T): T = if (user == base) current else user

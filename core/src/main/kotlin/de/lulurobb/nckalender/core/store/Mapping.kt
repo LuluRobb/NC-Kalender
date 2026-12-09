@@ -13,6 +13,7 @@ import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.event.EventColors
 import de.lulurobb.nckalender.model.sync.Notice
 import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.model.sync.SyncProblem
@@ -113,7 +114,7 @@ internal fun SelectInRange.toOccurrence(): Occurrence =
         } else {
             EventTime.Timed(Instant.ofEpochMilli(start_utc), Instant.ofEpochMilli(end_utc), zone_id)
         },
-        color = color_override?.toArgb() ?: server_color?.toArgb() ?: CalendarPalette.colorFor(calendar_id),
+        color = EventColors.displayArgb(event_color) ?: color_override?.toArgb() ?: server_color?.toArgb() ?: CalendarPalette.colorFor(calendar_id),
         isRecurring = is_recurring,
         readOnly = !can_modify || is_invitation,
         hasConflict = state == ObjectState.CONFLICT.name,

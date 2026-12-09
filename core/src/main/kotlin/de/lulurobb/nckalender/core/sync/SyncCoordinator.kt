@@ -57,7 +57,7 @@ class SyncCoordinator(
     private val connectivity: ConnectivityMonitor,
     private val time: TimeSource,
     private val scope: CoroutineScope,
-) : SyncControl {
+) : SyncControl, SyncGate {
 
     private val mutex = Mutex()
     private val pending = AtomicReference<SyncTrigger?>(null)
@@ -114,6 +114,12 @@ class SyncCoordinator(
     override fun block() {
         blocked.set(true)
     }
+
+    /**
+     * KA-04, KA-05: runs [block] while no sync run is active and none can start (7.1, requests one after another). A run that
+     * is active is waited for; runs requested meanwhile start after [block]. Must not be called from inside a run.
+     */
+    override suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
 
     override fun unblock() {
         blocked.set(false)

@@ -242,3 +242,9 @@ FROM calendar_object o
 JOIN calendar c ON c.id = o.calendar_id
 WHERE o.state = 'REJECTED'
 ORDER BY o.updated_at, o.id;
+
+-- TE-04: the locations used by events, with their use count and the latest start (a local query, no network). Ranking is done by the caller.
+selectLocationUses:
+SELECT location, COUNT(*) AS uses, MAX(COALESCE(first_start_utc, 0)) AS latest FROM calendar_object
+WHERE component = 'VEVENT' AND deleted = 0 AND location IS NOT NULL AND location <> ''
+GROUP BY location;

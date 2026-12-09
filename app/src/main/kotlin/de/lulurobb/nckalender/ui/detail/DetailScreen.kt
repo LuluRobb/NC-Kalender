@@ -20,6 +20,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,11 +32,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcColorDot
+import de.lulurobb.nckalender.ui.components.NcDropdownMenu
+import de.lulurobb.nckalender.ui.components.NcMenuItem
 import de.lulurobb.nckalender.ui.components.NcFooterBar
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcIconButton
@@ -59,8 +66,7 @@ class DetailScreenTexts(
 )
 
 /**
- * The event detail (TE-08, DESIGN 5.7 and 5.8): back arrow and the edit pencil in the bar (only [DetailView.canEdit], no
- * "Mehr" menu in the MVP), the colour strip of the calendar, the title 28/700, notices (read-only, conflict, not
+ * The event detail (TE-08, DESIGN 5.7 and 5.8): back arrow, the edit pencil (only [DetailView.canEdit]) and the "Mehr" menu with "Duplizieren" and "Teilen" (TE-09, TE-10) in the bar, the colour strip of the calendar, the title 28/700, notices (read-only, conflict, not
  * uploaded), the group with time, recurrence, calendar and location with its map button, the reminders, the description,
  * and the footer "Termin löschen" (only [DetailView.canDelete]). The content scrolls under the translucent bar. Stateless:
  * the route passes the state and the actions.
@@ -76,9 +82,13 @@ fun DetailScreen(
     onResolveConflict: () -> Unit,
     onOpenSyncDetails: () -> Unit,
     modifier: Modifier = Modifier,
+    onDuplicate: () -> Unit = {},
+    onShare: () -> Unit = {},
+    moreMenuOpen: Boolean = false,
 ) {
     val colors = NcTheme.colors
     val view = state.view
+    var menuOpen by rememberSaveable { mutableStateOf(moreMenuOpen) }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val footer = view?.canDelete == true
@@ -99,6 +109,15 @@ fun DetailScreen(
             actions = {
                 if (view?.canEdit == true) {
                     NcIconButton(NcIcons.Edit, stringResource(R.string.cd_edit), onEdit, tint = colors.accentInk, enabled = !state.busy)
+                }
+                if (view != null) {
+                    Box {
+                        NcIconButton(NcIcons.More, stringResource(R.string.detail_more), { menuOpen = true }, enabled = !state.busy)
+                        NcDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            NcMenuItem(stringResource(R.string.detail_more_duplicate), { menuOpen = false; onDuplicate() }, icon = NcIcons.Copy)
+                            NcMenuItem(stringResource(R.string.detail_more_share), { menuOpen = false; onShare() }, icon = NcIcons.Share)
+                        }
+                    }
                 }
             },
         )
@@ -129,7 +148,7 @@ private fun DetailContent(
     onOpenSyncDetails: () -> Unit,
 ) {
     val colors = NcTheme.colors
-    val stripColor = view.calendar.color?.let { Color(it) } ?: colors.label3
+    val stripColor = (view.eventColor ?: view.calendar.color)?.let { Color(it) } ?: colors.label3
     Box(Modifier.fillMaxWidth().height(4.dp).background(stripColor))
     Text(
         text = view.title.ifBlank { stringResource(R.string.event_untitled) },
@@ -232,6 +251,16 @@ private fun InfoGroup(view: DetailView, texts: DetailScreenTexts, onOpenMap: (St
                 },
             ) {
                 SelectionContainer { Text(location, style = NcTheme.type.body, color = colors.label) }
+            }
+        }
+        if (view.visibility != EventVisibility.PUBLIC) {
+            NcRowDivider()
+            DetailRow(icon = NcIcons.Eye) {
+                Text(
+                    stringResource(if (view.visibility == EventVisibility.BUSY) R.string.detail_visibility_busy else R.string.detail_visibility_private),
+                    style = NcTheme.type.body,
+                    color = colors.label,
+                )
             }
         }
     }

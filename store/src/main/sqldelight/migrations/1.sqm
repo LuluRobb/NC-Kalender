@@ -1,0 +1,4 @@
+-- Migration 1 to 2 (stage 2). Every statement is independent and additive; other packages append below.
+
+-- S2-1, TE-05: own colour of an event (COLOR as written); the rows written before get it by a one-time rebuild at start.
+ALTER TABLE occurrence ADD COLUMN event_color TEXT;

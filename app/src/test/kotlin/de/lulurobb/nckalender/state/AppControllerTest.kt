@@ -90,8 +90,10 @@ class AppControllerTest {
     }
 
     @Test
-    fun `the search tab does nothing`() = withController { controller, _ ->
+    fun `SU-01 the search tab can be selected and back returns to the calendar`() = withController { controller, _ ->
         controller.selectTab(MainTab.SEARCH)
+        assertEquals(AppRoute.Main(MainTab.SEARCH, null), controller.route)
+        assertTrue(controller.onBack())
         assertEquals(MainTab.CALENDAR, controller.state.value.tab)
     }
 

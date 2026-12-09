@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -13,6 +14,8 @@ import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.MainTab
 import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
+import de.lulurobb.nckalender.ui.calendars.CalendarSettingsRoute
+import de.lulurobb.nckalender.ui.calendars.NewCalendarRoute
 import de.lulurobb.nckalender.ui.components.NavItem
 import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
@@ -23,6 +26,7 @@ import de.lulurobb.nckalender.ui.importing.ImportRoute
 import de.lulurobb.nckalender.ui.settings.LicenseDetailRoute
 import de.lulurobb.nckalender.ui.settings.LicensesRoute
 import de.lulurobb.nckalender.ui.settings.SettingsTabRoute
+import de.lulurobb.nckalender.ui.search.SearchRoute
 import de.lulurobb.nckalender.ui.setup.SetupRoute
 
 /**
@@ -31,8 +35,9 @@ import de.lulurobb.nckalender.ui.setup.SetupRoute
  *
  * - Setup steps: [SetupRoute]; back and "Später" go through the controller (a left re-login returns to the main view).
  * - Main view: the calendar tab ([CalendarRoute] with the sync hint and its clock, plus button, drawer, detail and form)
- *   or the settings tab ([SettingsTabRoute]), with the navigation bar (AN-16; "Suche" has no function in the MVP).
+ *   or the settings tab ([SettingsTabRoute]), with the navigation bar (AN-16).
  * - Detail, form and recurrence: [EventRoute]; licences: [LicensesRoute], [LicenseDetailRoute].
+ * - Calendar settings and "Neuer Kalender" (KA-04 to KA-08): [CalendarSettingsRoute], [NewCalendarRoute].
  * - Import of a picked `.ics` file: [ImportRoute] of the import package (IM-01 to IM-05).
  * - [onImportFile] opens the system file picker from the drawer entry ".ics-Datei importieren" (IM-05).
  */
@@ -63,6 +68,8 @@ fun AppContent(
             }
             AppRoute.Licenses -> LicensesRoute(screens.settings, controller)
             is AppRoute.LicenseDetail -> LicenseDetailRoute(route.id, screens.settings, controller)
+            is AppRoute.CalendarSettings -> CalendarSettingsRoute(route.id, screens.calendarAdmin, controller)
+            AppRoute.NewCalendar -> NewCalendarRoute(screens.calendarAdmin, controller)
         }
     }
 }
@@ -79,6 +86,14 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
     Box(Modifier.fillMaxSize()) {
         if (route.tab == MainTab.SETTINGS) {
             SettingsTabRoute(route.settingsPage, screens.settings, controller, barHeight)
+        } else if (route.tab == MainTab.SEARCH) {
+            SearchRoute(
+                model = screens.search,
+                zone = screens.events.zone(),
+                now = remember { java.time.Instant.now() },
+                bottomBarHeight = barHeight,
+                onOpenDetail = screens.events::openDetail,
+            )
         } else {
             val hint by screens.syncHint.collectAsState()
             CalendarRoute(

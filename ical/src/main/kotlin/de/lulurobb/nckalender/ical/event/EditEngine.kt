@@ -22,6 +22,7 @@ import de.lulurobb.nckalender.ical.zone.VTimeZoneReader
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.model.event.Frequency
 import de.lulurobb.nckalender.model.event.MonthlyMode
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
@@ -85,7 +86,24 @@ internal class EditEngine(
         changed = locationChanged or changed
         changed = applyText(target, "DESCRIPTION", old.description, fields.description) or changed
         changed = applyAlarms(target, old.alarms, fields.reminders, old.time is EventTime.AllDay) or changed
+        changed = applyColor(target, old.color, fields.color) or changed
+        changed = applyVisibility(target, old.visibility, fields.visibility) or changed
         return changed
+    }
+
+    /** TE-05: `COLOR` set or removed; an unchanged value (also one this app does not offer) is never rewritten (TE-13). */
+    private fun applyColor(target: IcsComponent, old: String?, new: String?): Boolean {
+        val after = new?.trim()?.takeIf { it.isNotEmpty() }
+        if (old == after) return false
+        if (after == null) target.removeProperties("COLOR") else target.setProperty(IcsProperty("COLOR", value = after))
+        return true
+    }
+
+    /** TE-06: `CLASS` written for BUSY and PRIVATE, removed for PUBLIC (the default). An unknown stored value counts as public and stays. */
+    private fun applyVisibility(target: IcsComponent, old: EventVisibility, new: EventVisibility): Boolean {
+        if (old == new) return false
+        if (new == EventVisibility.PUBLIC) target.removeProperties("CLASS") else target.setProperty(IcsProperty("CLASS", value = new.icsValue))
+        return true
     }
 
     private fun applyText(target: IcsComponent, name: String, old: String?, new: String?): Boolean {
@@ -783,7 +801,8 @@ internal class EditEngine(
         fun fieldsDiffer(old: EventContent, fields: EventFields): Boolean {
             fun norm(text: String?) = (text ?: "").replace("\r\n", "\n").replace("\r", "\n")
             return !sameTime(old.time, fields.time) || old.title != fields.title || norm(old.location) != norm(fields.location) ||
-                norm(old.description) != norm(fields.description) || old.reminders != fields.reminders
+                norm(old.description) != norm(fields.description) || old.reminders != fields.reminders ||
+                old.color != fields.color?.trim()?.takeIf { it.isNotEmpty() } || old.visibility != fields.visibility
         }
 
         fun weekdayCode(day: DayOfWeek): String = day.name.substring(0, 2)

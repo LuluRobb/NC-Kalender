@@ -1,5 +1,7 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.CalendarActionResult
+import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.EventTime
@@ -16,6 +18,7 @@ import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.sync.Notice
@@ -27,6 +30,7 @@ import de.lulurobb.nckalender.model.update.UpdateState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import java.time.Instant
 import java.time.LocalDateTime
 
@@ -70,6 +74,13 @@ interface AppPlatform {
 
     fun eventDetail(ref: OccurrenceRef): Flow<EventDetail?>
 
+    /**
+     * The search over all events of the visible calendars, past and future, in title, location and description (SU-01): a flow of
+     * the hits for [query] ordered by start; it follows changes of the data. A query shorter than 2 characters gives no hits.
+     * Maps to `EventSearch.search`. Additive: the default finds nothing.
+     */
+    fun searchEvents(query: String): Flow<SearchResult> = flowOf(SearchResult.EMPTY)
+
     fun conflicts(): Flow<List<ConflictView>>
 
     fun rejectedEvents(): Flow<List<RejectedEvent>>
@@ -80,6 +91,18 @@ interface AppPlatform {
     suspend fun newEventFields(start: LocalDateTime?, end: LocalDateTime?, allDay: Boolean): EventFields
 
     suspend fun fieldsForEdit(ref: OccurrenceRef, scope: SeriesScope): EventFields?
+
+    /**
+     * The values of the form "new event" for "Duplizieren" (TE-09): a copy of [ref] with its recurrence, reminders, colour and visibility, without
+     * attendees; saved only from the form. Maps to `EventService.fieldsForDuplicate`. Additive: the default gives no copy.
+     */
+    suspend fun fieldsForDuplicate(ref: OccurrenceRef): EventFields? = null
+
+    /** Location suggestions for the text typed so far (TE-04), from locations used before; local only, at most 5. Maps to `EventQueries.locationSuggestions`. */
+    suspend fun locationSuggestions(input: String): List<String> = emptyList()
+
+    /** The iCalendar text to share for [ref] (TE-10: the event or series with overrides, without personal alarms), null if unknown. Maps to `EventQueries.shareIcs`. */
+    suspend fun shareIcs(ref: OccurrenceRef): String? = null
 
     /**
      * The scopes the series question offers (WH-05); [dayShift] true when a gesture moved the event to another day.
@@ -111,6 +134,23 @@ interface AppPlatform {
 
     /** [color] null removes the colour override of this device (KA-03). */
     fun setCalendarColor(id: CalendarId, color: Int?)
+
+    // ---- Calendar management (KA-04 to KA-06, KA-08; stage 2). Online only, nothing is queued. Maps to CalendarAdminService. ----
+
+    /** Creates a calendar on the server ([color] 0xRRGGBB, alpha ignored); it appears in [calendars] once DONE. Default FAILED. */
+    suspend fun createCalendar(name: String, color: Int): CalendarActionResult = CalendarActionResult.FAILED
+
+    /** Renames an own calendar on the server (KA-04). Default FAILED. */
+    suspend fun renameCalendar(id: CalendarId, name: String): CalendarActionResult = CalendarActionResult.FAILED
+
+    /** Sets the colour of an own calendar on the server and drops the device colour (KA-08). Default FAILED. */
+    suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult = CalendarActionResult.FAILED
+
+    /** Name and number of changes not uploaded yet, for the delete confirmation (KA-05); null if gone. Default null. */
+    suspend fun calendarDeleteInfo(id: CalendarId): CalendarDeleteInfo? = null
+
+    /** Deletes an own calendar on the server and then here, with all its events (KA-05). Default FAILED. */
+    suspend fun deleteCalendar(id: CalendarId): CalendarActionResult = CalendarActionResult.FAILED
 
     // ---- Import (IM-02 to IM-05) ----
 

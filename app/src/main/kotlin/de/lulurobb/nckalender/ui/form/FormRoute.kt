@@ -73,6 +73,10 @@ fun FormRoute(
                 }
             },
             onDescription = model::setDescription,
+            onColor = model::setColor,
+            onVisibility = model::setVisibility,
+            onLocationSuggestion = model::chooseLocationSuggestion,
+            onLocationFocusLost = model::dismissLocationSuggestions,
         )
     }
     FormScreen(state = state, texts = texts, today = today(), actions = actions, modifier = modifier)

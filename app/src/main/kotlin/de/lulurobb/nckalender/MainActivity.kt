@@ -54,8 +54,8 @@ import de.lulurobb.nckalender.ui.theme.ThemeBootstrap
 import de.lulurobb.nckalender.ui.theme.isDarkTheme
 import de.lulurobb.nckalender.wiring.AppContent
 import de.lulurobb.nckalender.wiring.StartupScreen
-import de.lulurobb.nckalender.wiring.openOccurrenceRef
 import de.lulurobb.nckalender.wiring.startupScreen
+import de.lulurobb.nckalender.widget.widgetTargetOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -77,8 +77,9 @@ import kotlinx.coroutines.launch
  * - **Lifecycle (9.2).** `ON_START` asks for a sync if one is due (7.9) and lets a kept series change ask its question;
  *   `ON_RESUME` delivers due reminders, reads the permissions and the clock again (8.5, ER-07, AN-13); `ON_STOP` (not for a
  *   rotation) ends a selection by the background rule.
- * - **Notification tap (ER-04).** `OPEN_OCCURRENCE` in [onCreate] (not again after a rotation) and [onNewIntent] opens
- *   the detail of that occurrence (not for an intent restored from the recent apps list).
+ * - **Notification tap (ER-04) and widget tap (WI-04).** `OPEN_OCCURRENCE` in [onCreate] (not again after a rotation) and
+ *   [onNewIntent] opens the detail of that occurrence, `OPEN_DAY` the day view and `OPEN_MONTH` the month view of the widgets
+ *   (not for an intent restored from the recent apps list); the contract is `WidgetTarget`.
  * - **Login browser (KO-02).** The setup screens open the login page in a Custom Tab ([LocalLoginBrowser]).
  * - **Import (IM-05).** The drawer entry opens the system file picker (`text/calendar`, any file as fallback); the picked
  *   file goes to [onImportPicked] and the import screen.
@@ -154,8 +155,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val extras = runCatching { intent.extras }.getOrNull()
-        val ref = openOccurrenceRef(intent.action) { key -> runCatching { extras?.get(key) }.getOrNull() } ?: return
-        viewModel.screens.openOccurrence(ref)
+        val target = widgetTargetOf(intent.action) { key -> runCatching { extras?.get(key) }.getOrNull() } ?: return
+        viewModel.screens.openTarget(target)
     }
 
     override fun onStart() {

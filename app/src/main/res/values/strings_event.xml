@@ -281,4 +281,27 @@
     <string name="rec_sum_list_comma">%1$s, %2$s</string>
     <string name="rec_sum_until">%1$s, bis %2$s</string>
     <string name="rec_sum_count">%1$s, %2$d-mal</string>
+
+    <!-- Stage 2, S2-1: own colour (TE-05), visibility (TE-06), location suggestions (TE-04), more menu, duplicate and share (TE-09, TE-10) -->
+    <string name="form_color">Farbe</string>
+    <string name="form_color_calendar">Kalenderfarbe</string>
+    <string name="form_visibility">Sichtbarkeit</string>
+    <string name="form_visibility_public">Öffentlich</string>
+    <string name="form_visibility_busy">Nur belegt</string>
+    <string name="form_visibility_private">Privat</string>
+    <string name="form_visibility_note_public">Alle mit Zugriff auf den Kalender sehen den Termin.</string>
+    <string name="form_visibility_note_busy">Andere sehen in geteilten Kalendern nur, dass du belegt bist.</string>
+    <string name="form_visibility_note_private">Andere sehen den Termin in geteilten Kalendern nicht.</string>
+    <string name="form_location_suggestions">Ortsvorschläge</string>
+    <string name="detail_visibility_busy">Nur belegt anzeigen</string>
+    <string name="detail_visibility_private">Privat</string>
+    <string name="detail_more">Mehr</string>
+    <string name="detail_more_duplicate">Duplizieren</string>
+    <string name="detail_more_share">Teilen</string>
+    <string name="share_title">Termin teilen</string>
+    <string name="share_as_file">Als .ics-Datei</string>
+    <string name="share_as_text">Als Text</string>
+    <string name="share_failed">Teilen nicht möglich.</string>
+    <string name="share_text_when">%1$s, %2$s</string>
+    <string name="share_text_location">Ort: %1$s</string>
 </resources>

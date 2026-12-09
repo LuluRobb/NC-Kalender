@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendar management (S2-3: KA-04 to KA-08, DESIGN 6.1 to 6.3). German only for now (DA-03), informal address. -->
+<resources>
+    <!-- Drawer (KA-07) -->
+    <string name="drawer_new_calendar">Neuer Kalender</string>
+    <string name="drawer_open_settings_cd">Einstellungen von %1$s öffnen</string>
+    <string name="drawer_visible_cd">%1$s anzeigen</string>
+
+    <!-- Calendar settings (KA-08, DESIGN 6.1) -->
+    <string name="calsettings_name">Name</string>
+    <string name="calsettings_name_note">Wird beim Verlassen des Feldes gespeichert.</string>
+    <string name="calsettings_color">Farbe</string>
+    <string name="calsettings_color_reset">Ursprüngliche Farbe wiederherstellen</string>
+    <string name="calsettings_color_to_server">Farbe auch auf dem Server ändern</string>
+    <string name="calsettings_color_to_server_note">Die Farbe gilt sonst nur auf diesem Gerät.</string>
+    <string name="calsettings_visible">Anzeigen</string>
+    <string name="calsettings_visible_note">Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.</string>
+    <string name="calsettings_shared_by">Geteilt von %1$s</string>
+    <string name="calsettings_shared">Geteilt</string>
+    <string name="calsettings_read_only">Nur lesen</string>
+    <string name="calsettings_read_write">Lesen und schreiben</string>
+    <string name="calsettings_delete">Kalender löschen</string>
+    <string name="calsettings_saving">Wird gespeichert …</string>
+
+    <!-- New calendar (KA-04, DESIGN 6.2) -->
+    <string name="newcal_title">Neuer Kalender</string>
+    <string name="newcal_create">Anlegen</string>
+    <string name="newcal_name_placeholder">z. B. Familie</string>
+
+    <!-- Delete (KA-05, DESIGN 6.3) -->
+    <string name="caldelete_title">Kalender löschen?</string>
+    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen der Kalender geteilt ist. Das lässt sich nicht rückgängig machen.</string>
+    <plurals name="caldelete_pending">
+        <item quantity="one">%1$d nicht hochgeladene Änderung geht verloren.</item>
+        <item quantity="other">%1$d nicht hochgeladene Änderungen gehen verloren.</item>
+    </plurals>
+    <string name="caldelete_cancel">Abbrechen</string>
+    <string name="caldelete_confirm">Löschen</string>
+
+    <!-- Failures (KA-06): nothing is queued -->
+    <string name="calerror_offline_title">Keine Verbindung</string>
+    <string name="calerror_offline_text">Keine Verbindung zum Server. Bitte später erneut versuchen.</string>
+    <string name="calerror_permission_title">Nicht erlaubt</string>
+    <string name="calerror_permission_text">Der Server erlaubt diese Änderung an dem Kalender nicht.</string>
+    <string name="calerror_not_found_title">Kalender nicht gefunden</string>
+    <string name="calerror_not_found_text">Den Kalender gibt es auf dem Server nicht mehr. Die Liste wird beim nächsten Abgleich aktualisiert.</string>
+    <string name="calerror_failed_title">Das hat nicht geklappt</string>
+    <string name="calerror_failed_text">Der Server hat die Änderung nicht angenommen. Es wurde nichts geändert. Bitte später erneut versuchen.</string>
+    <string name="calerror_ok">OK</string>
+
+    <!-- Snackbars -->
+    <string name="msg_calendar_created">Kalender angelegt</string>
+    <string name="msg_calendar_deleted">Kalender gelöscht</string>
+</resources>

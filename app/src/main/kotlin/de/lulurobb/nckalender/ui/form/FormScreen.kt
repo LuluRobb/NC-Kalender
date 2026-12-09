@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcAddChip
 import de.lulurobb.nckalender.ui.components.NcBarButton
@@ -88,6 +90,10 @@ class FormActions(
     val onLocation: (String) -> Unit = {},
     val onOpenMap: () -> Unit = {},
     val onDescription: (String) -> Unit = {},
+    val onColor: (String?) -> Unit = {},
+    val onVisibility: (EventVisibility) -> Unit = {},
+    val onLocationSuggestion: (String) -> Unit = {},
+    val onLocationFocusLost: () -> Unit = {},
 )
 
 private enum class PickerTarget { START_DATE, START_TIME, END_DATE, END_TIME }
@@ -248,7 +254,9 @@ private fun FormFields(
     NcTextField(
         value = state.location,
         onValueChange = actions.onLocation,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .onFocusChanged { if (!it.hasFocus) actions.onLocationFocusLost() },
         label = stringResource(R.string.form_location),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
         trailing = {
@@ -262,7 +270,13 @@ private fun FormFields(
         },
     )
 
-    // 7. Description.
+    LocationSuggestionList(state.location, state.locationSuggestions, actions.onLocationSuggestion)
+
+    // 7. Colour (TE-05) and visibility (TE-06).
+    ColorField(state.color, state.colorIndex, actions.onColor)
+    VisibilityField(state.visibility, actions.onVisibility)
+
+    // 8. Description.
     NcTextField(
         value = state.description,
         onValueChange = actions.onDescription,

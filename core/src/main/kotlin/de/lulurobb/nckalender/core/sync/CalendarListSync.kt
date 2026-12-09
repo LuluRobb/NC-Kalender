@@ -77,8 +77,11 @@ internal class CalendarListSync(
     /**
      * Reads the calendar list and applies it. Returns the remote calendars by href, for the download step. A 404 on the home
      * is a protocol problem (the stored address is wrong), not "nothing there".
+     *
+     * [countMissing] false (the list refresh right after a calendar was created, KA-04) only adds and updates calendars and
+     * never counts or removes missing ones, so that refresh does not speed up the slow removal of M7.
      */
-    suspend fun sync(dav: DavClient, account: AccountRecord, state: RunState): Map<String, RemoteCalendar> {
+    suspend fun sync(dav: DavClient, account: AccountRecord, state: RunState, countMissing: Boolean = true): Map<String, RemoteCalendar> {
         val listing = when (val result = dav.calendars(account.calendarHomeHref)) {
             is DavResult.Ok -> result.value
             is DavResult.Failed -> throw RunAbort(if (result.failure == RemoteFailure.NotFound) RemoteFailure.Protocol("missing-home") else result.failure)
@@ -99,7 +102,7 @@ internal class CalendarListSync(
         val vanished = localBefore.count { it.href !in remote }
         val mass = vanished >= 2 && vanished * 2 > localBefore.size
         val trustworthy = plausible && !mass && (remote.isNotEmpty() || localBefore.isEmpty())
-        if (trustworthy && remote.isNotEmpty()) removeMissing(remote.keys, state)
+        if (countMissing && trustworthy && remote.isNotEmpty()) removeMissing(remote.keys, state)
         return remote
     }
 

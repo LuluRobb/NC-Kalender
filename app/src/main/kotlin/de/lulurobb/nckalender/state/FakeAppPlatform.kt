@@ -1,7 +1,13 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.CalendarActionResult
+import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.CalendarRights
+import de.lulurobb.nckalender.model.ComponentType
+import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
@@ -16,11 +22,17 @@ import de.lulurobb.nckalender.model.event.ConflictChoice
 import de.lulurobb.nckalender.model.event.ConflictView
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.EventColors
+import de.lulurobb.nckalender.model.event.LocationSuggestions
+import de.lulurobb.nckalender.model.event.LocationUse
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
+import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.search.SearchLogic
+import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.sync.Notice
@@ -179,6 +191,19 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override fun eventDetail(ref: OccurrenceRef): Flow<EventDetail?> = details.map { it[ref] }
 
+    override fun searchEvents(query: String): Flow<SearchResult> =
+        kotlinx.coroutines.flow.combine(occurrenceList, details) { list, detailMap ->
+            val needle = SearchLogic.normalize(query.trim())
+            if (needle.length < SearchLogic.MIN_LENGTH) {
+                SearchResult.EMPTY
+            } else {
+                val sorted = list
+                    .filter { SearchLogic.matches(needle, it.title, it.location, detailMap[it.ref]?.description) }
+                    .sortedBy { instants(it.time).first }
+                SearchLogic.limit(sorted, time.today().atStartOfDay(time.zone).toInstant())
+            }
+        }
+
     override fun conflicts(): Flow<List<ConflictView>> = conflictList
 
     override fun rejectedEvents(): Flow<List<RejectedEvent>> = rejectedList
@@ -215,8 +240,36 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             location = detail.location,
             reminders = detail.reminders,
             recurrence = RecurrenceChoice.Unchanged,
+            color = detail.color,
+            visibility = detail.visibility,
         )
     }
+
+    override suspend fun fieldsForDuplicate(ref: OccurrenceRef): EventFields? {
+        val detail = details.value[ref] ?: return null
+        val writable = calendarOf(detail.calendarId)?.rights?.canCreate == true
+        return EventFields(
+            title = detail.title,
+            time = detail.time,
+            calendarId = if (writable) detail.calendarId else calendars.value.firstOrNull { it.rights.canCreate }?.id ?: CalendarId(0),
+            description = detail.description,
+            location = detail.location,
+            reminders = detail.reminders.filter { it !is ReminderSpec.Kept },
+            recurrence = (detail.recurrence as? RecurrenceInfo.Representable)?.let { RecurrenceChoice.Set(it.spec) } ?: RecurrenceChoice.None,
+            color = detail.color,
+            visibility = detail.visibility,
+        )
+    }
+
+    /** Fake of the location suggestions: the locations of the known events, ranked as the core does. */
+    override suspend fun locationSuggestions(input: String): List<String> {
+        val uses = details.value.values.mapNotNull { it.location }.groupingBy { it }.eachCount().map { LocationUse(it.key, it.value, 0L) }
+        return LocationSuggestions.suggest(input, uses)
+    }
+
+    /** Fake of the share file: a minimal calendar with the event. */
+    override suspend fun shareIcs(ref: OccurrenceRef): String? =
+        details.value[ref]?.let { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:fake-${ref.objectId.value}\r\nSUMMARY:${it.title}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" }
 
     override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> {
         scopePurposes += purpose
@@ -276,6 +329,8 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         isInvitation = invitation,
         hasConflict = false,
         uploadRejected = false,
+        color = fields.color,
+        visibility = fields.visibility,
     )
 
     private fun markPending(count: Int = 1) {
@@ -297,7 +352,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             title = fields.title,
             location = fields.location,
             time = fields.time,
-            color = colorOf(fields.calendarId),
+            color = EventColors.displayArgb(fields.color) ?: colorOf(fields.calendarId),
             isRecurring = recurring,
             readOnly = false,
             hasConflict = false,
@@ -332,7 +387,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
                 location = fields.location,
                 // Only the touched occurrence takes the new time, the others keep theirs (simplified).
                 time = if (it.ref == ref) fields.time else it.time,
-                color = colorOf(fields.calendarId),
+                color = EventColors.displayArgb(fields.color) ?: colorOf(fields.calendarId),
             )
         }
         details.value = details.value.mapValues { (key, detail) ->
@@ -343,6 +398,8 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
                 description = fields.description,
                 reminders = fields.reminders,
                 time = if (key == ref) fields.time else detail.time,
+                color = fields.color,
+                visibility = fields.visibility,
             )
         }
         markPending()
@@ -414,6 +471,65 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         calendars.value = calendars.value.map {
             if (it.id == id) it.copy(colorOverride = color, color = color ?: it.serverColor ?: it.color) else it
         }
+    }
+
+    // ---- calendar management (KA-04 to KA-08) ----
+
+    /** What the next calendar actions answer; anything but DONE changes nothing (online only, KA-06). */
+    var calendarActionResult: CalendarActionResult = CalendarActionResult.DONE
+
+    /** When set, calendar actions wait for it (to show the busy state in the gallery and in tests). */
+    var calendarActionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** Calendar actions in call order, for example "create:Name", "rename:3:Name", "serverColor:3", "delete:3". */
+    val calendarActions = mutableListOf<String>()
+
+    /** Changes not uploaded yet per calendar, for the delete confirmation (KA-05). */
+    var pendingChangesByCalendar: Map<CalendarId, Int> = emptyMap()
+
+    private suspend fun calendarAction(name: String, apply: () -> Unit): CalendarActionResult {
+        calendarActions += name
+        calendarActionGate?.await()
+        if (calendarActionResult == CalendarActionResult.DONE) apply()
+        return calendarActionResult
+    }
+
+    private fun ownCalendar(id: CalendarId): CalendarInfo? = calendars.value.firstOrNull { it.id == id && it.kind == CalendarKind.OWN }
+
+    override suspend fun createCalendar(name: String, color: Int): CalendarActionResult = calendarAction("create:$name") {
+        val list = calendars.value
+        val argb = color or OPAQUE
+        calendars.value = list + CalendarInfo(
+            id = CalendarId((list.maxOfOrNull { it.id.value } ?: 0L) + 1),
+            displayName = name.trim(), color = argb, serverColor = argb, colorOverride = null,
+            kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
+            rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
+            components = setOf(ComponentType.VEVENT), hidden = false,
+            order = (list.maxOfOrNull { it.order } ?: 0) + 1, isServerDefault = false,
+        )
+    }
+
+    override suspend fun renameCalendar(id: CalendarId, name: String): CalendarActionResult {
+        if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
+        return calendarAction("rename:${id.value}:$name") {
+            calendars.value = calendars.value.map { if (it.id == id) it.copy(displayName = name.trim()) else it }
+        }
+    }
+
+    override suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult {
+        if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
+        return calendarAction("serverColor:${id.value}") {
+            val argb = color or OPAQUE
+            calendars.value = calendars.value.map { if (it.id == id) it.copy(serverColor = argb, colorOverride = null, color = argb) else it }
+        }
+    }
+
+    override suspend fun calendarDeleteInfo(id: CalendarId): CalendarDeleteInfo? =
+        calendars.value.firstOrNull { it.id == id }?.let { CalendarDeleteInfo(it.displayName, pendingChangesByCalendar[id] ?: 0) }
+
+    override suspend fun deleteCalendar(id: CalendarId): CalendarActionResult {
+        if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
+        return calendarAction("delete:${id.value}") { calendars.value = calendars.value.filterNot { it.id == id } }
     }
 
     override suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview {
@@ -621,6 +737,9 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     companion object {
         private const val LOGIN_MINUTES = 20L
+
+        /** Alpha of an opaque ARGB colour. */
+        private const val OPAQUE = 0xFF000000.toInt()
 
         /** The login address of the fake flow, also sent through [openBrowser]. */
         const val DEMO_LOGIN_URL = "https://nextcloud.example.org/index.php/login/v2/flow/demo"

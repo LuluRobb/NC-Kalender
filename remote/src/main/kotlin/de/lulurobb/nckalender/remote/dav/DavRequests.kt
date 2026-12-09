@@ -45,6 +45,27 @@ internal object DavRequests {
 <c:calendar-multiget $allNamespaces><d:prop><d:getetag/><c:calendar-data/></d:prop>$items</c:calendar-multiget>"""
     }
 
+    /**
+     * The value of `ic:calendar-color` that the app writes: `#RRGGBBFF` in upper case (the eight-digit form the Nextcloud
+     * calendar app writes; [CalendarParsing.colorRgb] reads both forms). [rgb] is 0xRRGGBB, higher bits are ignored.
+     */
+    fun colorValue(rgb: Int): String = "#%06X".format(rgb and 0xFFFFFF) + "FF"
+
+    /** KA-04: body of `MKCALENDAR` with name, colour and the component VEVENT (prototyp-ergebnisse 3). */
+    fun mkcalendar(displayName: String, colorRgb: Int): String = """$DECL
+<c:mkcalendar $allNamespaces><d:set><d:prop>
+<d:displayname>${escape(displayName)}</d:displayname><ic:calendar-color>${colorValue(colorRgb)}</ic:calendar-color>
+<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
+</d:prop></d:set></c:mkcalendar>"""
+
+    /** KA-04, KA-08: body of `PROPPATCH` that sets the given properties only (at least one is not null). */
+    fun proppatchCalendar(displayName: String?, colorRgb: Int?): String {
+        val name = displayName?.let { "<d:displayname>${escape(it)}</d:displayname>" }.orEmpty()
+        val color = colorRgb?.let { "<ic:calendar-color>${colorValue(it)}</ic:calendar-color>" }.orEmpty()
+        return """$DECL
+<d:propertyupdate $allNamespaces><d:set><d:prop>$name$color</d:prop></d:set></d:propertyupdate>"""
+    }
+
     private fun escape(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }

@@ -93,6 +93,11 @@ class EventScreens(
         openForm(FormTarget.New(start, end, allDay, prefill))
     }
 
+    /** Opens the form "Neuer Termin" with the copy [fields] of an event (TE-09): the new event is saved only from the form. */
+    override fun openDuplicate(fields: EventFields) {
+        openForm(FormTarget.New(prefill = fields, duplicate = true))
+    }
+
     /** Opens the form for an existing event in [scope] (WH-05); [SeriesScope.ALL] for an event that is not a series. */
     fun openEditForm(ref: OccurrenceRef, scope: SeriesScope) = openForm(FormTarget.Edit(ref, scope))
 

@@ -14,6 +14,7 @@ CREATE TABLE occurrence (
   summary TEXT,                          -- only for overrides; NULL = inherit calendar_object.summary, '' = explicitly empty
   location TEXT,                         -- only for overrides; NULL = inherit calendar_object.location, '' = explicitly empty
   is_override INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  event_color TEXT,                      -- TE-05: COLOR of the source component as written (own or the master's); NULL = calendar colour. Added with schema version 2 (migrations/1.sqm)
   PRIMARY KEY (object_id, recurrence_key),
   CHECK (end_utc >= start_utc AND end_day >= start_day)
 );
@@ -38,7 +39,7 @@ CREATE TABLE expansion_window (
 selectInRange:
 SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
        COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
-       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation, o.event_color
 FROM occurrence o
 JOIN calendar c ON c.id = o.calendar_id
 JOIN calendar_object obj ON obj.id = o.object_id
@@ -47,7 +48,7 @@ WHERE o.start_utc >= :from AND o.start_utc < :to
 UNION ALL
 SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
        COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
-       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation, o.event_color
 FROM occurrence o
 JOIN calendar c ON c.id = o.calendar_id
 JOIN calendar_object obj ON obj.id = o.object_id
@@ -84,6 +85,17 @@ INSERT OR REPLACE INTO occurrence(object_id, recurrence_key, calendar_id, start_
 VALUES (:objectId, :recurrenceKey, :calendarId, :startUtc, :endUtc, :allDay, :startDay, :endDay,
         :zoneDependent, :zoneId, :summary, :location, :isOverride);
 
+-- TE-05: sets the own colour of a row that insertOccurrence wrote (insertOccurrence itself keeps its columns).
+setOccurrenceColor:
+UPDATE occurrence SET event_color = :eventColor WHERE object_id = :objectId AND recurrence_key = :recurrenceKey;
+
+-- TE-05 (named without "select": it only filters by the raw text, it does not return it): event objects whose text has a COLOR line but whose rows carry no colour yet (rows written before schema version 2). The
+-- caller rebuilds them once; objects without any colour are not listed.
+objectsMissingEventColor:
+SELECT obj.id FROM calendar_object obj
+WHERE obj.component = 'VEVENT' AND obj.deleted = 0 AND obj.ics LIKE '%' || char(10) || 'COLOR:%'
+  AND NOT EXISTS (SELECT 1 FROM occurrence r WHERE r.object_id = obj.id AND r.event_color IS NOT NULL);
+
 -- 5.3 rule 4: objects to expand again after a zone change.
 selectZoneDependentObjectIds:
 SELECT DISTINCT object_id FROM occurrence WHERE zone_dependent = 1;
@@ -94,3 +106,16 @@ SELECT id, from_utc, to_utc, zone_id FROM expansion_window WHERE id = 1;
 upsertExpansionWindow:
 INSERT INTO expansion_window(id, from_utc, to_utc, zone_id) VALUES (1, :fromUtc, :toUtc, :zoneId)
 ON CONFLICT(id) DO UPDATE SET from_utc = excluded.from_utc, to_utc = excluded.to_utc, zone_id = excluded.zone_id;
+
+-- SU-01: every occurrence of the visible calendars with the text fields to search (title and location as in selectInRange,
+-- the description of the object). LIKE is only ASCII case-insensitive, so the matching is done by the caller on each row
+-- (use the mapper form and keep only the hits, so the descriptions are not all held in memory). Ordered by start.
+selectSearchCandidates:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location, obj.description,
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+FROM occurrence o
+JOIN calendar c ON c.id = o.calendar_id
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE c.hidden = 0 AND obj.deleted = 0
+ORDER BY o.start_utc, o.end_utc DESC, o.object_id, o.recurrence_key;

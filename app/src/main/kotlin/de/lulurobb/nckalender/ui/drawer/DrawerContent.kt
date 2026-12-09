@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.drawer
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,8 +59,10 @@ fun AppController.openAccountSettings() {
  * entry ".ics-Datei importieren".
  *
  * - A row has a colour dot (tap: the colour sheet, KA-03), the name with "nur lesen" below for a read only calendar,
- *   and a switch (KA-02). Name and switch are one control for screen readers (role switch, state), the dot is a
- *   button of its own with the colour name in its description. There is no bell and no tap on the name in the MVP.
+ *   and a switch (KA-02). Since stage 2 a tap on the name opens the calendar settings (KA-08) and the switch is a control
+ *   of its own ("<name> anzeigen"); the dot is a button with the colour name in its description. The bell (ER-08) is
+ *   added by its own package.
+ * - "Neuer Kalender" (KA-04) opens the full-screen dialog of the same name; the drawer closes.
  * - The account head opens the account settings ([openAccountSettings]).
  * - [onImportFile] is the request to open the system file picker (IM-05); the drawer closes first. The picker itself
  *   belongs to the activity, the import screen to the import package.
@@ -82,6 +84,7 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
                 DrawerCalendarRow(
                     calendar = calendar,
                     onVisibleChange = { model.setVisible(calendar.id, it) },
+                    onOpenSettings = { controller.openCalendarSettings(calendar.id) },
                     onColor = { controller.showSheet(colorSheet(model, calendar.id, sheetTitle, controller::closeSheet)) },
                 )
             }
@@ -89,6 +92,11 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
     }
     NcDrawerNote(stringResource(R.string.drawer_hint))
     NcSeparator(Modifier.padding(horizontal = 28.dp))
+    NcDrawerItem(
+        icon = NcIcons.Add,
+        text = stringResource(R.string.drawer_new_calendar),
+        onClick = controller::openNewCalendar,
+    )
     NcDrawerItem(
         icon = NcIcons.File,
         text = stringResource(R.string.drawer_import),
@@ -104,11 +112,18 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
  * the other drawer entries and the name starts at 60.
  */
 @Composable
-private fun DrawerCalendarRow(calendar: DrawerCalendar, onVisibleChange: (Boolean) -> Unit, onColor: () -> Unit) {
+private fun DrawerCalendarRow(
+    calendar: DrawerCalendar,
+    onVisibleChange: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onColor: () -> Unit,
+) {
     val colors = NcTheme.colors
     val names = stringArrayResource(R.array.drawer_color_names)
     val colorName = paletteIndexOf(calendar.color)?.let { names.getOrNull(it) } ?: stringResource(R.string.drawer_color_custom)
     val dotDescription = stringResource(R.string.drawer_color_dot_cd, calendar.name, colorName)
+    val settingsDescription = stringResource(R.string.drawer_open_settings_cd, calendar.name)
+    val switchDescription = stringResource(R.string.drawer_visible_cd, calendar.name)
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = NcTheme.dimens.listRow).padding(start = 12.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -124,21 +139,26 @@ private fun DrawerCalendarRow(calendar: DrawerCalendar, onVisibleChange: (Boolea
         ) {
             NcColorDot(Color(calendar.color))
         }
-        Row(
-            modifier = Modifier
+        // KA-08: the name opens the calendar settings.
+        Column(
+            Modifier
                 .weight(1f)
                 .heightIn(min = NcTheme.dimens.listRow)
                 .ncFocusRing(NcShapes.field)
-                .toggleable(value = !calendar.hidden, role = Role.Switch, onValueChange = onVisibleChange),
-            verticalAlignment = Alignment.CenterVertically,
+                .clickable(role = Role.Button, onClickLabel = settingsDescription, onClick = onOpenSettings)
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (calendar.readOnly) {
-                    Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.label, color = colors.label2)
-                }
+            Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (calendar.readOnly) {
+                Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.label, color = colors.label2)
             }
-            NcSwitch(checked = !calendar.hidden, onCheckedChange = null)
         }
+        // KA-02: the switch alone toggles the visibility.
+        NcSwitch(
+            checked = !calendar.hidden,
+            onCheckedChange = onVisibleChange,
+            modifier = Modifier.semantics { contentDescription = switchDescription },
+        )
     }
 }

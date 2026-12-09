@@ -5,16 +5,21 @@ import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.CalendarMode
+import de.lulurobb.nckalender.state.InAppScreen
+import de.lulurobb.nckalender.state.MainTab
 import de.lulurobb.nckalender.state.SyncHint
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.search.SearchModel
 import de.lulurobb.nckalender.ui.calendar.CalendarModel
 import de.lulurobb.nckalender.ui.conflict.ConflictFlow
 import de.lulurobb.nckalender.ui.detail.EventScreens
+import de.lulurobb.nckalender.ui.calendars.CalendarAdminModel
 import de.lulurobb.nckalender.ui.drawer.DrawerModel
 import de.lulurobb.nckalender.ui.importing.ImportScreens
 import de.lulurobb.nckalender.ui.settings.SettingsModels
 import de.lulurobb.nckalender.ui.setup.PermissionsModel
 import de.lulurobb.nckalender.ui.setup.SetupModel
+import de.lulurobb.nckalender.widget.WidgetTarget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 /**
  * All state holders of the main activity next to its [controller] (9.1, AP-22a, AP-26), created once per activity view
@@ -60,6 +66,9 @@ class AppScreens(
         computeDispatcher = computeDispatcher,
     )
 
+    /** The search tab (SU-01, SU-02); it lives here so that the text and the scroll position survive the detail view. */
+    val search = SearchModel(controller.platform, scope)
+
     val conflicts = ConflictFlow(controller, scope, time)
 
     val events = EventScreens(controller, scope, time, onResolveConflict = { conflicts.open() })
@@ -70,6 +79,9 @@ class AppScreens(
     val permissions = PermissionsModel(controller.platform, scope)
 
     val drawer = DrawerModel(controller.platform, scope)
+
+    /** Calendar settings, "Neuer Kalender" and deleting calendars (KA-04 to KA-08). */
+    val calendarAdmin = CalendarAdminModel(controller.platform, controller, scope)
 
     val settings: SettingsModels = settingsModels(controller.platform, scope)
 
@@ -84,6 +96,9 @@ class AppScreens(
     private var lastFromModel: CalendarMode? = null
 
     private var pendingOpen: OccurrenceRef? = null
+
+    /** A day or month view a widget tap asked for (WI-04), shown as soon as the main view is there. */
+    private var pendingView: WidgetTarget? = null
 
     /** True between `ON_STOP` (not a configuration change) and the next `ON_START`. */
     private var stopped = false
@@ -116,6 +131,7 @@ class AppScreens(
                     // Logout: a tap on a reminder of the old account must not open anything for the next one.
                     hadAccount = false
                     pendingOpen = null
+                    pendingView = null
                 }
                 tryOpenPending()
             }
@@ -139,7 +155,38 @@ class AppScreens(
         tryOpenPending()
     }
 
+    /** A tap on a widget (WI-04): the detail of an event, the day view of a date or the month view. */
+    fun openTarget(target: WidgetTarget) {
+        when (target) {
+            is WidgetTarget.Occurrence -> openOccurrence(target.ref)
+            is WidgetTarget.Day, is WidgetTarget.Month -> {
+                pendingView = target
+                tryOpenPending()
+            }
+        }
+    }
+
+    /**
+     * Shows the day or month view of [pendingView]: the screens above the main view are closed first and the calendar tab
+     * is selected. An open form is never closed for it (its input would be lost): the request is dropped then.
+     */
+    private fun tryOpenView() {
+        val target = pendingView ?: return
+        val state = controller.state.value
+        if (state.account == null || state.route is AppRoute.Setup) return
+        pendingView = null
+        if (state.stack.any { it is InAppScreen.Form }) return
+        repeat(state.stack.size) { controller.popScreen() }
+        controller.selectTab(MainTab.CALENDAR)
+        when (target) {
+            is WidgetTarget.Day -> calendar.openDay(target.date)
+            is WidgetTarget.Month -> calendar.setMode(CalendarMode.Month(YearMonth.from(target.date), target.date))
+            is WidgetTarget.Occurrence -> Unit
+        }
+    }
+
     private fun tryOpenPending() {
+        tryOpenView()
         val ref = pendingOpen ?: return
         val state = controller.state.value
         if (state.account == null || state.route is AppRoute.Setup) return

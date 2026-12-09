@@ -86,6 +86,14 @@ UPDATE calendar SET hidden = :hidden WHERE id = :id;
 updateCalendarColorOverride:
 UPDATE calendar SET color_override = :colorOverride WHERE id = :id;
 
+-- KA-04: after the server confirmed a rename (PROPPATCH). No schema change, query only.
+updateCalendarDisplayName:
+UPDATE calendar SET display_name = :displayName WHERE id = :id;
+
+-- KA-08: after the server confirmed a new calendar-color (PROPPATCH); the device override is dropped with it.
+updateCalendarServerColor:
+UPDATE calendar SET server_color = :serverColor, color_override = NULL WHERE id = :id;
+
 -- 7.5 step 2 (write access revoked) and after a 403 on upload (calendarRights).
 updateCalendarRights:
 UPDATE calendar SET can_create = :canCreate, can_modify = :canModify, can_delete = :canDelete WHERE id = :id;

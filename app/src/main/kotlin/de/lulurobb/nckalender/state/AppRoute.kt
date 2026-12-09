@@ -1,11 +1,12 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.importing.ImportProblem
 
-/** The tabs of the navigation bar (AN-16). Search is visible but has no function in the MVP. */
+/** The tabs of the navigation bar (AN-16). Search works since stage 2 (SU-01). */
 enum class MainTab { CALENDAR, SEARCH, SETTINGS }
 
 /** The pages below the settings root (ES-01, DESIGN 5.11). null = the root. */
@@ -66,6 +67,16 @@ sealed interface AppRoute {
     data class LicenseDetail(val id: String) : AppRoute {
         override val depth: Int get() = 2
     }
+
+    /** KA-08: the settings of one calendar, opened from its name in the drawer. */
+    data class CalendarSettings(val id: CalendarId) : AppRoute {
+        override val depth: Int get() = 1
+    }
+
+    /** KA-04: the full-screen dialog "Neuer Kalender" (drawer entry, KA-07). */
+    data object NewCalendar : AppRoute {
+        override val depth: Int get() = 2
+    }
 }
 
 /** A screen the user opened above the main view; the only navigation state kept by hand besides tab and page. */
@@ -76,6 +87,8 @@ sealed interface InAppScreen {
     data class Import(val source: ImportSource) : InAppScreen
     data object Licenses : InAppScreen
     data class LicenseDetail(val id: String) : InAppScreen
+    data class CalendarSettings(val id: CalendarId) : InAppScreen
+    data object NewCalendar : InAppScreen
 
     /** The route of this screen. */
     fun toRoute(): AppRoute = when (this) {
@@ -85,6 +98,8 @@ sealed interface InAppScreen {
         is Import -> AppRoute.Import(source)
         Licenses -> AppRoute.Licenses
         is LicenseDetail -> AppRoute.LicenseDetail(id)
+        is CalendarSettings -> AppRoute.CalendarSettings(id)
+        NewCalendar -> AppRoute.NewCalendar
     }
 }
 

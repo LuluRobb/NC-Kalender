@@ -4,6 +4,7 @@ import android.app.Application
 import de.lulurobb.nckalender.platform.NcPlatform
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.ui.importing.AppPlatformSource
+import de.lulurobb.nckalender.widget.WidgetRefresher
 import de.lulurobb.nckalender.wiring.NcPlatformAdapter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -49,6 +50,8 @@ class NcApplication : Application(), AppPlatformSource {
         if (!NcPlatform.isMainProcess(this)) return
         NcPlatform.init(this, BuildConfig.UPDATE_REPO.ifBlank { null })
         startPlatform()
+        // Widgets follow syncs, changes, midnight and the start-up (WI-03).
+        WidgetRefresher.start(this)
     }
 
     /**

@@ -1,6 +1,8 @@
 package de.lulurobb.nckalender.wiring
 
 import de.lulurobb.nckalender.core.intent.InsertIntentMapper
+import de.lulurobb.nckalender.model.CalendarActionResult
+import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.EventTime
@@ -17,6 +19,7 @@ import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.sync.Notice
@@ -197,6 +200,10 @@ class NcPlatformAdapter(
 
     override fun eventDetail(ref: OccurrenceRef): Flow<EventDetail?> = afterStart { nc.eventQueries.observeDetail(ref) }
 
+    override fun searchEvents(query: String): Flow<SearchResult> = afterStart {
+        nc.eventSearch.search(query) { nc.time.now().atZone(nc.time.zone()).toLocalDate().atStartOfDay(nc.time.zone()).toInstant() }
+    }
+
     override fun conflicts(): Flow<List<ConflictView>> = afterStart {
         nc.conflictService.observeConflicts().mapLatest { list ->
             list.mapNotNull { nc.conflictService.view(it.objectId) }
@@ -220,6 +227,13 @@ class NcPlatformAdapter(
 
     override suspend fun fieldsForEdit(ref: OccurrenceRef, scope: SeriesScope): EventFields? =
         service { nc.eventService.fieldsForEdit(ref, scope) }
+
+    override suspend fun fieldsForDuplicate(ref: OccurrenceRef): EventFields? =
+        service { nc.eventService.fieldsForDuplicate(ref) }
+
+    override suspend fun locationSuggestions(input: String): List<String> = service { nc.eventQueries.locationSuggestions(input) }
+
+    override suspend fun shareIcs(ref: OccurrenceRef): String? = service { nc.eventQueries.shareIcs(ref) }
 
     override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> =
         service { nc.eventService.allowedScopes(ref, dayShift, purpose.toScopeIntent()) }
@@ -254,6 +268,19 @@ class NcPlatformAdapter(
     override fun setCalendarHidden(id: CalendarId, hidden: Boolean) = launchWhenReady { nc.calendars.setHidden(id, hidden) }
 
     override fun setCalendarColor(id: CalendarId, color: Int?) = launchWhenReady { nc.calendars.setColorOverride(id, color) }
+
+    // ---- calendar management (KA-04 to KA-06, KA-08) ----
+
+    override suspend fun createCalendar(name: String, color: Int): CalendarActionResult = service { nc.calendarAdmin.create(name, color) }
+
+    override suspend fun renameCalendar(id: CalendarId, name: String): CalendarActionResult = service { nc.calendarAdmin.rename(id, name) }
+
+    override suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult =
+        service { nc.calendarAdmin.setServerColor(id, color) }
+
+    override suspend fun calendarDeleteInfo(id: CalendarId): CalendarDeleteInfo? = service { nc.calendarAdmin.deleteInfo(id) }
+
+    override suspend fun deleteCalendar(id: CalendarId): CalendarActionResult = service { nc.calendarAdmin.delete(id) }
 
     // ---- import ----
 

@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
 import de.lulurobb.nckalender.remote.dav.FetchedObject
 import de.lulurobb.nckalender.remote.dav.HrefEtag
+import de.lulurobb.nckalender.remote.dav.MkcalendarOutcome
 import de.lulurobb.nckalender.remote.dav.MultigetEntry
 import de.lulurobb.nckalender.remote.dav.PrincipalInfo
 import de.lulurobb.nckalender.remote.dav.Precondition
@@ -253,6 +254,33 @@ class FakeDavServer : DavClient {
         val outcome = calendar.deleteFromClient(href, etag)
         lostAnswers["delete"]?.removeFirstOrNull()?.let { return DavResult.Failed(it) }
         return DavResult.Ok(outcome)
+    }
+
+    // ---- calendar management (KA-04, KA-05, KA-08) ----
+
+    /** Hrefs that MKCALENDAR answers with NameTaken although nothing is listed there (trash bin, inbox, ...). */
+    val reservedHrefs = mutableSetOf<String>()
+
+    override suspend fun createCalendar(calendarHref: String, displayName: String, colorRgb: Int): DavResult<MkcalendarOutcome> {
+        begin("createCalendar", calendarHref)?.let { return it }
+        if (calendarHref in calendarList || calendarHref in reservedHrefs) return DavResult.Ok(MkcalendarOutcome.NameTaken)
+        val created = FakeCalendar(calendarHref, displayName)
+        created.color = colorRgb
+        calendarList[calendarHref] = created
+        return DavResult.Ok(MkcalendarOutcome.Created)
+    }
+
+    override suspend fun updateCalendar(calendarHref: String, displayName: String?, colorRgb: Int?): DavResult<Unit> {
+        begin("updateCalendar", calendarHref)?.let { return it }
+        val calendar = calendarList[calendarHref] ?: return DavResult.Failed(RemoteFailure.NotFound)
+        displayName?.let { calendar.displayName = it }
+        colorRgb?.let { calendar.color = it }
+        return DavResult.Ok(Unit)
+    }
+
+    override suspend fun deleteCalendar(calendarHref: String): DavResult<DeleteOutcome> {
+        begin("deleteCalendar", calendarHref)?.let { return it }
+        return DavResult.Ok(if (calendarList.remove(calendarHref) != null) DeleteOutcome.Deleted else DeleteOutcome.NotFound)
     }
 
     companion object {
