@@ -270,6 +270,9 @@ class LocalStore(
      * "take server version" uses [ReplaceGuard.Unconditional]. A caller that decided "this object needs a download"
      * from a read should do the read and this write in one [transaction].
      *
+     * With [ReplaceGuard.Unconditional] the `local_version` is raised by one, so the result of an upload that is still in
+     * flight (guarded by the old version) is never applied over the server version that was just taken (7.5 step 3).
+     *
      * @return false if nothing was written (object gone, or the guard did not hold).
      */
     fun replaceFromServer(
@@ -298,6 +301,12 @@ class LocalStore(
                 firstStartUtc = derived.firstStartUtc, lastEndUtc = derived.lastEndUtc,
                 updatedAt = now.toEpochMilli(), id = id.value,
             )
+            if (guard == ReplaceGuard.Unconditional) {
+                // The user took the server version: an upload still in flight must not match any more (like resetObjectToServer).
+                // :store has no query that only raises the version, so reuse resetObjectToServer and put the ETag back.
+                objects.resetObjectToServer(id.value)
+                objects.setObjectEtag(etag, id.value)
+            }
             queue.deleteOpOfObject(id.value)
             conflicts.deleteConflict(id.value)
             afterCommit { oldFiles.forEach(files::delete) }
@@ -388,6 +397,42 @@ class LocalStore(
                     DeleteOutcome.TOMBSTONED
                 }
             }
+        }
+
+    /**
+     * An upload (PUT) was confirmed by the server (7.5 step 3.3): in one transaction the object becomes CLEAN with the new
+     * [etag] and its queue row is removed, but only while the object still has the [sentVersion] that was uploaded, is
+     * PENDING and not a tombstone. An edit made during the upload has a higher version and keeps its own queue row; the
+     * confirmed upload is then simply not applied (the next run sends the newer text). Use this instead of combining the
+     * guarded "mark clean" with an unguarded removal of the queue row.
+     *
+     * @return true if applied.
+     */
+    fun confirmUpload(id: ObjectId, sentVersion: Long, etag: String): Boolean =
+        database.transactionWithResult {
+            val row = objects.selectObjectById(id.value).executeAsOneOrNull()
+            val applies = row != null && !row.deleted && row.local_version == sentVersion && row.state.toObjectState() == ObjectState.PENDING
+            if (applies) {
+                objects.setObjectEtag(etag, id.value)
+                objects.markObjectCleanIfVersion(id.value, sentVersion)
+                queue.deleteOpOfObject(id.value)
+            }
+            applies
+        }
+
+    /**
+     * A DELETE was confirmed by the server (or the server no longer has the object): the tombstone, its queue row and files
+     * are removed, but only while the object is still the tombstone that was sent ([sentVersion], PENDING). If the
+     * object changed meanwhile (for example the user took the server version, which raises the version) nothing is removed.
+     *
+     * @return true if the object was removed.
+     */
+    fun confirmDelete(id: ObjectId, sentVersion: Long): Boolean =
+        database.transactionWithResult {
+            val row = objects.selectObjectById(id.value).executeAsOneOrNull()
+            val applies = row != null && row.deleted && row.local_version == sentVersion && row.state.toObjectState() == ObjectState.PENDING
+            if (applies) removeInTransaction(id, this)
+            applies
         }
 
     private fun enqueue(id: ObjectId, op: QueueOp, nowMs: Long, position: QueuePosition) {
@@ -554,14 +599,19 @@ class LocalStore(
         val cutoff = time.now().minus(ORPHAN_MIN_AGE).toEpochMilli()
         val candidates = files.entries().filter { (_, modified) -> modified < cutoff }.map { it.first }
         if (candidates.isEmpty()) return 0
-        val referenced = HashSet<String>()
-        for (calendar in database.calendarQueries.selectAllCalendars().executeAsList()) {
-            for (info in objects.selectObjectSyncInfo(calendar.id).executeAsList()) {
-                objects.selectObjectById(info.id).executeAsOneOrNull()?.ics_file?.let(referenced::add)
+        // One transaction, so a concurrent write cannot move a reference between the two reads (the lookups are per object
+        // because :store has no query for "all file names of objects and conflicts").
+        val referenced = database.transactionWithResult {
+            val names = HashSet<String>()
+            for (calendar in database.calendarQueries.selectAllCalendars().executeAsList()) {
+                for (info in objects.selectObjectSyncInfo(calendar.id).executeAsList()) {
+                    objects.selectObjectById(info.id).executeAsOneOrNull()?.ics_file?.let(names::add)
+                }
             }
-        }
-        for (open in conflicts.selectConflicts().executeAsList()) {
-            conflicts.selectConflict(open.object_id).executeAsOneOrNull()?.server_ics_file?.let(referenced::add)
+            for (open in conflicts.selectConflicts().executeAsList()) {
+                conflicts.selectConflict(open.object_id).executeAsOneOrNull()?.server_ics_file?.let(names::add)
+            }
+            names
         }
         val orphans = candidates.filter { it !in referenced }
         orphans.forEach(files::delete)

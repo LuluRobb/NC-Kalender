@@ -4,8 +4,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.UUID
 
 /**
@@ -36,7 +38,22 @@ internal class ObjectFiles(private val directory: File) {
             temporary.delete()
             throw e
         }
+        syncDirectory()
         return name
+    }
+
+    /**
+     * Writes the directory entry of the new file to disk, so the name survives a crash. Best effort: where the platform does
+     * not allow opening a directory (Windows), the call does nothing; Android and Linux support it.
+     */
+    private fun syncDirectory() {
+        try {
+            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (_: IOException) {
+            // Not supported here: the file itself was synced before the rename.
+        } catch (_: UnsupportedOperationException) {
+            // Same.
+        }
     }
 
     /** Reads the file [name]. @throws IOException when it does not exist or cannot be read. */
