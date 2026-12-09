@@ -755,13 +755,16 @@ class SyncUploadTest {
             s.work.put("e.ics", event("e", "Mine"))
             s.server.scriptPut(PutOutcome.PreconditionFailed)
             s.server.getWithoutEtag += s.work.hrefOf("e.ics")
+            // The download would reconcile the equal content and remove the queue row: keep it away from the object.
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.ServerError(500), times = 50)
 
             val report = s.run()
 
             assertEquals(0, report.newConflicts, "our own upload is no conflict")
             assertEquals(SyncOutcome.PARTIAL, report.outcome)
-            assertEquals(SyncProblem.SERVER_ERROR, report.problem, "the attempt is counted")
-            assertNotNull(id)
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(ObjectState.PENDING, s.state("e.ics"))
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
         }
     }
 
@@ -791,6 +794,39 @@ class SyncUploadTest {
             assertTrue(s.row().can_modify, "the calendar rights are untouched")
             assertEquals(403, s.local("e.ics")!!.reject_status?.toInt())
             assertEquals(listOf(NoticeKind.OBJECT_REJECTED.name), s.notices().map { it.kind })
+        }
+    }
+
+    @Test
+    fun `7-5 a 403 on the read back after a PUT without ETag is bounded and never reaches the write revocation`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.newLocal("b")
+            repeat(5) { s.server.scriptPut(PutOutcome.Stored(null)) }
+            s.work.rights = RemoteRights.NONE
+            s.server.listingStaleRights = true
+            s.server.failOn("get:${s.work.hrefOf("a.ics")}", RemoteFailure.Forbidden, times = 50)
+
+            s.assertReadBackBounded(id, "a", "b")
+
+            assertEquals(0, s.server.callCount("calendarRights"), "a read says nothing about the write rights")
+            assertTrue(s.row().can_modify, "the calendar rights are untouched")
+            assertEquals(403, s.local("a.ics")!!.reject_status?.toInt())
+            assertEquals(listOf(NoticeKind.OBJECT_REJECTED.name), s.notices().map { it.kind })
+        }
+    }
+
+    @Test
+    fun `7-5 a create that gets a 412 and then finds no object is bounded and the next item goes on`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.newLocal("b")
+            // The PUT says "exists" (If-None-Match failed), but the GET finds nothing: no retry loop without a count.
+            repeat(5) { s.server.scriptPut(PutOutcome.PreconditionFailed) }
+
+            s.assertReadBackBounded(id, "a", "b")
         }
     }
 

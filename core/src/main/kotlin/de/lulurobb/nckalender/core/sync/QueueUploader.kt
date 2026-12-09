@@ -184,6 +184,8 @@ class QueueUploader(
         // ---- PUT (7.5 step 3.1 to 3.5) ----
 
         private suspend fun processPut(row: NextOps): Next {
+            // No readable local content (a missing file): nothing can be sent. Safe to skip uncounted: no request is made, the
+            // rest of the queue is not blocked, and the next run reads the content again.
             val snapshot = readSnapshot(ObjectId(row.object_id)) ?: return Next.Continue
             val item = Item(row, snapshot.localVersion)
             // M4: before the PUT starts, so a delete during or after a lost answer knows the server may hold the object.
@@ -244,8 +246,13 @@ class QueueUploader(
         private suspend fun preconditionFailed(item: Item, snapshot: ObjectSnapshot, precondition: Precondition): Next =
             dav.get(item.row.href).then(item) { fetched ->
                 if (fetched == null) {
-                    // The object is gone at the server. With If-Match that is a deletion of something we knew.
-                    if (precondition is Precondition.IfMatch) conflict(item, ConflictKind.DELETED_ON_SERVER, null, null) else Next.Continue
+                    // The object is gone at the server. With If-Match that is a deletion of something we knew. A create that was
+                    // refused with 412 and finds nothing is contradictory: counted, so that it is bounded and not a silent loop.
+                    if (precondition is Precondition.IfMatch) {
+                        conflict(item, ConflictKind.DELETED_ON_SERVER, null, null)
+                    } else {
+                        transientFailure(item, STATUS_UNREADABLE)
+                    }
                 } else {
                     val server = readServerText(fetched.ics, reader)
                     val etag = fetched.etag

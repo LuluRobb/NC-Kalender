@@ -496,9 +496,8 @@ class DavSyncTest {
                 MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body(Buffer().write(gzipBytes(ByteArray(20_000) { (it * 31).toByte() })))
                     .onResponseBody(mockwebserver3.SocketEffect.CloseSocket()).build(),
             )
-            val result = davClient(server).get(standup.href)
-            assertTrue(result is DavResult.Failed, "got $result")
-            assertTrue(result != failed(ProtocolIssue.ENCODING), "got $result")
+            // OkHttp ends such a body with a ProtocolException: a malformed exchange, never an encoding problem.
+            assertEquals(failed(ProtocolIssue.MALFORMED_EXCHANGE), davClient(server).get(standup.href))
         }
     }
 
