@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.form
 
+import de.lulurobb.nckalender.model.event.KeptTrigger
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -71,6 +72,22 @@ class EventTextsTest {
     fun `an alarm the form cannot edit reads custom and a fixed time is dated`() {
         assertEquals("Benutzerdefinierte Erinnerung", reminders.text(ReminderSpec.Kept("a", true)))
         assertEquals("Am 10. Dez. 2026 um 08:15", reminders.text(ReminderSpec.Absolute(instantOf(2026, 12, 10, 8, 15))))
+    }
+
+    @Test
+    fun `a custom alarm is described by its trigger`() {
+        fun kept(seconds: Long, end: Boolean = false) = reminders.text(ReminderSpec.Kept("k", true, KeptTrigger.Relative(seconds, end)))
+        assertEquals("3 Stunden 30 Minuten vorher", kept(-12_600))
+        assertEquals("1 Tag 2 Stunden vorher", kept(-93_600))
+        assertEquals("10 Minuten nach Beginn", kept(600))
+        assertEquals("15 Minuten vor Ende", kept(-900, end = true))
+        assertEquals("5 Minuten nach Ende", kept(300, end = true))
+        assertEquals("30 Sekunden vorher", kept(-30))
+        assertEquals("1 Minute 1 Sekunde vorher", kept(-61))
+        assertEquals("Zum Ende", kept(0, end = true))
+        assertEquals("Zu Beginn", kept(0))
+        val absolute = ReminderSpec.Kept("k", true, KeptTrigger.Absolute(instantOf(2026, 12, 12, 8, 0)))
+        assertEquals("Am 12. Dez. 2026 um 08:00", reminders.text(absolute))
     }
 
     // ---- Reminder options ----

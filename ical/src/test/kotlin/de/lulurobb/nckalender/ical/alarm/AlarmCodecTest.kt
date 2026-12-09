@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.ical.text.IcsComponent
 import de.lulurobb.nckalender.ical.text.IcsParser
 import de.lulurobb.nckalender.ical.text.IcsWriter
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.KeptTrigger
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
@@ -122,7 +123,7 @@ class AlarmCodecTest {
         assertEquals(5, infos.size)
         assertEquals(ReminderSpec.BeforeStart(15), infos[0].spec)
         assertEquals(ReminderSpec.BeforeStart(15), infos[1].spec)
-        assertEquals(ReminderSpec.Kept(infos[2].key, visible = true), infos[2].spec)
+        assertEquals(ReminderSpec.Kept(infos[2].key, visible = true, KeptTrigger.Relative(600, relatedToEnd = true)), infos[2].spec)
         assertEquals(ReminderSpec.Absolute(Instant.parse("2026-12-14T17:00:00Z")), infos[3].spec)
         assertEquals(ReminderSpec.Kept(infos[4].key, visible = false), infos[4].spec)
         assertTrue(infos[0].firesReminder)
@@ -140,7 +141,30 @@ class AlarmCodecTest {
             display("TRIGGER:-PT30S"),
         )
         val infos = AlarmCodec.read(event, allDay = false, deviceZone = berlin)
-        for (info in infos) assertEquals(ReminderSpec.Kept(info.key, visible = true), info.spec, info.toString())
+        val triggers = listOf(
+            KeptTrigger.Relative(-300, relatedToEnd = true), KeptTrigger.Relative(1800, relatedToEnd = false),
+            KeptTrigger.Relative(-900, relatedToEnd = false), KeptTrigger.Relative(-30, relatedToEnd = false),
+        )
+        infos.forEachIndexed { i, info -> assertEquals(ReminderSpec.Kept(info.key, visible = true, triggers[i]), info.spec, info.toString()) }
+    }
+
+    @Test
+    fun `a kept alarm carries its trigger, days and hours as signed seconds, absolute as an instant`() {
+        val infos = AlarmCodec.read(
+            eventWithAlarms(
+                display("TRIGGER;RELATED=END:-P1DT2H"), display("TRIGGER;RELATED=END:-PT15M"), display("TRIGGER:PT10M"),
+                display("TRIGGER;VALUE=DATE-TIME:20261212T080000Z", "REPEAT:1", "DURATION:PT5M"),
+            ),
+            allDay = false, deviceZone = berlin,
+        )
+        val kept = infos.map { (it.spec as ReminderSpec.Kept).trigger }
+        assertEquals(
+            listOf(
+                KeptTrigger.Relative(-93_600, relatedToEnd = true), KeptTrigger.Relative(-900, relatedToEnd = true),
+                KeptTrigger.Relative(600, relatedToEnd = false), KeptTrigger.Absolute(Instant.parse("2026-12-12T08:00:00Z")),
+            ),
+            kept,
+        )
     }
 
     @Test
@@ -169,7 +193,7 @@ class AlarmCodecTest {
         val infos = AlarmCodec.read(event, allDay = false, deviceZone = berlin)
         assertEquals(listOf(0, 0, AlarmCodec.MAX_REPEAT, 0), infos.map { it.repeatCount })
         assertEquals(ReminderSpec.BeforeStart(15), infos[0].spec)
-        assertEquals(ReminderSpec.Kept(infos[2].key, visible = true), infos[2].spec)
+        assertEquals(ReminderSpec.Kept(infos[2].key, visible = true, KeptTrigger.Relative(-900, relatedToEnd = false)), infos[2].spec)
     }
 
     @Test
@@ -232,7 +256,7 @@ class AlarmCodecTest {
     @Test
     fun `the key of a kept alarm in the spec is the alarm key`() {
         val info = AlarmCodec.read(eventWithAlarms(display("TRIGGER;RELATED=END:-PT5M")), false, berlin).single()
-        assertEquals(ReminderSpec.Kept(info.key, true), info.spec)
+        assertEquals(ReminderSpec.Kept(info.key, true, KeptTrigger.Relative(-300, relatedToEnd = true)), info.spec)
         assertEquals(16, info.key.length)
     }
 
@@ -305,7 +329,7 @@ class AlarmCodecTest {
         val none = AlarmCodec.read(eventWithAlarms(listOf("ACTION:DISPLAY")), false, berlin).single()
         assertNull(AlarmCodec.triggerInstant(none, time, berlin))
         val huge = AlarmCodec.read(eventWithAlarms(display("TRIGGER:-P1000000000D")), false, berlin).single()
-        assertEquals(ReminderSpec.Kept(huge.key, visible = true), huge.spec)
+        assertEquals(ReminderSpec.Kept(huge.key, visible = true, KeptTrigger.Relative(-86_400_000_000_000L, relatedToEnd = false)), huge.spec)
         // About 2.7 million years back is still inside the range of java.time: a far instant, no exception.
         assertTrue(AlarmCodec.triggerInstant(huge, time, berlin)!!.isBefore(time.start))
     }

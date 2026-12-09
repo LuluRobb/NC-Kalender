@@ -181,6 +181,28 @@
     <string name="rem_clock_minute">%1$d:%2$02d Uhr</string>
     <string name="rem_absolute">Am %1$s um %2$s</string>
     <string name="rem_custom">Benutzerdefinierte Erinnerung</string>
+    <!-- Description of a custom alarm: %1$s is the duration, for example "1 Tag 2 Stunden" -->
+    <string name="rem_kept_before">%1$s vorher</string>
+    <string name="rem_kept_after_start">%1$s nach Beginn</string>
+    <string name="rem_kept_before_end">%1$s vor Ende</string>
+    <string name="rem_kept_after_end">%1$s nach Ende</string>
+    <string name="rem_kept_at_end">Zum Ende</string>
+    <plurals name="rem_unit_days">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tage</item>
+    </plurals>
+    <plurals name="rem_unit_hours">
+        <item quantity="one">%d Stunde</item>
+        <item quantity="other">%d Stunden</item>
+    </plurals>
+    <plurals name="rem_unit_minutes">
+        <item quantity="one">%d Minute</item>
+        <item quantity="other">%d Minuten</item>
+    </plurals>
+    <plurals name="rem_unit_seconds">
+        <item quantity="one">%d Sekunde</item>
+        <item quantity="other">%d Sekunden</item>
+    </plurals>
     <string name="rem_sheet_title">Erinnerung hinzufügen</string>
     <string name="rem_sheet_all_added">Alle Vorgaben sind schon eingetragen.</string>
 

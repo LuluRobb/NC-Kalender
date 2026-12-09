@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.event.KeptTrigger
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import java.time.DayOfWeek
 import java.time.Instant
@@ -115,7 +116,7 @@ class ReminderTexts(private val source: TextSource, private val dates: DateTexts
         is ReminderSpec.BeforeStart -> beforeStart(spec.minutes)
         is ReminderSpec.AllDayAt -> allDayAt(spec.daysBefore, spec.time)
         is ReminderSpec.Absolute -> absolute(spec.at)
-        is ReminderSpec.Kept -> source.string(R.string.rem_custom)
+        is ReminderSpec.Kept -> kept(spec.trigger)
     }
 
     private fun beforeStart(minutes: Int): String = when {
@@ -141,6 +142,41 @@ class ReminderTexts(private val source: TextSource, private val dates: DateTexts
     private fun clockWords(time: LocalTime): String =
         if (time.minute == 0) source.string(R.string.rem_clock_hour, time.hour) else source.string(R.string.rem_clock_minute, time.hour, time.minute)
 
+    /** The description of an alarm the form cannot edit; "Benutzerdefinierte Erinnerung" if its trigger is not known. */
+    private fun kept(trigger: KeptTrigger?): String = when (trigger) {
+        null -> source.string(R.string.rem_custom)
+        is KeptTrigger.Absolute -> absolute(trigger.at)
+        is KeptTrigger.Relative -> keptRelative(trigger.offsetSeconds, trigger.relatedToEnd)
+    }
+
+    private fun keptRelative(offsetSeconds: Long, relatedToEnd: Boolean): String {
+        if (offsetSeconds == 0L) return source.string(if (relatedToEnd) R.string.rem_kept_at_end else R.string.rem_at_start)
+        val duration = duration(Math.abs(offsetSeconds))
+        val id = when {
+            offsetSeconds < 0 && relatedToEnd -> R.string.rem_kept_before_end
+            offsetSeconds < 0 -> R.string.rem_kept_before
+            relatedToEnd -> R.string.rem_kept_after_end
+            else -> R.string.rem_kept_after_start
+        }
+        return source.string(id, duration)
+    }
+
+    /** "1 Tag 2 Stunden", "3 Stunden 30 Minuten": the non-zero units, largest first. */
+    private fun duration(totalSeconds: Long): String {
+        val days = totalSeconds / SECONDS_PER_DAY
+        val hours = totalSeconds % SECONDS_PER_DAY / SECONDS_PER_HOUR
+        val minutes = totalSeconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE
+        val seconds = totalSeconds % SECONDS_PER_MINUTE
+        return listOf(
+            R.plurals.rem_unit_days to days, R.plurals.rem_unit_hours to hours,
+            R.plurals.rem_unit_minutes to minutes, R.plurals.rem_unit_seconds to seconds,
+        ).filter { it.second > 0 }.joinToString(" ") { (id, n) ->
+            // A count beyond Int is far outside any real alarm; it is capped for the plural lookup.
+            val count = minOf(n, Int.MAX_VALUE.toLong()).toInt()
+            source.plural(id, count, count)
+        }
+    }
+
     private fun absolute(at: Instant): String {
         val local = at.atZone(zone())
         return source.string(R.string.rem_absolute, dates.numericDate(local.toLocalDate()), dates.clock(local.toLocalTime()))
@@ -151,6 +187,9 @@ class ReminderTexts(private val source: TextSource, private val dates: DateTexts
         const val MINUTES_PER_DAY = 1440
         const val MINUTES_PER_WEEK = 10080
         const val DAYS_PER_WEEK = 7
+        const val SECONDS_PER_MINUTE = 60L
+        const val SECONDS_PER_HOUR = 3600L
+        const val SECONDS_PER_DAY = 86_400L
     }
 }
 

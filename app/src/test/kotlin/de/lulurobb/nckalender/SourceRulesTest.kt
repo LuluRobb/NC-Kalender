@@ -77,6 +77,33 @@ class SourceRulesTest {
     }
 
     @Test
+    fun `ui sources hold no user-visible text literal (DA-03)`() {
+        val violations = scannedFiles()
+            .filter { it.extension == "kt" && relative(it).startsWith("app/src/main/kotlin/") && relative(it).contains("/ui/") }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, line ->
+                    SourceRules.visibleTextViolation(line)?.let { "${relative(file)}:${index + 1}: $it" }
+                }
+            }
+        assertTrue(violations.isEmpty(), "Text literal in UI code, move it to strings_*.xml (DA-03):\n" + violations.joinToString("\n"))
+    }
+
+    @Test
+    fun `the text literal rule finds texts and lets symbols and labels pass`() {
+        val bad = listOf(
+            """Text("Speichern")""", """Text(text = "Abbrechen", color = c)""", """Icon(x, contentDescription = "Zurück")""",
+            """title = "Termin"""", """placeholder = "Titel"""", """Text("Heute: ${'$'}count Termine")""", """label = "Beginn"""",
+        )
+        bad.forEach { assertTrue(SourceRules.visibleTextViolation(it) != null, "not found: $it") }
+        val ok = listOf(
+            """Text("-")""", """Text("+")""", """Text("·")""", """Text("${'$'}{a}:${'$'}b")""", """Icon(x, contentDescription = null)""",
+            """val t = animateFloat(label = "calendar-page")""", """Text(stringResource(R.string.save))""", """Text("")""",
+            """// Text("Beispiel")""", """ * Text("Beispiel")""",
+        )
+        ok.forEach { assertEquals(null, SourceRules.visibleTextViolation(it), it) }
+    }
+
+    @Test
     fun `sources and test data contain no foreign address`() {
         val violations = violationsOf { file, _, line ->
             SourceRules.urlViolations(line, hostCheck = relative(file) !in SourceRules.hostExemptFiles, testSource = SourceRules.isTestSource(relative(file)))
@@ -437,6 +464,33 @@ internal object SourceRules {
             .filter { !quotedOnly || rawLine.substring(0, it.range.first).count { c -> c == '"' } % 2 == 1 }
             .map { "private host name ${it.value}" }
             .toList()
+    }
+
+    /** A string literal handed to a call or argument that prints it: `Text("..")`, `contentDescription = ".."`, `title = ".."` and alike. */
+    private val visibleTextPattern = Regex(
+        """(?:\bText\(\s*(?:text\s*=\s*)?|\b(contentDescription|label|title|text|placeholder|description|hint|subtitle|supportingText)\s*=\s*)"((?:[^"\\]|\\.)*)"""",
+    )
+
+    private val templatePart = Regex("""\$\{[^}]*}|\$[A-Za-z_]\w*""")
+
+    /** Texts that may stay in code although they contain letters (format-only strings); none needed so far. */
+    val allowedLiterals = emptySet<String>()
+
+    /**
+     * A user-visible text literal in [line] of UI code (DA-03), or null. Symbols, templates without words and the
+     * lower-case technical names of animation labels (`label = "calendar-page"`) pass; comments are skipped.
+     */
+    fun visibleTextViolation(line: String): String? {
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return null
+        for (match in visibleTextPattern.findAll(line)) {
+            val literal = match.groupValues[2]
+            val words = literal.replace(templatePart, "")
+            if (words.none { it.isLetter() } || literal in allowedLiterals) continue
+            if (match.groupValues[1] == "label" && Regex("[a-z][A-Za-z-]*").matches(literal)) continue
+            return "text literal \"$literal\""
+        }
+        return null
     }
 
     /** The first logging or printing pattern found in [line], or null. */

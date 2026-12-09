@@ -20,7 +20,20 @@ sealed interface ReminderSpec {
     /**
      * A VALARM the form cannot edit, kept unchanged. [key] = alarm key in the source.
      * [visible] = DISPLAY or AUDIO alarm shown as a removable chip ("Benutzerdefinierte Erinnerung");
-     * false = kept silently (EMAIL and others).
+     * false = kept silently (EMAIL and others). [trigger] says when it fires, so the app can describe it;
+     * null if unknown (or not needed for a silent alarm).
      */
-    data class Kept(val key: String, val visible: Boolean) : ReminderSpec
+    data class Kept(val key: String, val visible: Boolean, val trigger: KeptTrigger? = null) : ReminderSpec
+}
+
+/** When a [ReminderSpec.Kept] alarm fires, in a form the app can print. */
+sealed interface KeptTrigger {
+    /**
+     * An offset from the start of the event, or from its end with [relatedToEnd]. [offsetSeconds] is signed:
+     * negative = before, positive = after, days counted as 86400 seconds (for the text only).
+     */
+    data class Relative(val offsetSeconds: Long, val relatedToEnd: Boolean) : KeptTrigger
+
+    /** A fixed point in time. */
+    data class Absolute(val at: Instant) : KeptTrigger
 }

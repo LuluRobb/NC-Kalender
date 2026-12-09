@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026, abends (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: alle Arbeitspakete AP-01 bis AP-26 committet, mit Durchsicht und Korrekturen, AP-11 zurückgestellt; App an die echten Dienste verdrahtet, Import und Aufrufe von außen vorhanden; zweite Emulator-Prüfung erledigt; Endkontrolle AP-27 läuft, Gerätetests in Korrektur)
+# NC Kalender - Projektstand vom 09.12.2026, abends (Stand am Ende der Sitzung: alle Arbeitspakete AP-01 bis AP-27 erledigt, AP-11 zurückgestellt; die MVP-Fassung ist bereit für den ersten Test gegen einen echten Server und ein echtes Gerät; vorher Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen und am Morgen fortgesetzt)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -19,8 +19,9 @@
 | 9. Projektgerüst (AP-01) | gebaut, getestet, committet und durchgesehen (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`, Quelltext- und Lizenzprüfung). Die Debug-APK baut mit dem Paketnamen `de.lulurobb.nckalender`, minSdk 33, targetSdk 36 |
 | 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen. Die AVDs anderer Projekte wurden nicht angefasst |
 | 11. Erste Emulator-Prüfung | erledigt am 09.12.2026 auf `nck_api36`: 126 Screenshots der Debug-Galerie (Angabe des Orchestrators, nicht aus einer Commit-Meldung). Urteil: "wirkt wie der Klickdummy und wie eine ruhige Android-App". Die gefundenen Abweichungen sind seitdem behoben (Commits 3aab439 und 934251c): Schichtung der Sheets (jetzt über der Navigationsleiste, immer deckend gemalt), Farbwolken in den durchscheinenden Flächen (keine Sättigungsverstärkung mehr, Seitenleiste und Sheets 94 % / 92 % deckend), fehlende Zeitzeile und Umbruch mitten im Wort in den Wochenblöcken, Einzelheiten an Chipzeile und Feldbeschriftung. Weitere Prüfungen folgen mit der Verdrahtung |
-| 12. Verdrahtung und zweite Emulator-Prüfung | Stand 09.12.2026 abends: alle Arbeitspakete AP-01 bis AP-26 sind committet, jeweils mit unabhängiger Durchsicht und Korrekturen (AP-11 zurückgestellt, Stufe 2). Die App ist an die echten Dienste verdrahtet (Commits c1e5476 und 762c337), Import und Aufrufe anderer Apps ("Mit NC Kalender öffnen", "Zum Kalender hinzufügen") sind vorhanden. Zweite Emulator-Prüfung auf `nck_api36` erledigt: 137 Screenshots hell und 29 dunkel (Angabe des Orchestrators, nicht aus einer Commit-Meldung); der echte Start erreicht im Hoch- und im Querformat die Einrichtung (Serveradresse). Die Design-Durchsicht dieser Screenshots läuft noch |
-| 13. Gerätetests (AP-27) | In Arbeit. Erster Lauf der instrumentierten Tests auf dem Emulator: 10 Fehlschläge, werden behoben. Ergebnis der Gerätetests: wird vom Orchestrator nachgetragen (hier eintragen: Anzahl Tests, Anzahl grün, offene Fehlschläge) |
+| 12. Verdrahtung und zweite Emulator-Prüfung | Stand 09.12.2026 abends: alle Arbeitspakete AP-01 bis AP-26 sind committet, jeweils mit unabhängiger Durchsicht und Korrekturen (AP-11 zurückgestellt, Stufe 2). Die App ist an die echten Dienste verdrahtet (Commits c1e5476 und 762c337), Import und Aufrufe anderer Apps ("Mit NC Kalender öffnen", "Zum Kalender hinzufügen") sind vorhanden. Zweite Emulator-Prüfung auf `nck_api36` erledigt: 137 Screenshots hell und 29 dunkel (Angabe des Orchestrators, nicht aus einer Commit-Meldung); der echte Start erreicht im Hoch- und im Querformat die Einrichtung (Serveradresse). Die Design-Durchsicht ist erledigt (Zeile 14) |
+| 13. Gerätetests (AP-27) | Erledigt am 09.12.2026. Erster Lauf auf `nck_api36`: 10 Fehlschläge. Zweiter Lauf nach den Korrekturen: instrumentierte Tests der App 10 von 10 grün (Wochen-Gesten, Monats- und Tagesgesten, Start-Rauchtest), Plattform-Gerätetests 37 von 37 grün. Zwei echte Fehler gefunden und behoben: Wochenblöcke waren etwa eine Stunde zu tief gezeichnet, ein Tippen traf deshalb die freie Zeit darunter; die Zeit des langen Drückens nutzte die falsche Uhr (nur in den Tests sichtbar). Außerdem löscht der Alarm-Planer seinen PendingIntent jetzt vollständig. Lint und Release-Build sind in dieser Sitzung nicht gelaufen |
+| 14. Design-Durchsicht der zweiten Prüfung | Urteil: wirkt wie der Dummy und wie eine ruhige Android-App. Behoben: Seitenleiste und Sheets deckend, eine Feldbeschriftung eingerückt, Breitenbegrenzung 560 dp im Querformat, Wortlaut von Knöpfen, Hinweisen und Wiederholung. Geprüft mit 20 Screenshots in `emulator-shots/check3`. Offen: Die Navigationsleiste zeigt einen schwachen Schimmer der Termine dahinter, die Chipzeile der Wiederholung scrollt |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
 
@@ -75,20 +76,20 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-**Was es pro Modul gibt (Stand der Commits am 09.12.2026 abends, jeweils letzte Testzahl aus den Commit-Meldungen, sonst gekennzeichnet):**
+**Was es pro Modul gibt (Stand am Ende der Sitzung am 09.12.2026; Testzahlen aus dem Gesamtlauf `test`, summiert aus den Ergebnisdateien: 2967 Tests, 0 Fehlschläge, 0 Fehler, 0 übersprungen; dazu 10 instrumentierte Tests der App und 37 Plattform-Gerätetests auf dem Emulator):**
 
 | Modul | Inhalt | Tests |
 |---|---|---|
-| `:model` | gemeinsame Domänentypen, Modelltests je Paket | 32 (im Quelltext gezählt, keine Zahl in einer Commit-Meldung) |
-| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen (Ausnahmen werden übernommen), Import-Aufteilung mit Versionsschutz | 455 (Commit 6cf87f5) |
-| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 299 (Commit e21fa33) |
-| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 91 laut letzter Commit-Meldung (aca1be5); ca. 102 laut Zählung des Orchestrators, nicht aus dem Log |
-| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Commit 94384f4) |
-| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 665 laut Commit 4c07435 ("665 Tests im Kern"); danach kamen Termin-Dienst, Erinnerungen und Update-Dienst hinzu, spätere Core-Commits nennen keine Zahl: ca. 765 laut Zählung des Orchestrators, nicht aus dem Log |
-| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18), Fassade `NcPlatform` mit Startablauf, Neustart nach Abmelden und Wipe, Sync beim Öffnen (Verdrahtung, AP-26) | 187 (Commit a6fe684) |
-| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Anmeldung und Berechtigungen (AP-21), Hauptansicht, Seitenleiste, Konfliktdialog (AP-22), Detail, Formular, Wiederholung (AP-23), Import und Aufrufe von außen (AP-24), Einstellungen (AP-25), Verdrahtung mit `NcPlatformAdapter` (AP-26), Debug-Galerie; `MainActivity` und `ExternalEventActivity` an den echten Diensten | 818 (Commit 762c337) |
+| `:model` | gemeinsame Domänentypen, Modelltests je Paket | 35 (Testlauf am 09.12.2026) |
+| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen (Ausnahmen werden übernommen), Import-Aufteilung mit Versionsschutz | 456 (Testlauf am 09.12.2026) |
+| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 299 (Testlauf am 09.12.2026) |
+| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 102 (Testlauf am 09.12.2026) |
+| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Testlauf am 09.12.2026) |
+| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 766 (Testlauf am 09.12.2026) |
+| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18), Fassade `NcPlatform` mit Startablauf, Neustart nach Abmelden und Wipe, Sync beim Öffnen (Verdrahtung, AP-26) | 187 (Testlauf am 09.12.2026) |
+| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Anmeldung und Berechtigungen (AP-21), Hauptansicht, Seitenleiste, Konfliktdialog (AP-22), Detail, Formular, Wiederholung (AP-23), Import und Aufrufe von außen (AP-24), Einstellungen (AP-25), Verdrahtung mit `NcPlatformAdapter` (AP-26), Debug-Galerie; `MainActivity` und `ExternalEventActivity` an den echten Diensten | 830 (Testlauf am 09.12.2026) |
 
-Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App ist verdrahtet und startet auf dem Emulator bis zur Einrichtung; ob die Anmeldung und der Abgleich gegen einen echten Nextcloud-Server funktionieren, ist nicht geprüft (Abschnitt 11, Liste "Was den echten Server oder ein Gerät braucht"). Zähler in Commit-Meldungen sind Zahlen je Modul zum Zeitpunkt des Commits, die Zahlen für `:model`, `:store` und `:core` sind wie angegeben nicht (alle) aus dem Log.
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App ist verdrahtet und startet auf dem Emulator bis zur Einrichtung; ob die Anmeldung und der Abgleich gegen einen echten Nextcloud-Server funktionieren, ist nicht geprüft (Abschnitt 11, Liste "Was den echten Server oder ein Gerät braucht").
 
 ## 2. Dateien
 
@@ -139,6 +140,7 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
 
 - **Frage an den Projektinhaber (offen):** Bei drei überlappenden Terminen werden die Spuren in der Woche (7 Tage) sehr schmal und zeigen nur einen Buchstaben oder "...". Ist das so in Ordnung? (Regel derzeit: immer nebeneinander, nie gestapelt, `DESIGN.md` 5.3 und 12.4.)
 - **Frage an den Projektinhaber (offen):** Sollen nur lesbare Termine in der Tagesliste eine Kennzeichnung bekommen? Derzeit keine (die Woche behält die Schraffur, `DESIGN.md` 5.4).
+- **Entschieden in der Endkontrolle (AP-27, 09.12.2026):** Seitenleiste und Bottom-Sheets sind deckend, nur die obere und die untere Leiste bleiben durchscheinend (Abweichung von `DESIGN.md` 3.4, weil Terminfarben als Wolken durchschienen). Im Querformat ist die Inhaltsbreite auf 560 dp begrenzt. Deaktivierte Knöpfe sind grau statt verblasst. Benutzerdefinierte Erinnerungen zeigen ihren Auslöser ("3 Stunden 30 Minuten vorher", "10 Minuten nach Beginn", "15 Minuten vor Ende", "Am 12. Dez. 2026 um 08:00"); nur ohne bekannten Auslöser steht "Benutzerdefinierte Erinnerung".
 - **Entschieden (nicht mehr offen):** Tagesliste als Vollbild-Liste, neutrale Zeilen mit Farbbalken, getönter Kreis als Auswahl im Monat (siehe Abschnitt 1).
 - **Harness vollständig laufen lassen: erledigt am 09.12.2026** (83 Szenarien, 10 Kombinationen, 7074 Prüfungen, 0 fehlgeschlagen, Übersichtsbilder neu erzeugt, Zahlen in Abschnitt 1). **Ein Befund bleibt offen, nicht behoben:** Bei 360 px Breite (`klein`, hell und dunkel) meldet die Layout-Prüfung im Szenario `seitenpanel` einen schweren Befund `out-of-viewport` für die Tabelle in `details#gestDet` ("Gesten am PC") im Panel "Bedienhilfe": Die Tabelle ist 351 px breit und ragt von x = 20 bis 370,7 über das 360 px breite Fenster (die Zelle der Spalte 2 von 280,3 bis 370,7). Ursache: Die erste Spalte steht auf `white-space:nowrap` (`#panel td:first-child`), und die neue Zeile "Doppeltippen in Arbeitswoche und Woche" (und "Doppeltippen im Monat") ist so lang, dass die Tabelle breiter als die Schublade wird. Der Bereich ist im Normalfall eingeklappt (nur das Panel der Demo, nicht die App-Oberfläche), die Prüfung misst ihn trotzdem. Nicht behoben, weil `DESIGN.md` zum Panel nichts vorgibt und jede Änderung an `index.html` einen neuen vollen Lauf in 10 Kombinationen (etwa 2 Stunden) braucht. Möglicher Fix für den Projektinhaber oder die nächste Sitzung: in der Schublade (unter 881 px) `#panel td:first-child{white-space:normal}`, danach vollen Lauf wiederholen.
 - Weitere Rückmeldungen des Projektinhabers zum Dummy stehen noch aus. Produkt- oder UX-Fragen, die die Nachtsitzung selbst aufwirft (Annahme gesetzt, weitergearbeitet), werden hier mit der Annahme ergänzt.
@@ -326,7 +328,7 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | erledigt, committet (9f8862a), Korrekturen committet (c1e5476) |
 | 25b | Updates, Über die App, Lizenzen | `:app` | erledigt, committet (9f8862a), Korrekturen committet (c1e5476) |
 | 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | erledigt, committet (9174b20, c1e5476), Korrekturen committet (a6fe684, 762c337) |
-| 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | in Arbeit (Gerätetests: erster Lauf 10 Fehlschläge, werden behoben; Design-Durchsicht der Screenshots läuft; Lint und Release-Build stehen noch aus) |
+| 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | erledigt: Gesamtlauf `test` 2967 Tests grün, Debug-APK gebaut, Gerätetests und Design-Durchsicht erledigt (Abschnitt 1, Zeilen 13 und 14); Lint und Release-Build nicht gelaufen |
 
 ## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht) - historisch
 
@@ -342,7 +344,7 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 
 ## 11. Stand der MUSS-Anforderungen (Stufe 1)
 
-Stand: 09.12.2026, abends, nach Commit 762c337. Grundlage: `ANFORDERUNGEN.md` (Spalte "Prio" = MUSS, Stufe 1 nach Abschnitt 18; IDs und Einstufung unverändert übernommen). Die Tabelle hat 107 Zeilen, eine je MUSS-Anforderung.
+Stand: 09.12.2026, Ende der Sitzung (nach Commit 35effb8 plus Endkontrolle). Grundlage: `ANFORDERUNGEN.md` (Spalte "Prio" = MUSS, Stufe 1 nach Abschnitt 18; IDs und Einstufung unverändert übernommen). Die Tabelle hat 107 Zeilen, eine je MUSS-Anforderung.
 
 **Bedeutung von "Stand":**
 
@@ -389,21 +391,21 @@ Alle Tests laufen ohne Server (Abschnitt 6: kein Zugriff). Kein Test hat je eine
 | AN-17 | Kopfzeile der Hauptansicht | umgesetzt, Test nur mit Gerät/Server möglich | `CalendarTitle`, `Bars` / `CalendarTitleTest` | Titel getestet, Aufbau der Leiste nur per Screenshot prüfbar |
 | AN-18 | Zurück-Reihenfolge | umgesetzt und getestet | `BackDispatch` / `BackDispatchTest` | - |
 | AN-19 | Tagesansicht, Inhalt und Bedienung | umgesetzt und getestet | `AgendaBuilder`, `AgendaTexts` / `AgendaBuilderTest`, `AgendaTextsTest` | - |
-| GE-01 | Tippen auf freie Zeit, keine Gesten in der Tagesansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureSelectionTest` | - |
+| GE-01 | Tippen auf freie Zeit, keine Gesten in der Tagesansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureSelectionTest` | Echte Touch-Ereignisse auf dem Emulator: `CalendarGesturesInstrumentedTest` (grün am 09.12.2026) |
 | GE-02 | Neuer Termin per Entwurf | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureSelectionTest`, `WeekGestureTouchTest` | - |
-| GE-03 | Termin auswählen, verschieben, Dauer ändern | umgesetzt und getestet | `WeekGestureMachine`, `EventService` / `WeekGestureSelectionTest`, `EventServiceUndoTest` | - |
-| GE-04 | Tippen öffnet Detailansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureReviewTest` | - |
-| GE-05 | Monat: Tag auswählen | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
-| GE-06 | Monat: erneutes Tippen öffnet Tag oder Formular | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
-| GE-07 | Monat: langes Drücken legt Termin an | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
+| GE-03 | Termin auswählen, verschieben, Dauer ändern | umgesetzt und getestet | `WeekGestureMachine`, `EventService` / `WeekGestureSelectionTest`, `EventServiceUndoTest` | Echte Touch-Ereignisse auf dem Emulator: `CalendarGesturesInstrumentedTest` (grün am 09.12.2026) |
+| GE-04 | Tippen öffnet Detailansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureReviewTest` | Echte Touch-Ereignisse auf dem Emulator: `CalendarGesturesInstrumentedTest` (grün am 09.12.2026) |
+| GE-05 | Monat: Tag auswählen | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | Echte Touch-Ereignisse auf dem Emulator: `MonthDayGesturesInstrumentedTest` (grün am 09.12.2026) |
+| GE-06 | Monat: erneutes Tippen öffnet Tag oder Formular | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | Echte Touch-Ereignisse auf dem Emulator: `MonthDayGesturesInstrumentedTest` (grün am 09.12.2026) |
+| GE-07 | Monat: langes Drücken legt Termin an | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | Echte Touch-Ereignisse auf dem Emulator: `MonthDayGesturesInstrumentedTest` (grün am 09.12.2026) |
 | GE-08 | Plus-Button | umgesetzt und getestet | `NewEventDefaults` / `NewEventDefaultsTest` | - |
 | GE-09 | Ganztägige Balken verschieben | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureBarAndZoomTest` | - |
-| GE-10 | Blättern per Wischen | umgesetzt und getestet | `DaySwipeMachine`, `CalendarPager` / `MonthAndDayGestureTest`, `CalendarPagerTest` | - |
+| GE-10 | Blättern per Wischen | umgesetzt und getestet | `DaySwipeMachine`, `CalendarPager` / `MonthAndDayGestureTest`, `CalendarPagerTest` | Echte Touch-Ereignisse auf dem Emulator: `MonthDayGesturesInstrumentedTest` (grün am 09.12.2026) |
 | GE-11 | Button "Heute" | umgesetzt und getestet | `TodayState` / `TodayStateTest` | - |
 | GE-12 | Anzahl der Tage ändern | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureBarAndZoomTest` | - |
 | GE-13 | Automatisches Scrollen | umgesetzt und getestet | `AutoScroll` / `PinchAndAutoScrollTest` | - |
 | GE-14 | Vibration | umgesetzt, Test nur mit Gerät/Server möglich | `WeekGestureMachine` (Rückmeldungs-Ereignisse) / `WeekGestureSelectionTest` | Das Ereignis ist getestet, die tatsächliche Vibration nur auf dem Gerät |
-| GE-15 | Doppeltippen legt Termin an | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest` | - |
+| GE-15 | Doppeltippen legt Termin an | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest` | Echte Touch-Ereignisse auf dem Emulator: `CalendarGesturesInstrumentedTest` (grün am 09.12.2026) |
 | TE-01 | Felder des Termins | umgesetzt und getestet | `EventService`, `NewEventBuilder` / `EventServiceTest`, `NewEventBuilderTest` | - |
 | TE-02 | Beschreibung | umgesetzt und getestet | `EventEditor` / `EventEditorTest` | - |
 | TE-03 | Ort mit Karten-Symbol | umgesetzt und getestet | `MapLinks` / `EventTextsTest`, `EventEditorTest` | Öffnen der Karten-App nur auf dem Gerät |
@@ -431,7 +433,7 @@ Alle Tests laufen ohne Server (Abschnitt 6: kein Zugriff). Kein Test hat je eine
 | KA-02 | Kalender ein- und ausblenden | umgesetzt und getestet | `CalendarRepository` / `CalendarRepositoryTest`, `DrawerModelTest` | - |
 | KA-03 | Kalenderfarbe ändern | umgesetzt und getestet | `CalendarRepository`, `ColorSheet` / `CalendarRepositoryTest`, `ColorSheetTest` | - |
 | KA-07 | Seitenleiste mit den Kalendern | umgesetzt und getestet | `DrawerModel`, `DrawerContent` / `DrawerModelTest`, `ColorSheetTest` | Überschrift "Gruppen" entfällt im MVP (Abschnitt 5, Nr. 1) |
-| ER-01 | Erinnerungen pro Termin | umgesetzt und getestet | `AlarmCodec` / `AlarmCodecTest`, `EventServiceTest` | - |
+| ER-01 | Erinnerungen pro Termin | umgesetzt und getestet | `AlarmCodec`, `ReminderTexts` / `AlarmCodecTest`, `EventServiceTest`, `EventTextsTest` (benutzerdefinierte Erinnerungen mit Auslöser) | - |
 | ER-02 | Standarderinnerungen | umgesetzt und getestet | `EventService`, `AlarmCodec` / `EventServiceTest`, `NewEventBuilderTest` | - |
 | ER-03 | Erinnerungen als eigene Benachrichtigung, pünktlich | umgesetzt, Test nur mit Gerät/Server möglich | `ReminderService`, `AndroidAlarmScheduler` / `ReminderServiceTest`, `AlarmMethodTest`, `BackgroundDeviceTest` | Pünktlichkeit zur Minute und Verhalten unter Samsung-Akkuoptimierung nur auf einem echten Gerät (Gerät Nr. 1, 4) |
 | ER-04 | Tippen öffnet die Detailansicht | umgesetzt, Test nur mit Gerät/Server möglich | `AndroidReminderNotifier`, `MainActivity` / `NotificationContractTest` | Tippen auf die echte Benachrichtigung nur auf dem Gerät |
@@ -443,7 +445,7 @@ Alle Tests laufen ohne Server (Abschnitt 6: kein Zugriff). Kein Test hat je eine
 | ER-12 | Erinnerungen in nur lesbaren Kalendern und Abonnements | umgesetzt, Test nur mit Gerät/Server möglich | `ReminderPlanner` / `ReminderPlannerTest` | Ob der Server dort Erinnerungen liefert, nicht geprüft (Server Nr. 9, 10) |
 | DA-01 | Android-Gestaltung mit Transparenz | umgesetzt, Test nur mit Gerät/Server möglich | `BarSurface`, `AccentPalette` / `AccentPaletteTest`, `SystemPartsTest` | Unschärfe (Haze) auf dem Zielgerät, Akzentfarbe aus dem Hintergrundbild auf Samsung und Gesamteindruck nur per Screenshot und Gerät prüfbar (Gerät Nr. 6, 7); Design-Durchsicht läuft |
 | DA-02 | Hell, Dunkel, System | umgesetzt und getestet | `ThemeSelection`, `NcPlatformAdapter` / `ThemeSelectionTest`, `AdapterMappingTest` | - |
-| DA-03 | Texte in Sprachdateien | teilweise | `app/src/main/res/values/strings_*.xml`, `SetupTextsTest`, `DetailTextsTest` | Texte liegen in Ressourcen, aber keine Prüfung auf fest eingebaute Texte; Lint in AP-27 steht aus |
+| DA-03 | Texte in Sprachdateien | umgesetzt und getestet | `app/src/main/res/values/strings_*.xml` / `SourceRulesTest` (Regel: keine Textliterale in `Text(`, `contentDescription =`, `title =` u. ä. unter `ui/`), `SetupTextsTest`, `DetailTextsTest` | Die Regel prüft zeilenweise und kennt nur diese Aufrufformen; Lint steht aus |
 | DA-05 | Sheets per Ziehen schließen | umgesetzt und getestet | `Overlays` / `DragRulesTest` | - |
 | DA-06 | Termine voll gefärbt, Schriftfarbe automatisch | umgesetzt und getestet | `ColorMath` / `ColorMathTest` | - |
 | ES-01 | Einstellungen mit Unterseiten | umgesetzt und getestet | `SettingsModel`, `SettingsScreens` / `SettingsModelTest`, `PrefsSettingsStoreTest` | - |
@@ -466,7 +468,7 @@ Alle Tests laufen ohne Server (Abschnitt 6: kein Zugriff). Kein Test hat je eine
 
 **Nicht "umgesetzt und getestet" (Kurzgrund):**
 
-- **teilweise:** DA-03 (Texte liegen in Sprachdateien, aber keine Prüfung auf fest eingebaute Texte).
+- **teilweise:** keine.
 - **offen:** keine.
 - **Nur mit dem echten Server prüfbar:** KO-02, SY-01, ER-11, ER-12, UP-01 (dort zusätzlich kein GitHub-Repository).
 - **Nur mit einem Gerät prüfbar:** KO-03, SY-06, AN-01, AN-11, AN-14, AN-16, AN-17, GE-14, IM-01, IM-03, IM-05, ER-03, ER-04, ER-05, ER-07, DA-01, UP-03, SE-04.
@@ -480,5 +482,5 @@ Die vollständigen Listen mit Prüfanweisungen stehen in `docs/prototyp-ergebnis
 
 - **Server:** Login Flow v2 (Nr. 2) für KO-02, KO-04, KO-06, SE-01; CalDAV-Abgleich und Schreiben (Nr. 4 bis 8, 16) für SY-01, SY-04, SY-07, SY-08; Kalenderliste und Rechte (Nr. 5, 11) für KA-01, TE-14; Serien und Fremdprogramme (Nr. 14, 15) für TE-12, TE-13, WH-06; persönliche Erinnerungen in geteilten Kalendern (Nr. 9, 10) für ER-11, ER-12.
 - **Gerät:** genaue Alarme, Neuplanung, Akku (Nr. 1 bis 5) für ER-03 bis ER-05, ER-07; Unschärfe und Akzentfarbe (Nr. 6, 7) für DA-01; .ics und "Zum Kalender hinzufügen" (Nr. 8) für IM-01, IM-03, IM-05; Update per PackageInstaller (Nr. 9) für UP-02, UP-03, UP-05; WorkManager-Takt (Nr. 10) für SY-06; Zeitzonennamen (Nr. 12) für TE-12; Rückkehr aus dem Browser (Nr. 13) für KO-02.
-- **Zusätzlich, nicht in jener Datei:** Keystore auf dem Gerät (KO-03, `KeystoreDeviceTest`), Datensicherung abgeschaltet (SE-04, Manifest und `bmgr`), Gesten mit echten Touch-Ereignissen (AN-08, GE-01 bis GE-15, `*GesturesInstrumentedTest`), Querformat und Drehen (AN-11), Neustart nach Abmelden und Wipe im eigenen Prozess (KO-06, `WiringDeviceTest`).
+- **Zusätzlich, nicht in jener Datei:** Keystore auf dem Gerät (KO-03, `KeystoreDeviceTest`), Datensicherung abgeschaltet (SE-04, Manifest und `bmgr`), Gesten mit echten Touch-Ereignissen (AN-08, GE-01 bis GE-15, `*GesturesInstrumentedTest`; Wochen-, Monats- und Tagesgesten am 09.12.2026 auf dem Emulator grün, Rest siehe Zeilen oben), Querformat und Drehen (AN-11), Neustart nach Abmelden und Wipe im eigenen Prozess (KO-06, `WiringDeviceTest`).
 - **Entscheidung des Projektinhabers nötig:** Name des öffentlichen GitHub-Repositories (UP-01), Release-Schlüssel und Signierung wie bei KeyPass Mobile (UP-02), Entwicklerverifizierung von Google (Abschnitt 5).

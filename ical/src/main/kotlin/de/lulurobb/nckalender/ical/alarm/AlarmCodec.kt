@@ -9,6 +9,7 @@ import de.lulurobb.nckalender.ical.value.IcsDuration
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.ZoneConversion
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.KeptTrigger
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
@@ -180,14 +181,25 @@ object AlarmCodec {
     private fun specOf(action: String, trigger: AlarmTrigger?, repeat: Int, allDay: Boolean, key: String): ReminderSpec {
         val fires = action == "DISPLAY" || action == "AUDIO"
         if (!fires || trigger == null) return ReminderSpec.Kept(key, visible = false)
-        if (repeat > 0) return ReminderSpec.Kept(key, visible = true)
+        if (repeat > 0) return ReminderSpec.Kept(key, visible = true, keptTriggerOf(trigger))
         return when (trigger) {
             is AlarmTrigger.Absolute -> ReminderSpec.Absolute(trigger.at)
             is AlarmTrigger.Relative -> when {
                 trigger.relatedToEnd -> null
                 allDay -> allDayAt(trigger.offset)
                 else -> beforeStart(trigger.offset)
-            } ?: ReminderSpec.Kept(key, visible = true)
+            } ?: ReminderSpec.Kept(key, visible = true, keptTriggerOf(trigger))
+        }
+    }
+
+    /** The description of [trigger] for a kept alarm; null if the offset does not fit into a long. */
+    private fun keptTriggerOf(trigger: AlarmTrigger): KeptTrigger? = when (trigger) {
+        is AlarmTrigger.Absolute -> KeptTrigger.Absolute(trigger.at)
+        is AlarmTrigger.Relative -> try {
+            val seconds = Math.addExact(Math.multiplyExact(trigger.offset.calendarDays, SECONDS_PER_DAY), trigger.offset.timeSeconds)
+            KeptTrigger.Relative(if (trigger.offset.negative) -seconds else seconds, trigger.relatedToEnd)
+        } catch (_: ArithmeticException) {
+            null
         }
     }
 
