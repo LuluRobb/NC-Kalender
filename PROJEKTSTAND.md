@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 08.12.2026 (abends: Rückmeldungsrunde 2 mit Feinschliff erledigt, App-Start freigegeben)
+# NC Kalender - Projektstand vom 09.12.2026 (Nachtsitzung läuft: Harness-Lauf, Recherche, Architekturplan und Git-Repository fertig, Projektgerüst geschrieben, erster Build läuft)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -12,7 +12,12 @@
 | 2. Anforderungen (viele Fragerunden) | fertig, `ANFORDERUNGEN.md`, Stufen vom Projektinhaber am 08.12.2026 bestätigt |
 | 3. Klickdummy | fertig und geprüft. Voller Lauf des Harness am 09.12.2026 (nach allen Änderungen): 83 Szenarien in allen 10 Kombinationen (5 Viewports, hell und dunkel), 7074 Prüfungen, 0 fehlgeschlagen, 0 Konsolenmeldungen. Offen: ein schwerer Layout-Befund im Panel "Bedienhilfe" bei 360 px Breite (Abschnitt 5). Davor Gesamtlauf am 08.12.2026 (vor den Rückmeldungen, ca. 5800 Prüfungen) und Design-Abnahme mit Korrekturen (`DESIGN.md` 12.4) |
 | 4. Rückmeldung des Projektinhabers zum Dummy | erledigt. Zwei Runden umgesetzt (Zurück-Pfeil; Tagesansicht als Liste, Doppeltippen, Auswahl im Monat) einschließlich Feinschliff nach einer Design-Durchsicht. Der Projektinhaber hat am 08.12.2026 entschieden: Die App wird so gebaut wie der Dummy jetzt ist (siehe unten) |
-| 5. Start der App | vom Projektinhaber am 08.12.2026 für eine unbeaufsichtigte Nachtsitzung freigegeben, Umfang und Vorgaben in Abschnitt 6. Noch kein Code, noch kein Git-Repository |
+| 5. Start der App | vom Projektinhaber am 08.12.2026 für eine unbeaufsichtigte Nachtsitzung freigegeben, Umfang und Vorgaben in Abschnitt 6. Die Nachtsitzung vom 09.12.2026 läuft, Stand der Arbeitspakete in Abschnitt 9 |
+| 6. Architekturplan | fertig (Fassung 2 nach unabhängiger Durchsicht), `docs/architektur.md`: 8 Module, Arbeitspakete AP-01 bis AP-27, offene Punkte und Risiken. Kernentscheidungen siehe unten |
+| 7. Recherche Stufe 0 | Schreibtischrecherche fertig, `docs/prototyp-ergebnisse.md`: Antworten auf die Risikofragen aus öffentlicher Dokumentation und öffentlichem Quelltext, mit Listen "Was den echten Server braucht" und "Was ein Gerät braucht". Code-Prototypen auf der JVM gegen Mocks folgen im Rahmen der ersten Arbeitspakete und werden in dieser Datei ergänzt |
+| 8. Git-Repository | lokal angelegt im Projektordner, Branch `development`, kein Remote, kein Push. Erste Commits: Dokumente und Klickdummy, Recherche, Architekturplan. Commit-Identität: siehe Abschnitt 5 und 7 |
+| 9. Projektgerüst (AP-01) | geschrieben, erster Build läuft (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`) |
+| 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen, noch nicht gestartet. Die AVDs anderer Projekte wurden nicht angefasst |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
 
@@ -54,7 +59,20 @@
 
 Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-v1.md`) sind am 08.12.2026 untereinander abgeglichen.
 
-Noch nicht vorhanden: Code der App, Git-Repository (der Ordner ist noch kein Git-Repo), GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6).
+**Kernentscheidungen des Architekturplans** (`docs/architektur.md` Abschnitt 1, dort mit Gründen):
+
+- Build: Gradle 9.9.1, AGP 9.5.3, Kotlin 2.4.21, compileSdk 37, targetSdk 36, minSdk 33, Compose BOM 2026.09.00; installiertes JDK 17, keine Toolchain. Abhängigkeiten nur von Maven Central und Google Maven.
+- 8 Module: `:model`, `:ical`, `:remote`, `:store`, `:core`, `:viewlogic` (rein Kotlin, JVM-testbar), `:platform` (Android-Bibliothek), `:app`.
+- Datenbank: SQLite über SQLDelight 2.4.1 in `:store` (läuft auf der JVM gegen echtes SQLite). Pro Termin der unveränderte iCalendar-Text plus abgeleitete Spalten, Vorkommen für ein gleitendes Fenster vorberechnet.
+- iCalendar: eigener verlustfreier Textbaum in `:ical` plus dmfs lib-recur 0.17.1 für Wiederholungen (nicht ical4j); Änderungen zeilengenau (TE-13).
+- HTTP: OkHttp 5.5.1 mit eigenem schlanken CalDAV-Client in `:remote`, getestet mit `MockWebServer`.
+- Sync: erst hochladen, dann herunterladen; `sync-collection` mit Rückfall auf ETag-Liste; `If-Match`/`If-None-Match` bei jedem Schreiben; Fehler je Objekt blockieren den Rest; Konflikte überschreiben nie.
+- Zugangsdaten im eigenen Keystore-Speicher (AES-GCM), Hintergrund per WorkManager 2.12.0. Erinnerungen nur aus den VALARMs des Termins, `USE_EXACT_ALARM`, immer nur der nächste Alarm beim System.
+- Oberfläche wie KeyPass (Model/Route/Screen, ein ViewModel, keine Navigations- und keine DI-Bibliothek), eigene Wischerkennung und eine Gesten-Zustandsmaschine in `:viewlogic`, Unschärfe mit Haze 2.2.0 hinter einer Komponente mit deckendem Rückfall.
+- Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
+- Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
+
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine Funktion (Gerüst mit Platzhalter-Activity).
 
 ## 2. Dateien
 
@@ -66,6 +84,19 @@ Noch nicht vorhanden: Code der App, Git-Repository (der Ordner ist noch kein Git
 | `klickdummy/DESIGN.md` | **Einzige gültige Designvorgabe** (Fassung 4). Abschnitt 12.4: übernommene Abweichungen und Änderungen nach der Abnahme. Stufen stehen dort als [S2] / [KANN] |
 | `klickdummy/DESIGN-REFERENZ.md`, `klickdummy/DESIGN-LAYOUT.md` | **Überholt**, nur zur Nachvollziehbarkeit. Nicht als Vorgabe verwenden |
 | `klickdummy/test/` | Test-Harness: Brave headless über CDP, Node, keine npm-Pakete. `README.md` = Bedienung, `BEFUNDE-v1.md` = die ersten 21 Befunde mit Status, `scenarios/` = Szenarien, `review/*.png` = Übersichtsbilder, `out/` = Ausgabe des letzten Laufs (wird bei jedem Lauf geleert) |
+| `docs/architektur.md` | Architekturplan (Fassung 2, 09.12.2026): Entscheidungen, Build und Versionen, Module, Datenbank, iCalendar, Sync, Erinnerungen, Oberfläche, Teststrategie, Arbeitspakete AP-01 bis AP-27 (13.2), offene Punkte und Risiken (14). Verbindliche Grundlage für die Umsetzung |
+| `docs/prototyp-ergebnisse.md` | Ergebnisse Stufe 0 (Schreibtischrecherche) mit Sicherheitsstufen belegt/abgeleitet/offen, Listen "Was den echten Server braucht" und "Was ein Gerät braucht"; Abschnitt "Code-Prototypen" wird mit den Arbeitspaketen gefüllt |
+| `LICENSE` | GPLv3 |
+| `tools/gradle-locked.sh` | Hilfsskript: serialisiert Gradle-Aufrufe (eine Sperre, ein Daemon). Jeder Gradle-Aufruf läuft darüber |
+| `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradle/`, `gradlew`, `gradlew.bat` | Gradle-Wrapper 9.9.1, Versionskatalog, Build-Einstellungen (AP-01) |
+| `model/` | `:model`, Kotlin-JVM: gemeinsame Datentypen (Kalender, Vorkommen, Terminfelder, Erinnerungen, Sync-Status, Einstellungswerte), keine Logik |
+| `ical/` | `:ical`, Kotlin-JVM: verlustfreier iCalendar-Textbaum, Zeitzonen, Wiederholungen, Termine lesen und minimal ändern, VALARM, Import-Aufteilung |
+| `remote/` | `:remote`, Kotlin-JVM: HTTP zu Nextcloud (CalDAV, Login Flow v2, OCS) und GitHub (Releases), Fehlerklassen |
+| `store/` | `:store`, Kotlin-JVM: SQLDelight-Schema, Migrationen, Abfragen |
+| `core/` | `:core`, Kotlin-JVM: Fachlogik ohne Android (Sync-Engine, Konflikte, Vorkommen, Erinnerungsplanung, Termin-Dienst, Import, Konto, Update-Prüfung), definiert die Ports für `:platform` |
+| `viewlogic/` | `:viewlogic`, Kotlin-JVM: Logik der Kalenderansichten ohne Compose (Zeiträume, Geometrie, Spuren, Monatszeilen, Tagesliste, Kontrast, Gesten-Zustandsmaschinen) |
+| `platform/` | `:platform`, Android-Bibliothek: Keystore, Einstellungen, WorkManager, AlarmManager, Benachrichtigungen, Installer, Fassade `NcPlatform` |
+| `app/` | `:app`, Android-App `de.lulurobb.nckalender`: Bildschirme (Compose), Zustandshalter, Navigation, Theme, Manifest, Debug-Galerie |
 | `PROJEKTSTAND.md` | diese Datei |
 
 ## 3. Klickdummy öffnen und bedienen
@@ -95,7 +126,28 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
 - **Entschieden (nicht mehr offen):** Tagesliste als Vollbild-Liste, neutrale Zeilen mit Farbbalken, getönter Kreis als Auswahl im Monat (siehe Abschnitt 1).
 - **Harness vollständig laufen lassen: erledigt am 09.12.2026** (83 Szenarien, 10 Kombinationen, 7074 Prüfungen, 0 fehlgeschlagen, Übersichtsbilder neu erzeugt, Zahlen in Abschnitt 1). **Ein Befund bleibt offen, nicht behoben:** Bei 360 px Breite (`klein`, hell und dunkel) meldet die Layout-Prüfung im Szenario `seitenpanel` einen schweren Befund `out-of-viewport` für die Tabelle in `details#gestDet` ("Gesten am PC") im Panel "Bedienhilfe": Die Tabelle ist 351 px breit und ragt von x = 20 bis 370,7 über das 360 px breite Fenster (die Zelle der Spalte 2 von 280,3 bis 370,7). Ursache: Die erste Spalte steht auf `white-space:nowrap` (`#panel td:first-child`), und die neue Zeile "Doppeltippen in Arbeitswoche und Woche" (und "Doppeltippen im Monat") ist so lang, dass die Tabelle breiter als die Schublade wird. Der Bereich ist im Normalfall eingeklappt (nur das Panel der Demo, nicht die App-Oberfläche), die Prüfung misst ihn trotzdem. Nicht behoben, weil `DESIGN.md` zum Panel nichts vorgibt und jede Änderung an `index.html` einen neuen vollen Lauf in 10 Kombinationen (etwa 2 Stunden) braucht. Möglicher Fix für den Projektinhaber oder die nächste Sitzung: in der Schublade (unter 881 px) `#panel td:first-child{white-space:normal}`, danach vollen Lauf wiederholen.
 - Weitere Rückmeldungen des Projektinhabers zum Dummy stehen noch aus. Produkt- oder UX-Fragen, die die Nachtsitzung selbst aufwirft (Annahme gesetzt, weitergearbeitet), werden hier mit der Annahme ergänzt.
-- **Offene Produkt- und UX-Fragen aus der Nachtsitzung:** noch keine.
+- **Offene Produkt- und UX-Fragen aus der Nachtsitzung** (Format "Frage - Annahme"; umgesetzt wird die Annahme; Nummern = `docs/architektur.md` 14.1):
+  - **Commit-Identität:** Die lokale Commit-Identität des Repositories (Name und E-Mail) ist auf dieselben Werte wie in der Historie von KeyPass Mobile gesetzt, weil die globale git-Identität dieses Rechners eine Firmenadresse ist, die nicht in ein späteres öffentliches Repository gehört. Ist diese Identität richtig? - Annahme: ja.
+  - **Layout-Befund im Panel "Bedienhilfe":** Soll die zu breite Tabelle "Gesten am PC" bei 360 px behoben werden (Vorschlag `#panel td:first-child{white-space:normal}` unter 881 px, danach voller Harness-Lauf von ca. 2 Stunden)? - Annahme: nein, bleibt offen, es ist nur das Panel der Demo und nicht die App-Oberfläche.
+  - **Update-Prüfung (UP-01):** braucht den Namen des öffentlichen GitHub-Repositories, das es noch nicht gibt. - Annahme: Repository über eine Gradle-Eigenschaft einstellbar, bis dahin meldet die Update-Prüfung "nicht eingerichtet".
+  - **Entwicklerverifizierung von Google ab 2027 (Nr. 18):** Betrifft Installationen außerhalb des Play Store, Paketnamen registrieren? (`docs/prototyp-ergebnisse.md` 9.2) - keine Annahme möglich, Entscheidung des Projektinhabers vor der ersten Veröffentlichung, Architektur unberührt.
+  - Nr. 1, KA-07: Soll die Überschrift "Gruppen" im MVP entfallen (Gruppenfreigaben sind beim Empfänger nicht von Einzelfreigaben zu unterscheiden)? - Annahme: ja, alle Freigaben unter "Geteilt"; das Modell führt `ShareKind` für später.
+  - Nr. 2, ER-07: Reicht die Zeile "Genaue Alarme: Erlaubt" (mit `USE_EXACT_ALARM` gibt es keinen Schalter), ein Hinweis auf Samsungs "Nie schlafende Apps"? - Annahme: Zeile mit "Erlaubt", "Öffnen" nur wenn `canScheduleExactAlarms()` `false` liefert, kein Samsung-Hinweis im MVP.
+  - Nr. 3, KA-03: Soll die Kalenderfarbe auch im Webkalender gelten? - Annahme: nur auf diesem Gerät, offline änderbar, später erweiterbar.
+  - Nr. 4: Was geschieht mit Änderungen, die der Server endgültig ablehnt? - Annahme: nichts wird still verworfen; einmalige Meldung mit Anzahl, Sync-Details zeigen sie ("Erneut versuchen", "Server-Fassung übernehmen"), der Rest synchronisiert weiter.
+  - Nr. 5, GE-03: App geht in den Hintergrund, während ein Serientermin per Geste geändert ist? - Annahme: Einzeltermine werden gespeichert; bei Serien bleibt die Änderung erhalten und die Serienfrage (WH-05) erscheint bei der Rückkehr, bei Prozessende ist sie verloren.
+  - Nr. 6: "Rückgängig" nach schon hochgeladener Änderung? - Annahme: funktioniert, solange die Snackbar sichtbar ist (als neue Änderung).
+  - Nr. 7, TN-04: Einladungen als Teilnehmer, nicht Organisator, im MVP bearbeitbar? - Annahme: nein, nur lesbar, Antworten kommt mit Stufe 2.
+  - Nr. 8, IM-04: Gleicher Termin (UID) in mehreren Kalendern, welche Kopie wird aktualisiert? - Annahme: die im Import-Bildschirm gewählte, sonst die erste beschreibbare, sonst neu im gewählten Kalender.
+  - Nr. 9, ER-03: Verpasste Erinnerungen nachholen? - Annahme: ja, solange der Termin noch nicht vorbei ist, ohne Kennzeichen "verspätet".
+  - Nr. 10, KO-04: Remote-Wipe des Admins befolgen, anderer Nutzer bei erneuter Anmeldung? - Annahme: Wipe wird befolgt (auch mit wartenden Änderungen), anderer Nutzer wird abgelehnt mit Hinweis auf Abmelden.
+  - Nr. 11: E-Mail-Erinnerungen und andere Arten aus anderen Programmen? - Annahme: bleiben erhalten, nicht im Formular, keine Benachrichtigung; nicht abbildbare als Chip "Benutzerdefinierte Erinnerung".
+  - Nr. 12, KO-06: Welche Einstellungen bleiben nach dem Abmelden? - Annahme: Geräte-Einstellungen (Darstellung, Wochenbeginn, KW, Standarddauer, Standarderinnerungen, Sync-Intervall) bleiben, alles Kontobezogene wird gelöscht.
+  - Nr. 13, WH-05: Tagesverschiebung "Alle Termine" bei Regeln, die das Formular nicht abbilden kann? - Annahme: wird dann nicht angeboten.
+  - Nr. 14, ER-02/ER-11: Standarderinnerung für Termine aus "Zum Kalender hinzufügen" (IM-03) und Import? - Annahme: IM-03 ja (sichtbar, entfernbar), Import nein.
+  - Nr. 15: Leisten im Energiesparmodus ohne Unschärfe? - Annahme: ja, deckend.
+  - Nr. 16, SY-09: Anzahl wartender Änderungen auch online sofort zeigen? - Annahme: nur offline, nach 60 s Wartezeit oder nach gescheitertem Upload.
+  - Nr. 17: Inhalt der Erinnerung auf dem Sperrbildschirm? - Annahme: folgt der Systemeinstellung für sensible Inhalte, öffentliche Fassung "Termin-Erinnerung".
 
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
@@ -140,6 +192,9 @@ Entwicklungsrechner (geprüft am 08.12.2026):
 - git 2.56 ist installiert. Die GitHub-CLI `gh` ist nicht installiert.
 - 31 GB Arbeitsspeicher, oft aber nur etwa 4 GB frei. Schwere Läufe (Gradle, Emulator, Brave-Harness) einzeln nacheinander starten und vorher den freien Speicher prüfen. Ein Harness-Lauf über mehrere Viewports wurde am 08.12.2026 wegen Speichermangel vom System beendet.
 - Die vorhandenen AVDs gehören anderen Projekten: `kpm_api36`, `kpm_test_api36`, `xphone_*`. Nicht verwenden, nicht ändern.
+- Eigenes AVD für NC Kalender: `nck_api36` (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB), angelegt am 09.12.2026, noch nicht gestartet. Nur starten, wenn genug Arbeitsspeicher frei ist und kein Gradle-Lauf oder Harness läuft.
+- Git: Das Repository im Projektordner hat eine eigene lokale Commit-Identität (Name und E-Mail wie in der Historie von KeyPass Mobile), nicht die globale Firmenidentität des Rechners. Nicht ändern, bevor die Frage in Abschnitt 5 beantwortet ist. Keine E-Mail-Adresse in Dokumente schreiben.
+- Gradle immer über `tools/gradle-locked.sh` starten (serialisiert die Läufe). Nichts im Ordner `KeyPass Mobile` geändert.
 
 ## 8. Arbeitsweise
 
@@ -153,3 +208,43 @@ Entwicklungsrechner (geprüft am 08.12.2026):
   - Dialoge, Menüs, Ortsvorschläge und Benachrichtigungen deckend.
   - Keine Apple-artigen schwebenden "Inseln", keine Verläufe als Schmuck, keine Emojis, keine beliebige KI-Optik.
 - Commits nur im lokalen Repository der App nach den Vorgaben in Abschnitt 6, nie ein Push.
+
+## 9. Nachtsitzung 09.12.2026: Arbeitspakete
+
+Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
+
+| AP | Titel | Modul | Stand |
+|---|---|---|---|
+| 01 | Projektgerüst und Domänentypen | alle (Gerüst), `:model` | geschrieben, erster Build läuft |
+| 02 | iCalendar-Textbaum und Werte (Prototyp Rundlauf) | `:ical` | offen |
+| 03 | HTTP-Basis, Login Flow v2, OCS, GitHub (Prototyp Login) | `:remote` | offen |
+| 04 | Datenbankschema und Abfragen | `:store` | offen |
+| 05 | Zeiträume, Geometrie, Layouts, Farben | `:viewlogic` | offen |
+| 06 | UI-Grundgerüst: Theme, Bausteine, `AppPlatform`, Routen, Galerie | `:app` | offen |
+| 07 | Zeitzonen und Wiederholungen (Prototyp) | `:ical` | offen |
+| 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | offen |
+| 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | offen |
+| 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | offen |
+| 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | offen |
+| 11 | Teilen und Activity (Stufe-0-Prototyp) | `:remote` | zurückgestellt (Stufe 2) |
+| 12 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Vorkommen, Abfragen, Kalender | `:core` | offen |
+| 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | offen |
+| 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte | `:core` | offen |
+| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden | `:core` | offen |
+| 15 | Termin-Dienst mit Rückgängig, Import | `:core` | offen |
+| 16 | Erinnerungsplanung und Update-Dienst | `:core` | offen |
+| 17 | Plattform-Basis | `:platform` | offen |
+| 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | offen |
+| 19a | Arbeitswoche und Woche: Darstellung | `:app` | offen |
+| 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | offen |
+| 20 | Monat und Tagesansicht | `:app` | offen |
+| 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | offen |
+| 22a | Hauptansicht und Datenanbindung | `:app` | offen |
+| 22b | Seitenleiste, Farbe, Konfliktdialog, Notizen | `:app` | offen |
+| 23a | Detailansicht, Serienumfang, Löschen, Rückgängig | `:app` | offen |
+| 23b | Formular, Wiederholung, Erinnerungen | `:app` | offen |
+| 24 | Import und Aufrufe von außen | `:app` | offen |
+| 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | offen |
+| 25b | Updates, Über die App, Lizenzen | `:app` | offen |
+| 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen |
+| 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | offen |
