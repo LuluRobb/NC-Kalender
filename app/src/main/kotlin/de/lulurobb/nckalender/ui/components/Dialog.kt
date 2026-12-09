@@ -42,8 +42,11 @@ import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
-/** A button of an [NcDialog]. [destructive] shows it in `danger` (delete, log out). */
-data class NcDialogButton(val text: String, val onClick: () -> Unit, val destructive: Boolean = false)
+/**
+ * A button of an [NcDialog]. [destructive] shows it in `danger` (delete, log out). A button that is not [enabled] is drawn
+ * at 38 % and does not react to a tap.
+ */
+data class NcDialogButton(val text: String, val onClick: () -> Unit, val destructive: Boolean = false, val enabled: Boolean = true)
 
 /**
  * True while the dialog host keeps a dialog composed only to play its exit animation (the controller already dropped
@@ -145,6 +148,7 @@ fun NcDialog(
                                     it.onClick,
                                     style = if (it.destructive) NcButtonStyle.OutlinedDestructive else NcButtonStyle.Tonal,
                                     wide = true,
+                                    enabled = it.enabled,
                                 )
                             }
                         }
@@ -155,21 +159,21 @@ fun NcDialog(
                         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive) }
+                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive, enabled = it.enabled) }
                     }
                 } else if (buttons.size >= STACK_FROM) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                         horizontalAlignment = Alignment.End,
                     ) {
-                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive) }
+                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive, enabled = it.enabled) }
                     }
                 } else {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     ) {
-                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive) }
+                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive, enabled = it.enabled) }
                     }
                 }
             }
