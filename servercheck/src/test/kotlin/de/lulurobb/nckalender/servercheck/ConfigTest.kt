@@ -107,7 +107,7 @@ class ConfigTest {
 
     @Test
     fun `scrub drops the theming block and masks link fields`() {
-        val json = """{"a":{"x":1},"theming":{"name":"Cloud","url":"https://h/","list":[1,{"q":"}"}]},"b":2,"link":"https://h/apps/x?u=1","c":{"link":"y"}}"""
+        val json = """{"a":{"x":1},"theming":{"name":"Cloud","url":"https://cloud.example.org/","list":[1,{"q":"}"}]},"b":2,"link":"https://cloud.example.org/apps/x?u=1","c":{"link":"y"}}"""
         val out = Scrub.json(json)
         assertEquals("""{"a":{"x":1},"b":2,"link":"<masked>","c":{"link":"<masked>"}}""", out)
         assertEquals("""{"a":1}""", Scrub.json("""{"a":1,"theming":{"name":"N"}}"""))
