@@ -28,7 +28,7 @@ subscriptionUrl=https://example.org/kalender.ics
 - Beide Konten sollten eine Mailadresse im Profil haben, sonst wird die Einladungsprüfung übersprungen (die Testkonten des ersten Laufs hatten keine, auch deshalb wurde b15 übersprungen). Fehlt die Datei, werden alle Prüfungen sauber mit einem Hinweis übersprungen (so geprüft).
 - Die Suite kennt genau zwei Konten (`user1`, `user2`) und die Abo-Adresse. Eine Gruppenfreigabe kann sie nicht prüfen; sie wurde von Hand geprüft (Abschnitt 6).
 - Host, Nutzerkennungen und Passwörter erscheinen nie im Klartext in Ausgaben und Aufzeichnungen (Host wird zu `server.invalid`, Konten zu `user1`/`user2`).
-- Der Servercheck lief zuletzt am 09.12.2026 abends; danach wurden nur App-Logik und Sanitizer geändert (die Bausteine, die er prüft, wurden dabei verändert: GET mit gzip, Lesepfade beim Hochladen und Löschen). Vor der nächsten serverrelevanten Änderung erneut laufen lassen.
+- Der Servercheck lief am 09.12.2026 abends und noch einmal nach den Korrekturen aus den Durchsichten (nach `361b19e`, gleiches Ergebnis: 24 OK, b15 übersprungen, Aufräumen OK, kein 429, b14 weiter 0 Termine im Zwischenspeicher nach 30 s, Aufzeichnungen sauber). Vor der nächsten serverrelevanten Änderung erneut laufen lassen.
 - **Höchstens ein bis zwei Läufe pro Stunde:** Der Testserver antwortet nach etwa 10 angelegten Kalendern oder Abos je Stunde mit 429. Ein Lauf legt mehrere an.
 - Auf einem neuen Rechner: In `local.properties` muss `sdk.dir` mit Schrägstrichen stehen (`C:/Users/<Name>/AppData/Local/Android/Sdk`); die Schreibweise mit maskierten Rückwärtsstrichen ließ Gradle scheitern.
 

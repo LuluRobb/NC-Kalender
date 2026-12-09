@@ -2518,7 +2518,7 @@ Das Schema der Datenbank ist unverändert (Schema 2, `1.sqm`); sobald ein Stand 
 
 **Teststand (Gesamtlauf nach `361b19e`, 09.12.2026):** 3337 Tests, 0 fehlgeschlagen, 0 übersprungen (zuvor 3302 nach `25f8dcb`). Je Modul: `:app` 938, `:core` 899, `:ical` 481, `:model` 47, `:platform` 199, `:remote` 356, `:servercheck` 19 (Offline-Tests), `:store` 106, `:viewlogic` 292. Frühere Zahlen (Stufe 1: 2967; Zwischenstand mit einem fehlgeschlagenen Test) sind überholt.
 
-**Servercheck nicht erneut gelaufen:** Nach den Commits `6cc3947` bis `361b19e` wurde der Servercheck nicht wiederholt (geändert wurden nur App-Logik und Sanitizer; letzter Lauf 24 OK, b15 übersprungen, Aufräumen OK). Vor der nächsten serverrelevanten Änderung wiederholen, höchstens 1 bis 2 Läufe je Stunde (429).
+**Servercheck nach den Durchsichten erneut gelaufen (09.12.2026, nach `361b19e`):** 24 OK (a1 bis a6, b1 bis b14, b16, b17, b1b), b15 übersprungen (`allowScheduling` nicht gesetzt), Aufräumen OK, keine WARNUNG und kein FEHLER, kein 429. b4 (GET-ETag) funktioniert mit dem neuen gzip- und Leseablauf; b14 sieht weiter 0 Termine im Server-Zwischenspeicher nach 30 Sekunden (offen, 15.1). Aufzeichnungen sauber (0 Treffer für Host, Konten, Abo-Adresse). Vor der nächsten serverrelevanten Änderung erneut laufen lassen, höchstens 1 bis 2 Läufe je Stunde (429).
 
 **Bekannte Einschränkungen (akzeptiert, nicht behoben):**
 
