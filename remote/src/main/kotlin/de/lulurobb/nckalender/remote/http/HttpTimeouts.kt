@@ -28,6 +28,14 @@ data class HttpTimeouts(
             call = Duration.ZERO,
         )
 
+        /** Release download: connect 8 s, 30 s without data aborts, no limit for the whole call (the file is large, UP-02). */
+        val DOWNLOAD = HttpTimeouts(
+            connect = Duration.ofSeconds(8),
+            read = Duration.ofSeconds(30),
+            write = Duration.ofSeconds(30),
+            call = Duration.ZERO,
+        )
+
         /** Revoking the app password on logout (KO-06, architektur 7.11): 5 s for everything, the result does not matter. */
         val LOGOUT = HttpTimeouts(
             connect = Duration.ofSeconds(5),

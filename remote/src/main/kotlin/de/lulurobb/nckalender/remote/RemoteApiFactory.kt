@@ -3,7 +3,9 @@ package de.lulurobb.nckalender.remote
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.OkHttpDavClient
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
+import de.lulurobb.nckalender.remote.github.GitHubDownloadApi
 import de.lulurobb.nckalender.remote.github.GitHubReleasesApi
+import de.lulurobb.nckalender.remote.github.OkHttpGitHubDownloadApi
 import de.lulurobb.nckalender.remote.github.OkHttpGitHubReleasesApi
 import de.lulurobb.nckalender.remote.http.HostPolicy
 import de.lulurobb.nckalender.remote.http.HttpTimeouts
@@ -95,6 +97,10 @@ class RemoteApiFactory internal constructor(
     /** Update check at GitHub; redirects only to the hosts of [GitHubHostPolicy]. */
     fun gitHubReleasesApi(timeouts: HttpTimeouts = HttpTimeouts.INTERACTIVE): GitHubReleasesApi =
         OkHttpGitHubReleasesApi(http.github(timeouts, githubHosts), githubApi, githubHosts, now)
+
+    /** APK download from GitHub (UP-02, UP-05); same host policy as [gitHubReleasesApi], default limits [HttpTimeouts.DOWNLOAD]. */
+    fun gitHubDownloadApi(timeouts: HttpTimeouts = HttpTimeouts.DOWNLOAD): GitHubDownloadApi =
+        OkHttpGitHubDownloadApi(http.github(timeouts, githubHosts))
 
     private companion object {
         val GITHUB_API: HttpUrl = "https://api.github.com/".toHttpUrl()

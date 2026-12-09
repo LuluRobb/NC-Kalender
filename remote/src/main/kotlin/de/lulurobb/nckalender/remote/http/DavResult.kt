@@ -104,4 +104,10 @@ object ProtocolIssue {
 
     /** The request could not be built from the given input (for example an invalid repository name). */
     const val INVALID_REQUEST = "invalid-request"
+
+    /** A download whose size differs from the announced or the expected size (too long, too short, other Content-Length) (UP-05). */
+    const val SIZE_MISMATCH = "size-mismatch"
+
+    /** The local target file or its folder could not be written (not a network problem). */
+    const val LOCAL_IO = "local-io"
 }
