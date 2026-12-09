@@ -68,7 +68,8 @@ enum class TopBarTitleAlign {
  * [navigation] icon button sits 16 dp from the left edge, [actions] on the right. [title] null leaves the bar
  * without a title (view screens show a large title in the content). [titleSecondary] is the quiet part after
  * the title ("KW 50", AN-17), shown in `label-2`. [below] holds the switcher row and the sync hint of the main
- * view. [withStatusBar] false leaves out the status bar inset (only for stacked bars in the gallery).
+ * view. [withStatusBar] false leaves out the status bar inset (only for stacked bars in the gallery). [blur] false keeps the
+ * bar opaque while nothing has scrolled under it (see [BarSurface]).
  */
 @Composable
 fun NcTopBar(
@@ -79,11 +80,12 @@ fun NcTopBar(
     titleAlign: TopBarTitleAlign = TopBarTitleAlign.Center,
     separator: Boolean = false,
     withStatusBar: Boolean = true,
+    blur: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     val colors = NcTheme.colors
-    BarSurface(modifier.fillMaxWidth()) {
+    BarSurface(modifier.fillMaxWidth(), blur = blur) {
         Column(if (withStatusBar) Modifier.statusBarsPadding() else Modifier) {
             TopBarRow(
                 centered = titleAlign == TopBarTitleAlign.Center,

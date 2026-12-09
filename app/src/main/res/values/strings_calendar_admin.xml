@@ -41,7 +41,7 @@
 
     <!-- Failures (KA-06): nothing is queued -->
     <string name="calerror_offline_title">Keine Verbindung</string>
-    <string name="calerror_offline_text">Keine Verbindung zum Server. Bitte später erneut versuchen.</string>
+    <string name="calerror_offline_text">Keine Verbindung zum Server. Dafür musst du im Heimnetz oder per VPN verbunden sein.</string>
     <string name="calerror_permission_title">Nicht erlaubt</string>
     <string name="calerror_permission_text">Der Server erlaubt diese Änderung an dem Kalender nicht.</string>
     <string name="calerror_not_found_title">Kalender nicht gefunden</string>

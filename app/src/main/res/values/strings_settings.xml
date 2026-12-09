@@ -25,7 +25,7 @@
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
     <string name="settings_row_language">Sprache</string>
-    <string name="settings_value_language">Folgt deinem Gerät (Deutsch oder Englisch). Tippen öffnet die Android-Spracheinstellung.</string>
+    <string name="settings_value_language">Folgt deinem Gerät (Deutsch oder Englisch).</string>
 
     <!-- Calendar (ES-02 to ES-04) -->
     <string name="settings_label_week_start">Wochenbeginn</string>

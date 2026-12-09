@@ -71,7 +71,13 @@ internal object ComfortScenarios {
             ComfortHost(it) { _, screens -> screens.openNewForm(NOW_LOCAL.plusHours(1).withMinute(0), null) }
         },
         Scenario("form-location-suggestions", GROUP, "Formular: Ortsvorschläge beim Tippen (\"Be\")") {
-            ComfortHost(it, configure = { _, screens -> formOf(screens).setLocation("Be") }) { _, screens ->
+            // Typing state: the focus in the field (ring, keyboard) and the suggestions below it.
+            ComfortHost(it, configure = { _, screens ->
+                formOf(screens).apply {
+                    focusLocation()
+                    setLocation("Be")
+                }
+            }) { _, screens ->
                 screens.openNewForm(NOW_LOCAL.plusHours(1).withMinute(0), null)
             }
         },

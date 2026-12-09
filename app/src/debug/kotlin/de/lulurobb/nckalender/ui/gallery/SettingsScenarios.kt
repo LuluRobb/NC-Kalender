@@ -84,7 +84,9 @@ internal object SettingsScenarios {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this); update.value = UpdateState.Available("0.2.0", 6_400_000) })
         },
         Scenario("settings-appearance", "Einstellungen", "Darstellung: System, Hell, Dunkel") {
-            SettingsHarness(Start.Page(SettingsPage.APPEARANCE), setup = { settings.value = settings.value.copy(themeMode = ThemeMode.DARK) })
+            // The chosen chip matches the theme the gallery renders (light or dark), so the screen is consistent.
+            val mode = if (NcTheme.colors.isDark) ThemeMode.DARK else ThemeMode.LIGHT
+            SettingsHarness(Start.Page(SettingsPage.APPEARANCE), setup = { settings.value = settings.value.copy(themeMode = mode) })
         },
         Scenario("settings-calendar", "Einstellungen", "Kalender: Wochenbeginn, Kalenderwochen, Standarddauer") {
             SettingsHarness(

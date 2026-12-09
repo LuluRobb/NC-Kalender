@@ -82,12 +82,14 @@ fun FormRoute(
     }
     val attendees by model.attendees.state.collectAsState()
     val attendeeActions = remember(model) { AttendeeActions.of(model.attendees) }
+    val locationFocusRequest by model.locationFocusRequests.collectAsState()
     Box(modifier) {
         FormScreen(
             state = state,
             texts = texts,
             today = today(),
             actions = actions,
+            locationFocusRequest = locationFocusRequest,
             attendeeField = if (state.attendeesOffered) ({ AttendeeField(attendees, attendeeActions) }) else null,
         )
         // TN-01: the dialog "Teilnehmer hinzufügen" lies over the form (DESIGN 6.8).

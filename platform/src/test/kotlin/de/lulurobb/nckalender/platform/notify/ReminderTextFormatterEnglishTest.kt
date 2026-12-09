@@ -27,7 +27,8 @@ class ReminderTextFormatterEnglishTest {
     @Test
     fun `English time line on a 12 hour clock`() {
         val time = EventTime.Timed(Instant.parse("2026-12-11T08:30:00Z"), Instant.parse("2026-12-11T14:00:00Z"), "Europe/Berlin")
-        assertEquals("Fri, Dec 11, 9:30 AM - 3:00 PM", formatter("h:mm a").timeLine(time, today, zone))
+        // A no-break space before AM/PM, so the line never wraps between the time and AM/PM.
+        assertEquals("Fri, Dec 11, 9:30\u00A0AM - 3:00\u00A0PM", formatter(TWELVE_HOUR_PATTERN).timeLine(time, today, zone))
         assertEquals("Fri, Dec 11, 09:30 - 15:00", formatter("HH:mm").timeLine(time, today, zone))
     }
 

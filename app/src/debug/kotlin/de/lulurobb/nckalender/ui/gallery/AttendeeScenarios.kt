@@ -37,6 +37,7 @@ import de.lulurobb.nckalender.ui.detail.EventRoute
 import de.lulurobb.nckalender.ui.detail.EventScreens
 import de.lulurobb.nckalender.ui.form.FormModel
 import de.lulurobb.nckalender.ui.theme.NcTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import java.time.Clock
 import java.time.Instant
@@ -55,7 +56,12 @@ internal object AttendeeScenarios {
 
     val all: List<Scenario> = listOf(
         Scenario("form-attendees", GROUP, "Formular: Teilnehmer mit Warnung zu externen Adressen") {
-            AttendeeHost(it, configure = { _, screens -> formOf(screens).attendees.add(AttendeeCandidate("lea.extern@example.org", null, AttendeeSource.CONTACT)) }) { _, screens ->
+            // Added after the form is on screen, like in the dialog: the form then scrolls to the warning below the chips.
+            AttendeeHost(it, configure = { _, screens ->
+                val form = formOf(screens)
+                delay(500)
+                form.attendees.add(AttendeeCandidate("lea.extern@example.org", null, AttendeeSource.CONTACT))
+            }) { _, screens ->
                 screens.openEditForm(People.own.ref, SeriesScope.ALL)
             }
         },

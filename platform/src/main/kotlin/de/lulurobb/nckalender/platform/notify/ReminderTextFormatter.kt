@@ -65,6 +65,12 @@ internal fun notificationLocale(): Locale {
     return if (base.language == "en") builder.setLanguage("en").setRegion(base.country).build() else builder.setLanguage("de").build()
 }
 
-/** The time pattern: the resource (24 h), or "h:mm a" in English when the device uses a 12 h clock. */
+/**
+ * The time pattern: the resource (24 h), or [TWELVE_HOUR_PATTERN] in English when the device uses a 12 h clock. The space
+ * before AM/PM is a no-break space, so a notification never wraps between the time and its AM/PM.
+ */
 internal fun timePattern(context: Context, locale: Locale): String =
-    if (locale.language == "en" && !DateFormat.is24HourFormat(context)) "h:mm a" else context.getString(R.string.platform_reminder_time_pattern)
+    if (locale.language == "en" && !DateFormat.is24HourFormat(context)) TWELVE_HOUR_PATTERN else context.getString(R.string.platform_reminder_time_pattern)
+
+/** "h:mm a" with a no-break space (U+00A0) before AM/PM. */
+internal const val TWELVE_HOUR_PATTERN = "h:mm\u00A0a"

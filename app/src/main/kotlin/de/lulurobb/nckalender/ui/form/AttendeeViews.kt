@@ -25,7 +25,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -46,6 +59,8 @@ import de.lulurobb.nckalender.ui.components.NcFieldLabel
 import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcInputChip
+import de.lulurobb.nckalender.ui.components.NcPersonRow
+import de.lulurobb.nckalender.ui.components.NcSearchField
 import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.components.NcRowDivider
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
@@ -90,28 +105,54 @@ fun attendeeInitials(name: String?, address: String): String {
 }
 
 /**
- * The field "Teilnehmer" of the form (TN-01, DESIGN 5.9 point 7 and 6.8): input chips with the name (the cross removes), the chip
- * "+ Teilnehmer" opens the search dialog; the warning about external attendees below.
+ * The field "Teilnehmer" of the form (TN-01, DESIGN 5.9 point 7 and 6.8): input chips with the 24 dp avatar and the name (the
+ * cross removes), the chip "+ Teilnehmer" opens the search dialog; the warning about external attendees below (12, `warning`).
+ * When an attendee is added while the warning shows, the form scrolls so the warning is visible below the chips.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AttendeeField(state: AttendeeFormState, actions: AttendeeActions) {
     NcFieldLabel(stringResource(R.string.att_field))
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         state.attendees.forEach { attendee ->
-            NcInputChip(attendee.label, { actions.onRemove(attendee.key) }, stringResource(R.string.att_remove_cd, attendee.label))
+            NcInputChip(
+                attendee.label,
+                { actions.onRemove(attendee.key) },
+                stringResource(R.string.att_remove_cd, attendee.label),
+                leading = { NcAvatar(attendeeInitials(attendee.name, attendee.address), size = CHIP_AVATAR) },
+            )
         }
         NcAddChip(stringResource(R.string.att_add), actions.onOpen)
     }
+    val warning = remember { BringIntoViewRequester() }
+    // Only on a new attendee, not when a form opens with external attendees already in it. The count lives outside the
+    // warning, so the attendee that makes the warning appear also scrolls to it (after one frame, when it is laid out).
+    var shownCount by remember { mutableIntStateOf(state.attendees.size) }
+    var warningSize by remember { mutableStateOf(IntSize.Zero) }
+    val roomBelow = with(LocalDensity.current) { WARNING_ROOM_BELOW.toPx() }
+    LaunchedEffect(state.attendees.size) {
+        val added = state.attendees.size > shownCount
+        shownCount = state.attendees.size
+        if (added && state.externalWarning) {
+            withFrameNanos { }
+            // The warning plus some room below it, so it does not end under the gesture area at the bottom edge.
+            warning.bringIntoView(Rect(0f, 0f, warningSize.width.toFloat(), warningSize.height + roomBelow))
+        }
+    }
     if (state.externalWarning) {
-        Text(
+        NcFieldNote(
             stringResource(R.string.att_external_warning),
-            style = NcTheme.type.label,
+            modifier = Modifier.bringIntoViewRequester(warning).onSizeChanged { warningSize = it },
             color = NcTheme.colors.warning,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
         )
     }
 }
+
+/** How much of the form stays visible below the warning when the form scrolls to it (gesture area plus air). */
+private val WARNING_ROOM_BELOW = 72.dp
+
+/** The avatar of an attendee chip (DESIGN 5.9 point 7). */
+private val CHIP_AVATAR = 24.dp
 
 /**
  * The full-screen dialog "Teilnehmer hinzufügen" (TN-01, DESIGN 6.8): bar with the cross and "Fertig", the search field "Name oder
@@ -128,31 +169,40 @@ fun AttendeePickerScreen(state: AttendeeFormState, actions: AttendeeActions, mod
     Box(modifier.fillMaxSize().background(colors.bg)) {
         Column(Modifier.fillMaxSize().barSource().imePadding().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
-            NcTextField(
-                value = state.query,
-                onValueChange = actions.onQuery,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                placeholder = stringResource(R.string.att_search_placeholder),
+            // The pill search field of 5.13, like "Teilen mit" (6.4).
+            val placeholder = stringResource(R.string.att_search_placeholder)
+            NcSearchField(
+                query = state.query,
+                onQueryChange = actions.onQuery,
+                onClear = { actions.onQuery("") },
+                placeholder = placeholder,
+                description = placeholder,
+                clearDescription = stringResource(R.string.search_clear_cd),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { actions.onAddTyped() }),
             )
             if (state.attendees.isNotEmpty()) {
-                FlowRow(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(start = 16.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.attendees.forEach { attendee ->
-                        NcInputChip(attendee.label, { actions.onRemove(attendee.key) }, stringResource(R.string.att_remove_cd, attendee.label))
+                        NcInputChip(
+                            attendee.label,
+                            { actions.onRemove(attendee.key) },
+                            stringResource(R.string.att_remove_cd, attendee.label),
+                            leading = { NcAvatar(attendeeInitials(attendee.name, attendee.address), size = CHIP_AVATAR) },
+                        )
                     }
                 }
             }
             val mail = state.mailCandidate
             if (mail != null) {
-                NcGroup(Modifier.padding(top = 16.dp)) {
-                    PersonRow(
-                        title = stringResource(R.string.att_add_mail, mail),
-                        subtitle = null,
-                        leading = { NcIcon(NcIcons.Mail, contentDescription = null, tint = colors.accentInk) },
-                        onClick = actions.onAddTyped,
-                    )
-                }
+                NcPersonRow(
+                    title = stringResource(R.string.att_add_mail, mail),
+                    subtitle = null,
+                    leading = { NcIcon(NcIcons.Mail, contentDescription = null, tint = colors.accentInk) },
+                    onClick = actions.onAddTyped,
+                    titleMaxLines = 2,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
             when {
                 state.offline -> NcNotice(stringResource(R.string.att_offline), Modifier.padding(top = 16.dp))
@@ -178,20 +228,21 @@ fun AttendeePickerScreen(state: AttendeeFormState, actions: AttendeeActions, mod
     }
 }
 
+/**
+ * One section of hits ("Nextcloud-Nutzer", "Kontakte"): the label, then plain rows of 72 like the hits of "Teilen mit" (6.4),
+ * without a group card, so both searches look the same.
+ */
 @Composable
 private fun CandidateSection(title: String, candidates: List<AttendeeCandidate>, onAdd: (AttendeeCandidate) -> Unit) {
     if (candidates.isEmpty()) return
-    NcSectionHeader(title)
-    NcGroup {
-        candidates.forEachIndexed { index, candidate ->
-            if (index > 0) NcRowDivider(startInset = 72.dp)
-            PersonRow(
-                title = candidate.name?.takeIf { it.isNotBlank() } ?: candidate.address,
-                subtitle = candidate.address.takeIf { !candidate.name.isNullOrBlank() },
-                leading = { NcAvatar(attendeeInitials(candidate.name, candidate.address)) },
-                onClick = { onAdd(candidate) },
-            )
-        }
+    NcFieldLabel(title, top = 16.dp)
+    candidates.forEach { candidate ->
+        NcPersonRow(
+            title = candidate.name?.takeIf { it.isNotBlank() } ?: candidate.address,
+            subtitle = candidate.address.takeIf { !candidate.name.isNullOrBlank() },
+            leading = { NcAvatar(attendeeInitials(candidate.name, candidate.address)) },
+            onClick = { onAdd(candidate) },
+        )
     }
 }
 
@@ -205,23 +256,7 @@ fun PersonRow(
     minHeight: androidx.compose.ui.unit.Dp = 72.dp,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val colors = NcTheme.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.ncFocusRing(NcShapes.field).clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .defaultMinSize(minHeight = minHeight)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.defaultMinSize(minWidth = 40.dp), contentAlignment = Alignment.Center) { leading() }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (trailing != null) trailing()
-    }
+    NcPersonRow(title, subtitle, leading, onClick = onClick, minHeight = minHeight, titleMaxLines = 2, trailing = trailing)
 }
 
 /** The status of an attendee in the detail (TN-02, DESIGN 6.9): icon 20 and text 14 in the colour of the answer. */

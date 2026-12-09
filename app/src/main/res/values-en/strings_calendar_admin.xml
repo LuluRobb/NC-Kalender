@@ -27,7 +27,7 @@
     <string name="newcal_name_placeholder">e.g. Family</string>
 
     <string name="caldelete_title">Delete calendar?</string>
-    <string name="caldelete_text">All events in “%1$s” will be deleted, including for everyone the calendar is shared with. In the Nextcloud web calendar it can be restored from the trash bin for a while.</string>
+    <string name="caldelete_text">All events in “%1$s” will be deleted, including for everyone it is shared with. In the Nextcloud web calendar it can be restored from the trash bin for a while.</string>
     <plurals name="caldelete_pending">
         <item quantity="one">%1$d change that has not been uploaded will be lost.</item>
         <item quantity="other">%1$d changes that have not been uploaded will be lost.</item>
@@ -36,7 +36,7 @@
     <string name="caldelete_confirm">Delete</string>
 
     <string name="calerror_offline_title">No connection</string>
-    <string name="calerror_offline_text">No connection to the server. Please try again later.</string>
+    <string name="calerror_offline_text">No connection to the server. For this you need to be on your home network or connected via VPN.</string>
     <string name="calerror_permission_title">Not allowed</string>
     <string name="calerror_permission_text">The server does not allow this change to the calendar.</string>
     <string name="calerror_not_found_title">Calendar not found</string>

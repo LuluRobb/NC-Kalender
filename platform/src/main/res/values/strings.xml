@@ -23,7 +23,7 @@
     <string name="platform_change_text_created_unknown">„%1$s“ wurde angelegt</string>
     <string name="platform_change_text_changed_unknown">„%1$s“ wurde geändert</string>
     <string name="platform_change_text_deleted_unknown">„%1$s“ wurde gelöscht</string>
-    <string name="platform_change_text_with_time" translatable="false">%1$s - %2$s</string>
+    <string name="platform_change_text_with_time" translatable="false">%1$s · %2$s</string>
     <plurals name="platform_change_summary">
         <item quantity="one">%1$d Änderung in %2$s</item>
         <item quantity="other">%1$d Änderungen in %2$s</item>

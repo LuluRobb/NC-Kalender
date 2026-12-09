@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.calendars
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,19 +55,21 @@ import de.lulurobb.nckalender.state.AppSheet
 import de.lulurobb.nckalender.state.InAppScreen
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcAvatar
+import de.lulurobb.nckalender.ui.components.NcBarButton
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.ui.components.NcFieldLabel
+import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.NcGroup
-import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcListRow
 import de.lulurobb.nckalender.ui.components.NcNotice
+import de.lulurobb.nckalender.ui.components.NcPersonRow
 import de.lulurobb.nckalender.ui.components.NcRadioRow
 import de.lulurobb.nckalender.ui.components.NcRowDivider
-import de.lulurobb.nckalender.ui.components.NcSectionHeader
+import de.lulurobb.nckalender.ui.components.NcSearchField
 import de.lulurobb.nckalender.ui.components.NcSheetTitle
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcTextButton
@@ -90,7 +90,8 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 /** FR-01, FR-02: section "Freigaben" of an own calendar with the row that opens the share list (DESIGN 6.1). */
 @Composable
 fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
-    NcSectionHeader(stringResource(R.string.shares_section))
+    // Flush with "Name" and "Farbe" above it (design review of 09.12.2026): one label edge on the whole screen.
+    NcFieldLabel(stringResource(R.string.shares_section), top = 24.dp)
     NcGroup {
         NcListRow(
             stringResource(R.string.shares_entry),
@@ -102,7 +103,11 @@ fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
     }
 }
 
-/** FR-04, DESIGN 6.1: "Abonnement", the address (wrapping) and "Abonnements sind nur lesbar." in place of the name field. */
+/**
+ * FR-04, DESIGN 6.1: "Abonnement", the address (wrapping), the last update and "Abonnements sind nur lesbar." in place of the
+ * name field; the hints in the one helper style. When the server does not deliver the events, a warning notice says so and
+ * that the events loaded last are kept.
+ */
 @Composable
 internal fun SubscriptionInfo(state: CalendarSettingsState) {
     val colors = NcTheme.colors
@@ -111,13 +116,13 @@ internal fun SubscriptionInfo(state: CalendarSettingsState) {
         state.source?.let {
             Text(it, style = NcTheme.type.bodySmall, color = colors.label2, modifier = Modifier.padding(top = 4.dp))
         }
-        val updated = state.lastUpdated?.let { stringResource(R.string.subsettings_updated, formatUpdated(it)) }
-            ?: stringResource(R.string.subsettings_never_updated)
-        Text(updated, style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 8.dp))
-        if (state.cacheUnavailable) {
-            Text(stringResource(R.string.subsettings_unavailable), style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 4.dp))
-        }
-        Text(stringResource(R.string.subsettings_read_only), style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 8.dp))
+    }
+    val updated = state.lastUpdated?.let { stringResource(R.string.subsettings_updated, formatUpdated(it)) }
+        ?: stringResource(R.string.subsettings_never_updated)
+    NcFieldNote(updated, top = 8.dp)
+    NcFieldNote(stringResource(R.string.subsettings_read_only), top = 4.dp)
+    if (state.cacheUnavailable) {
+        NcNotice(stringResource(R.string.subsettings_unavailable), warning = true, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -278,12 +283,17 @@ private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Uni
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The rights chip of the dummy (DESIGN 4 chips, 6.4): 32 high, radius 8, 1 px `outline`, 14/500 with the chevron 18.
             Row(
-                Modifier.background(colors.fill2, NcShapes.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                Modifier
+                    .heightIn(min = NcTheme.dimens.chip)
+                    .border(1.dp, colors.outline, NcShapes.chip)
+                    .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(access, style = NcTheme.type.label, color = colors.label)
-                NcIcon(NcIcons.ChevronDown, contentDescription = null, tint = colors.label2, size = 16.dp)
+                Text(access, style = NcTheme.type.bodySmallMedium, color = colors.label)
+                NcIcon(NcIcons.ChevronDown, contentDescription = null, tint = colors.label2, size = 18.dp)
             }
         }
     }
@@ -306,6 +316,7 @@ fun shareAccessSheet(model: ShareModel, id: CalendarId, share: CalendarShare, ti
         NcListRow(
             stringResource(R.string.shares_remove),
             icon = NcIcons.Delete,
+            iconTint = NcTheme.colors.danger,
             titleColor = NcTheme.colors.danger,
             modifier = Modifier.padding(top = 8.dp),
             onClick = {
@@ -383,62 +394,32 @@ fun ShareSearchScreen(
 
 @Composable
 private fun ShareeField(query: String, onQuery: (String) -> Unit, autoFocus: Boolean) {
-    val colors = NcTheme.colors
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val label = stringResource(R.string.sharesearch_placeholder)
     if (autoFocus) LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
-            .heightIn(min = 52.dp)
-            .background(colors.group, RoundedCornerShape(26.dp))
-            .padding(start = 16.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NcIcon(NcIcons.Search, contentDescription = null, tint = colors.label2, size = 24.dp)
-        BasicTextField(
-            value = query,
-            onValueChange = onQuery,
-            modifier = Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = label },
-            textStyle = NcTheme.type.body.copy(color = colors.label),
-            cursorBrush = SolidColor(colors.accent),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, capitalization = KeyboardCapitalization.Words),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            decorationBox = { inner ->
-                Box(Modifier.padding(vertical = 14.dp)) {
-                    if (query.isEmpty()) Text(label, style = NcTheme.type.body, color = colors.label3, maxLines = 1)
-                    inner()
-                }
-            },
-        )
-        if (query.isNotEmpty()) NcIconButton(NcIcons.Close, stringResource(R.string.sharesearch_clear_cd), { onQuery("") })
-    }
+    NcSearchField(
+        query = query,
+        onQueryChange = onQuery,
+        onClear = { onQuery("") },
+        placeholder = label,
+        description = label,
+        clearDescription = stringResource(R.string.sharesearch_clear_cd),
+        fieldModifier = Modifier.focusRequester(requester),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, capitalization = KeyboardCapitalization.Words),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+    )
 }
 
 @Composable
 private fun CandidateRow(candidate: ShareeCandidate, enabled: Boolean, onClick: () -> Unit) {
-    val colors = NcTheme.colors
-    val secondary = listOfNotNull(typeText(candidate.type), candidate.detail).joinToString(" · ")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .ncFocusRing(NcShapes.field)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        ShareeAvatar(candidate.name, candidate.type)
-        Column(Modifier.weight(1f)) {
-            Text(candidate.name, style = NcTheme.type.body, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(secondary, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    NcPersonRow(
+        title = candidate.name,
+        subtitle = listOfNotNull(typeText(candidate.type), candidate.detail).joinToString(" · "),
+        leading = { ShareeAvatar(candidate.name, candidate.type) },
+        onClick = onClick,
+        enabled = enabled,
+    )
 }
 
 // ---- "Abonnement hinzufügen" (FR-05, DESIGN 6.6) ----
@@ -455,7 +436,10 @@ fun AddSubscriptionRoute(model: CalendarAdminModel, controller: AppController) {
         name = name,
         color = color,
         busy = busy,
-        onAddress = { address = it },
+        onAddress = {
+            name = autoSubscriptionName(address, it, name)
+            address = it
+        },
         onName = { name = it },
         onColor = { color = it },
         onClose = controller::popScreen,
@@ -464,9 +448,20 @@ fun AddSubscriptionRoute(model: CalendarAdminModel, controller: AppController) {
 }
 
 /**
+ * The name field after the address changed from [oldAddress] to [newAddress] (FR-05): while the user has not written a name
+ * of their own (the field is empty or still holds the name taken from the old address) it takes the name from the new
+ * address as real text, so it can be edited; a name of the user's own stays.
+ */
+fun autoSubscriptionName(oldAddress: String, newAddress: String, name: String): String {
+    val before = SubscriptionAddress.suggestedName(oldAddress).orEmpty()
+    return if (name.isBlank() || name == before) SubscriptionAddress.suggestedName(newAddress).orEmpty() else name
+}
+
+/**
  * The full-screen dialog "Abonnement hinzufügen": "Adresse" (an https or webcal address, an error under it for an address
- * the app does not accept), "Name" (blank takes the name from the address, shown as placeholder), "Farbe" and the note that the
- * subscription is created in Nextcloud. "Hinzufügen" is enabled for an accepted address while nothing runs.
+ * the app does not accept), "Name" (filled from the address as real text by [autoSubscriptionName]; blank still takes the
+ * name from the address), "Farbe" and the note that the subscription is created in Nextcloud. "Hinzufügen" is enabled for
+ * an accepted address while nothing runs.
  */
 @Composable
 fun AddSubscriptionScreen(
@@ -482,14 +477,13 @@ fun AddSubscriptionScreen(
     modifier: Modifier = Modifier,
 ) {
     val valid = SubscriptionAddress.normalize(address) != null
-    val suggested = SubscriptionAddress.suggestedName(address)
     Column(modifier.fillMaxSize().background(NcTheme.colors.bg)) {
         NcTopBar(
             title = stringResource(R.string.addsub_title),
             titleAlign = TopBarTitleAlign.Start,
             navigation = NavAction(NcIcons.Close, stringResource(R.string.cd_close), onClose),
             actions = {
-                NcButton(stringResource(R.string.addsub_add), onAdd, enabled = valid && !busy, horizontalPadding = 20.dp)
+                NcBarButton(stringResource(R.string.addsub_add), onAdd, enabled = valid && !busy)
             },
         )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).ncContentWidth().padding(bottom = 24.dp)) {
@@ -508,19 +502,14 @@ fun AddSubscriptionScreen(
                 value = name,
                 onValueChange = onName,
                 label = stringResource(R.string.calsettings_name),
-                placeholder = suggested ?: stringResource(R.string.addsub_name_placeholder),
+                placeholder = stringResource(R.string.addsub_name_placeholder),
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
             )
-            NcFieldLabel(stringResource(R.string.calsettings_color), Modifier.padding(horizontal = 16.dp), top = 24.dp)
+            NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
             ColorChoice(color, onColor)
-            Text(
-                stringResource(R.string.addsub_note),
-                style = NcTheme.type.label,
-                color = NcTheme.colors.label2,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-            )
+            NcFieldNote(stringResource(R.string.addsub_note), top = 16.dp)
         }
     }
 }

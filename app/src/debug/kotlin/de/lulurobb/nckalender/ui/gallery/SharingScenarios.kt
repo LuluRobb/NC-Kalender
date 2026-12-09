@@ -30,6 +30,7 @@ import de.lulurobb.nckalender.ui.calendars.AddSubscriptionScreen
 import de.lulurobb.nckalender.ui.calendars.CalendarAdminModel
 import de.lulurobb.nckalender.ui.calendars.CalendarSettingsRoute
 import de.lulurobb.nckalender.ui.calendars.ShareModel
+import de.lulurobb.nckalender.ui.calendars.autoSubscriptionName
 import de.lulurobb.nckalender.ui.calendars.ShareSearchRoute
 import de.lulurobb.nckalender.ui.calendars.SharesRoute
 import de.lulurobb.nckalender.ui.calendars.shareAccessSheet
@@ -51,8 +52,9 @@ internal object SharingScenarios {
     private val ben = CalendarShare("principal:principals/users/ben", "Ben Beispiel", ShareeType.USER, readWrite = true)
     private val family = CalendarShare("principal:principals/groups/familie", "Familie", ShareeType.GROUP, readWrite = false)
     private val team = CalendarShare("principal:principals/circles/abc", "Vorstand", ShareeType.OTHER, readWrite = false)
+    /** The hits of the fake server; without the signed-in user (Anna Muster), whom the real search leaves out. */
     private val people = listOf(
-        ShareeCandidate("principal:principals/users/anna", "Anna Muster", ShareeType.USER, "anna@example.org"),
+        ShareeCandidate("principal:principals/users/jana", "Jana Neumann", ShareeType.USER, "jana@example.org"),
         ShareeCandidate("principal:principals/users/hannah", "Hannah Test", ShareeType.USER, null),
         ShareeCandidate("principal:principals/groups/mannschaft", "Mannschaft", ShareeType.GROUP, null),
     )
@@ -123,9 +125,11 @@ internal object SharingScenarios {
             SharingHost { _, _ -> openAddSubscription() }
         },
         Scenario("subscription-add-filled", "Teilen und Abonnements", "Abonnement hinzufügen: Adresse eingetragen, Name aus der Adresse") {
+            val address = "https://ics.example.org/ferien/Schulferien_Niedersachsen.ics"
             AddSubscriptionScreen(
-                address = "https://ics.example.org/ferien/Schulferien_Niedersachsen.ics",
-                name = "",
+                address = address,
+                // As the route does it while typing: the name from the address as real text.
+                name = autoSubscriptionName("", address, ""),
                 color = CalendarPalette.colorAt(6),
                 busy = false,
                 onAddress = {}, onName = {}, onColor = {}, onClose = {}, onAdd = {},

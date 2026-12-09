@@ -24,6 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -114,6 +119,8 @@ fun FormScreen(
     modifier: Modifier = Modifier,
     /** TN-01: the attendee field (DESIGN 5.9 point 7), drawn after the location; null = none. */
     attendeeField: (@Composable () -> Unit)? = null,
+    /** A new value above 0 puts the focus into the location field ([FormModel.focusLocation]). */
+    locationFocusRequest: Int = 0,
 ) {
     val colors = NcTheme.colors
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -126,7 +133,7 @@ fun FormScreen(
             if (state.notFound) {
                 NcNotice(stringResource(R.string.event_not_found), Modifier.padding(top = 8.dp))
             } else if (state.loaded) {
-                FormFields(state, texts, today, actions, onPick = { picker = it }, attendeeField = attendeeField)
+                FormFields(state, texts, today, actions, onPick = { picker = it }, attendeeField = attendeeField, locationFocusRequest = locationFocusRequest)
             }
             Spacer(Modifier.height(bottomInset + 32.dp))
         }
@@ -163,6 +170,7 @@ private fun FormFields(
     actions: FormActions,
     onPick: (PickerTarget) -> Unit,
     attendeeField: (@Composable () -> Unit)? = null,
+    locationFocusRequest: Int = 0,
 ) {
     val colors = NcTheme.colors
     val titleLabel = stringResource(R.string.form_field_title)
@@ -253,13 +261,26 @@ private fun FormFields(
     }
     if (state.sharedCalendarHint) NcFieldNote(stringResource(R.string.form_reminder_shared_note))
 
-    // 6. Location with the map button inside the field (TE-03).
+    // 6. Location with the map button inside the field (TE-03). Only leaving the field closes the suggestions: the first focus
+    // report after the field appears (not focused) must not close a list that is just being shown.
+    val locationRequester = remember { FocusRequester() }
+    var locationFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(locationFocusRequest) {
+        if (locationFocusRequest > 0) {
+            withFrameNanos { }
+            runCatching { locationRequester.requestFocus() }
+        }
+    }
     NcTextField(
         value = state.location,
         onValueChange = actions.onLocation,
         modifier = Modifier
             .padding(start = 16.dp, end = 16.dp, top = 16.dp)
-            .onFocusChanged { if (!it.hasFocus) actions.onLocationFocusLost() },
+            .focusRequester(locationRequester)
+            .onFocusChanged {
+                if (locationFocused && !it.hasFocus) actions.onLocationFocusLost()
+                locationFocused = it.hasFocus
+            },
         label = stringResource(R.string.form_location),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
         trailing = {

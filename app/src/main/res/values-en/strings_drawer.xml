@@ -3,7 +3,7 @@
 <resources>
     <string name="drawer_group_own">My calendars</string>
     <string name="drawer_group_shared">Shared</string>
-    <string name="drawer_read_only">read only</string>
+    <string name="drawer_read_only">Read-only</string>
     <string name="drawer_hint">Hidden calendars keep syncing. This setting only applies on this device.</string>
     <string name="drawer_bell_on_cd">Turn off change notifications for %1$s</string>
     <string name="drawer_bell_off_cd">Turn on change notifications for %1$s</string>

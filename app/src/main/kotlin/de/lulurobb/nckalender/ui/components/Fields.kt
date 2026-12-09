@@ -31,9 +31,12 @@ import androidx.compose.ui.semantics.error as semanticsError
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -67,7 +70,7 @@ fun NcTextField(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hasError = error != null
-    val hintStyle = type.label.copy(fontWeight = FontWeight.Normal)
+    val hintStyle = type.note
     val ring = when {
         hasError -> colors.danger
         focused -> colors.accent
@@ -157,18 +160,74 @@ fun NcFieldLabel(text: String, modifier: Modifier = Modifier, top: Dp = 16.dp) {
     )
 }
 
-/** A hint below a field or a chip row: 12/16 `label-2`, flush with the field (16 from the screen edge), 6 above. */
+/**
+ * A hint below a field, a chip row or a group: 12/16 regular ([NcTypography.note]) in `label-2` ([color] for the warning
+ * of external attendees), flush with the field (16 from the screen edge), [top] above (6 by default).
+ */
 @Composable
-fun NcFieldNote(text: String, modifier: Modifier = Modifier) {
+fun NcFieldNote(text: String, modifier: Modifier = Modifier, color: Color = NcTheme.colors.label2, top: Dp = 6.dp) {
     Text(
         text,
-        style = NcTheme.type.label.copy(fontWeight = FontWeight.Normal),
-        color = NcTheme.colors.label2,
-        modifier = modifier.fillMaxWidth().padding(start = PAGE_EDGE, end = PAGE_EDGE, top = 6.dp),
+        style = NcTheme.type.note,
+        color = color,
+        modifier = modifier.fillMaxWidth().padding(start = PAGE_EDGE, end = PAGE_EDGE, top = top),
     )
 }
 
 private val PAGE_EDGE = 16.dp
+
+/**
+ * The pill search field of DESIGN 5.13 (also "Teilen mit" 6.4 and "Teilnehmer hinzufügen" 6.8): 52 high, radius 26, `group`,
+ * the magnifier at the left, the clear button at the right while there is text, 16 at the sides. [description] names the
+ * field for screen readers, [placeholder] stands in it while it is empty. [fieldModifier] goes to the text field itself
+ * (a focus requester).
+ */
+@Composable
+fun NcSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    placeholder: String,
+    description: String,
+    clearDescription: String,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val colors = NcTheme.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(start = PAGE_EDGE, end = PAGE_EDGE, top = 8.dp, bottom = 8.dp)
+            .heightIn(min = NcTheme.dimens.field)
+            .background(colors.group, SEARCH_SHAPE)
+            .padding(start = 16.dp, end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NcIcon(NcIcons.Search, contentDescription = null, tint = colors.label2, size = 24.dp)
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = fieldModifier.weight(1f).semantics { contentDescription = description },
+            textStyle = NcTheme.type.body.copy(color = colors.label),
+            cursorBrush = SolidColor(colors.accent),
+            singleLine = true,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            decorationBox = { inner ->
+                Box(Modifier.padding(vertical = 14.dp)) {
+                    if (query.isEmpty()) Text(placeholder, style = NcTheme.type.body, color = colors.label3, maxLines = 1)
+                    inner()
+                }
+            },
+        )
+        if (query.isNotEmpty()) NcIconButton(NcIcons.Close, clearDescription, onClear)
+    }
+}
+
+private val SEARCH_SHAPE = RoundedCornerShape(26.dp)
 
 /** The widest a single column screen grows (landscape, tablets): the content is centred at this width. */
 val CONTENT_MAX_WIDTH = 560.dp

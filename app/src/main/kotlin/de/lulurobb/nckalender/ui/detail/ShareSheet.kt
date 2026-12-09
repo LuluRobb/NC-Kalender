@@ -13,8 +13,8 @@ import de.lulurobb.nckalender.ui.icons.NcIcons
 @Composable
 fun ColumnScope.ShareSheetContent(onFile: () -> Unit, onText: () -> Unit) {
     NcSheetTitle(stringResource(R.string.share_title))
-    NcListRow(stringResource(R.string.share_as_file), icon = NcIcons.Share, onClick = onFile)
-    NcListRow(stringResource(R.string.share_as_text), icon = NcIcons.Copy, onClick = onText)
+    NcListRow(stringResource(R.string.share_as_file), icon = NcIcons.File, onClick = onFile)
+    NcListRow(stringResource(R.string.share_as_text), icon = NcIcons.Text, onClick = onText)
 }
 
 /** The sheet as an overlay of the app controller (back, scrim and the handle close it); [title] is the title screen readers announce. */

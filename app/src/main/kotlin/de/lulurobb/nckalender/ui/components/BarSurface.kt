@@ -60,6 +60,10 @@ fun Modifier.barSource(): Modifier {
  * where tall coloured blocks sit right behind it) the tint is the denser `overlay-bar` (94 % light, 92 % dark). The
  * blur is clamped to the bounds of the surface, so content just outside a bar does not smear into its edge.
  *
+ * [blur] false draws the opaque `bar-solid` although the material is translucent: a view screen whose content has not been
+ * scrolled has nothing under its bar, and the blur would only smear the large title just below the bar into its lower edge
+ * (a faint ghost strip, design review of 09.12.2026).
+ *
  * The opaque `bar-solid` is also painted below the blur: Haze draws nothing where it has no source to blur (a
  * screen that marks no [barSource]), and a bar must never be transparent then.
  */
@@ -69,13 +73,14 @@ fun BarSurface(
     shape: Shape = RectangleShape,
     overlay: Boolean = false,
     dense: Boolean = false,
+    blur: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = NcTheme.colors
     val hazeState = LocalHazeState.current
     val surface = if (overlay) {
         Modifier.clip(shape).background(colors.glassSolid)
-    } else if (NcTheme.barMaterial == BarMaterial.Translucent && hazeState != null) {
+    } else if (blur && NcTheme.barMaterial == BarMaterial.Translucent && hazeState != null) {
         val style = rememberBarBlurStyle(colors, dense)
         val input = remember(hazeState) { HazeInput.Backdrop(hazeState) }
         Modifier.clip(shape).background(colors.barSolid).hazeBlur(input = input, style = style)

@@ -4,12 +4,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -26,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.EventColors
 import de.lulurobb.nckalender.model.event.EventVisibility
@@ -44,14 +52,24 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
  * The suggestions under the location field (TE-04, DESIGN 6.10): an opaque menu surface (radius 12, shadow `el1`) with at most
  * 5 rows of 48, a clock icon and the location with the typed part in bold. A tap takes the location; the map does not open.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun LocationSuggestionList(input: String, suggestions: List<String>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     if (suggestions.isEmpty()) return
     val colors = NcTheme.colors
     val title = stringResource(R.string.form_location_suggestions)
+    // The list opens below the field; with the keyboard up it would be hidden under it, so the form scrolls it into view,
+    // again once the keyboard has finished sliding in (the field alone is kept visible by the text field itself).
+    val visible = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.isImeVisible
+    LaunchedEffect(suggestions, keyboard) {
+        if (keyboard) delay(KEYBOARD_SETTLE_MILLIS) else withFrameNanos { }
+        visible.bringIntoView()
+    }
     Column(
         modifier
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+            .bringIntoViewRequester(visible)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
             .fillMaxWidth()
             .shadow(NcTheme.elevation.el1, NcShapes.field)
             .clip(NcShapes.field)
@@ -77,6 +95,9 @@ internal fun LocationSuggestionList(input: String, suggestions: List<String>, on
 }
 
 private const val LOCATION_SUGGESTIONS_MAX = 5
+
+/** A little longer than the keyboard animation of the system. */
+private const val KEYBOARD_SETTLE_MILLIS = 400L
 
 /** [text] with the first occurrence of [query] (case-insensitive) in bold; the text itself if it does not occur (a word match inside). */
 internal fun highlight(text: String, query: String): AnnotatedString {

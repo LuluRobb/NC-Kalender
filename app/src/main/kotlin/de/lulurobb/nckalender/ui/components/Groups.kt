@@ -68,7 +68,7 @@ fun NcSeparator(modifier: Modifier = Modifier) {
 
 /**
  * A row of a group (DESIGN 4): at least 56 high (72 with a [subtitle]), 16 at the sides, an optional 24 dp
- * [icon] in `label-2` with 16 to the text, [trailing] at the end. [onClick] makes the row tappable with the press
+ * [icon] in `label-2` ([iconTint] `danger` for a destructive row) with 16 to the text, [trailing] at the end. [onClick] makes the row tappable with the press
  * state layer.
  */
 @Composable
@@ -79,6 +79,7 @@ fun NcListRow(
     @DrawableRes icon: Int? = null,
     titleColor: Color = NcTheme.colors.label,
     onClick: (() -> Unit)? = null,
+    iconTint: Color = NcTheme.colors.label2,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
@@ -92,12 +93,55 @@ fun NcListRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) NcIcon(icon, contentDescription = null, tint = colors.label2)
+        if (icon != null) NcIcon(icon, contentDescription = null, tint = iconTint)
         Column(Modifier.weight(1f)) {
             Text(title, style = NcTheme.type.body, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+/**
+ * A row with a person or group (DESIGN 6.4, 6.8, 6.9): at least [minHeight] high (72; 64 in the detail), 16 at the sides,
+ * the [leading] avatar or icon in a 40 wide column, 16 to the name (16, [titleMaxLines] lines) and the [subtitle] (14
+ * `label-2`, one line), an optional [trailing] part. The same row serves the hits of "Teilen mit" and "Teilnehmer
+ * hinzufügen" and the attendees of the detail. [onClick] makes it one button; [enabled] false keeps it from reacting.
+ */
+@Composable
+fun NcPersonRow(
+    title: String,
+    subtitle: String?,
+    leading: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    minHeight: Dp = 72.dp,
+    titleMaxLines: Int = 1,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = NcTheme.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.ncFocusRing(NcShapes.field).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .defaultMinSize(minHeight = minHeight)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.defaultMinSize(minWidth = 40.dp), contentAlignment = Alignment.Center) { leading() }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = NcTheme.type.body, color = colors.label, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) trailing()
     }

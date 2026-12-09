@@ -318,8 +318,9 @@ private fun ChipFrame(
 }
 
 /**
- * An input chip with a remove cross (reminder, attendee): 1 px `outline`, at least 32 high. The cross has a hit area
- * of 48 x 48 (the layout is 48 high; the visible chip stays 32), it overlaps the chip's right end.
+ * An input chip with a remove cross (reminder, attendee): 1 px `outline`, at least 32 high, text 14/500. [leading] is the
+ * 24 dp avatar of an attendee chip (DESIGN 5.9 point 7), 4 from the chip's left edge and 8 before the text. The cross has a
+ * hit area of 48 x 48 (the layout is 48 high; the visible chip stays 32), it overlaps the chip's right end.
  */
 @Composable
 fun NcInputChip(
@@ -327,6 +328,7 @@ fun NcInputChip(
     onRemove: () -> Unit,
     removeDescription: String,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
     Box(modifier.heightIn(min = NcTheme.dimens.touchTarget)) {
@@ -338,9 +340,11 @@ fun NcInputChip(
                 .heightIn(min = NcTheme.dimens.chip)
                 .clip(NcShapes.chip)
                 .border(1.dp, colors.outline, NcShapes.chip)
-                .padding(start = 16.dp, end = 30.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = if (leading != null) 4.dp else 16.dp, end = 30.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (leading != null) leading()
             Text(text, style = NcTheme.type.bodySmallMedium, color = colors.label, maxLines = 2)
         }
         Box(
@@ -424,16 +428,24 @@ fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ena
     }
 }
 
-/** A round avatar with initials in `accent` ink on `accent-soft` (drawer head, people rows), 40 dp by default. */
+/**
+ * A round avatar with initials in `accent` ink on `accent-soft` (drawer head, people rows), 40 dp by default. Below 32 dp
+ * (the 24 dp avatar of an attendee chip) the initials are 10/600, so two letters fit the circle.
+ */
 @Composable
 fun NcAvatar(initials: String, modifier: Modifier = Modifier, size: Dp = NcTheme.dimens.avatar) {
+    val small = size < 32.dp
     Box(
         modifier = modifier.size(size).background(NcTheme.colors.accentSoft, NcShapes.circle),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             initials,
-            style = NcTheme.type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            style = NcTheme.type.body.copy(
+                fontSize = if (small) 10.sp else 15.sp,
+                lineHeight = if (small) 12.sp else NcTheme.type.body.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+            ),
             color = NcTheme.colors.accentInk,
             maxLines = 1,
         )

@@ -31,6 +31,7 @@ import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.state.CalendarMode
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -128,8 +130,18 @@ class CalendarGesturesInstrumentedTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /**
+     * The event block by its description, built like the app builds it: the template from the resources of the app's language
+     * and the times from [AppLocale] (24 h in German, the system setting in English), so the test runs in either language and
+     * on a 12 h device.
+     */
     private fun block() = rule.onNodeWithContentDescription(
-        context.getString(R.string.calendar_cd_event_timed, "Besprechung", "10:00", "11:00"),
+        context.getString(
+            R.string.calendar_cd_event_timed,
+            "Besprechung",
+            AppLocale.clock(LocalTime.of(10, 0)),
+            AppLocale.clock(LocalTime.of(11, 0)),
+        ),
         substring = true,
     )
 

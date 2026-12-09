@@ -23,7 +23,7 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_row_language">Language</string>
-    <string name="settings_value_language">Follows your device (German or English). Tap to open the Android language settings.</string>
+    <string name="settings_value_language">Follows your device (German or English).</string>
 
     <string name="settings_label_week_start">Week start</string>
     <string name="settings_week_start_monday">Monday</string>

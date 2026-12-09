@@ -73,8 +73,9 @@ private fun dayOf(time: EventTime, zone: ZoneId): LocalDate = when (time) {
 
 /**
  * The words of a change notification (ER-08, DESIGN 6.12), built from the `platform_change_` templates, so it runs on the JVM.
- * Title: "&lt;calendar&gt;: Termin geändert". Text: "Anna hat „Elternabend“ geändert - Mi., 10. Dez., 19:00"; without a known author
- * "„Elternabend“ wurde geändert - Mi., 10. Dez., 19:00". Only the title and the time of the event are used (SE-*).
+ * Title: "&lt;calendar&gt;: Termin geändert". Text: "Anna hat „Elternabend“ geändert", then a middle dot (U+00B7) and the time
+ * "Mi., 10. Dez., 19:00"; without a known author "„Elternabend“ wurde geändert" and the time likewise. The hyphen stays for the
+ * time range. Only the title and the time of the event are used (SE-*).
  *
  * @param titles templates with `%1$s` = calendar name, per kind.
  * @param withAuthor templates with `%1$s` = author, `%2$s` = event title, per kind.

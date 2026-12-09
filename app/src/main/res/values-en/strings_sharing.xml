@@ -9,7 +9,7 @@
     <string name="shares_retry">Try again</string>
     <string name="shares_type_user">User</string>
     <string name="shares_type_group">Group</string>
-    <string name="shares_type_other">Other share - only changeable in the web calendar</string>
+    <string name="shares_type_other">Shared another way - manage in the web calendar</string>
     <string name="shares_read_only">Read only</string>
     <string name="shares_read_write">Read and write</string>
     <string name="shares_remove">Remove share</string>
@@ -31,7 +31,7 @@
     <string name="subsettings_read_only">Subscriptions are read only.</string>
     <string name="subsettings_updated">Last updated on %1$s</string>
     <string name="subsettings_never_updated">Not updated yet</string>
-    <string name="subsettings_unavailable">The server is not providing the events right now. The events loaded last stay.</string>
+    <string name="subsettings_unavailable">The server is not providing the events right now. Previously loaded events are kept.</string>
     <string name="subsettings_remove">Remove subscription</string>
     <string name="subremove_title">Remove subscription?</string>
     <string name="subremove_text">“%1$s” will be removed in Nextcloud, including in the web calendar. The events disappear from this device.</string>

@@ -44,7 +44,9 @@ import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.InAppScreen
 import de.lulurobb.nckalender.ui.components.NavAction
+import de.lulurobb.nckalender.ui.components.NcBarButton
 import de.lulurobb.nckalender.ui.components.NcButton
+import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
@@ -54,7 +56,6 @@ import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcListRow
 import de.lulurobb.nckalender.ui.components.NcRowDivider
-import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcSwitchRow
 import de.lulurobb.nckalender.ui.components.NcTextField
@@ -62,6 +63,7 @@ import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.drawer.CIRCLE_MARGIN
+import de.lulurobb.nckalender.ui.drawer.CIRCLE_SIZE_LARGE
 import de.lulurobb.nckalender.ui.drawer.ColorCircle
 import de.lulurobb.nckalender.ui.drawer.colorOptions
 import de.lulurobb.nckalender.ui.drawer.paletteIndexOf
@@ -182,7 +184,8 @@ fun CalendarSettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                NcSectionHeader(stringResource(R.string.calsettings_color))
+                // A label above content that is no group (the circles) stands 16 from the edge like "Name" (DESIGN 4, 6.1).
+                NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
                 ColorChoice(state.color, onColor)
                 if (state.hasColorOverride) {
                     NcGroup(Modifier.padding(top = 8.dp)) {
@@ -201,12 +204,7 @@ fun CalendarSettingsScreen(
                 NcGroup(Modifier.padding(top = 24.dp)) {
                     NcSwitchRow(stringResource(R.string.calsettings_visible), checked = !state.hidden, onCheckedChange = onVisible)
                 }
-                Text(
-                    stringResource(R.string.calsettings_visible_note),
-                    style = NcTheme.type.label,
-                    color = colors.label2,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                )
+                NcFieldNote(stringResource(R.string.calsettings_visible_note), top = 8.dp)
                 // Slots of later packages (ER-08 for shared calendars, FR-01 to FR-03 for own ones).
                 if (state.own) {
                     slots.shares?.invoke(this, state)
@@ -251,12 +249,7 @@ fun ChangeNotificationSwitch(state: CalendarSettingsState, onChange: (Boolean) -
     NcGroup(Modifier.padding(top = 24.dp)) {
         NcSwitchRow(stringResource(R.string.calsettings_notify), checked = state.notifyChanges, onCheckedChange = onChange)
     }
-    Text(
-        stringResource(R.string.calsettings_notify_note),
-        style = NcTheme.type.label,
-        color = NcTheme.colors.label2,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-    )
+    NcFieldNote(stringResource(R.string.calsettings_notify_note), top = 8.dp)
 }
 
 /** Footer bar without the system inset: 12 + 48 + 12 and the 1 px separator. */
@@ -302,7 +295,7 @@ private fun NameField(state: CalendarSettingsState, busy: Boolean, onRename: (St
     )
 }
 
-/** The colour circles (KA-03): the palette, with the current colour first when it is not part of it. */
+/** The colour circles of 36 (KA-03, DESIGN 6.1): the palette, with the current colour first when it is not part of it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColorChoice(current: Int, onPick: (Int) -> Unit) {
@@ -311,7 +304,7 @@ internal fun ColorChoice(current: Int, onPick: (Int) -> Unit) {
     FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp - CIRCLE_MARGIN, end = 16.dp).selectableGroup()) {
         for (color in colorOptions(current)) {
             val name = paletteIndexOf(color)?.let { names.getOrNull(it) } ?: custom
-            ColorCircle(color, name, selected = sameColor(color, current)) { onPick(color) }
+            ColorCircle(color, name, selected = sameColor(color, current), size = CIRCLE_SIZE_LARGE) { onPick(color) }
         }
     }
 }
@@ -354,12 +347,7 @@ fun NewCalendarScreen(
             titleAlign = TopBarTitleAlign.Start,
             navigation = NavAction(NcIcons.Close, stringResource(R.string.cd_close), onClose),
             actions = {
-                NcButton(
-                    stringResource(R.string.newcal_create),
-                    onCreate,
-                    enabled = name.isNotBlank() && !busy,
-                    horizontalPadding = 20.dp,
-                )
+                NcBarButton(stringResource(R.string.newcal_create), onCreate, enabled = name.isNotBlank() && !busy)
             },
         )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).ncContentWidth().padding(bottom = 24.dp)) {
@@ -373,7 +361,7 @@ fun NewCalendarScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
             )
-            NcFieldLabel(stringResource(R.string.calsettings_color), Modifier.padding(horizontal = 16.dp), top = 24.dp)
+            NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
             ColorChoice(color, onColor)
         }
     }

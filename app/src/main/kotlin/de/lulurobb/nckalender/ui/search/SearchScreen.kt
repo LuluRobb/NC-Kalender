@@ -52,6 +52,7 @@ import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.ui.common.AppLocale
+import de.lulurobb.nckalender.ui.components.NcSearchField
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -132,45 +133,20 @@ fun SearchScreen(
     }
 }
 
-/** The field (DESIGN 5.13): 52 high, radius 26, `group`, magnifier at the left, clear button at the right when there is text. */
+/** The field (DESIGN 5.13): the shared pill search field, 52 high, radius 26, magnifier left, clear button right with text. */
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClear: () -> Unit) {
-    val colors = NcTheme.colors
     val focus = LocalFocusManager.current
-    val label = stringResource(R.string.search_field_cd)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
-            .heightIn(min = 52.dp)
-            .background(colors.group, androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
-            .padding(start = 16.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NcIcon(NcIcons.Search, contentDescription = null, tint = colors.label2, size = 24.dp)
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-            textStyle = NcTheme.type.body.copy(color = colors.label),
-            cursorBrush = SolidColor(colors.accent),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            decorationBox = { inner ->
-                Box(Modifier.padding(vertical = 14.dp)) {
-                    if (query.isEmpty()) {
-                        Text(stringResource(R.string.search_placeholder), style = NcTheme.type.body, color = colors.label3, maxLines = 1)
-                    }
-                    inner()
-                }
-            },
-        )
-        if (query.isNotEmpty()) {
-            NcIconButton(NcIcons.Close, stringResource(R.string.search_clear_cd), onClear)
-        }
-    }
+    NcSearchField(
+        query = query,
+        onQueryChange = onQueryChange,
+        onClear = onClear,
+        placeholder = stringResource(R.string.search_placeholder),
+        description = stringResource(R.string.search_field_cd),
+        clearDescription = stringResource(R.string.search_clear_cd),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+    )
 }
 
 @Composable

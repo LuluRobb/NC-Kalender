@@ -81,7 +81,7 @@ fun NcDrawerSectionHeader(text: String, modifier: Modifier = Modifier) {
 fun NcDrawerNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = NcTheme.type.label.copy(fontWeight = FontWeight.Normal),
+        style = NcTheme.type.note,
         color = NcTheme.colors.label2,
         modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 16.dp),
     )

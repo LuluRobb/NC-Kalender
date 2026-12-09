@@ -26,9 +26,17 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,18 +91,39 @@ internal fun SettingsFrame(
     val top = if (onBack != null) statusBar + NcTheme.dimens.topBar else statusBar
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottom = if (bottomBarHeight > 0.dp) bottomBarHeight else systemBottom
+    // How far the body has been scrolled by the user, from the nested scroll of whatever scrolls inside (a scrolling column or
+    // a lazy list). Until something has scrolled under the bar it stays opaque: its blur would smear the large title right
+    // below it into its lower edge (design review of 09.12.2026, "ghost strip").
+    val scroll = remember { ScrolledAmount() }
     Box(modifier.fillMaxSize().background(NcTheme.colors.bgGrouped)) {
-        Box(Modifier.fillMaxSize().barSource()) { body(PaddingValues(top = top, bottom = bottom + 16.dp)) }
+        Box(Modifier.fillMaxSize().nestedScroll(scroll).barSource()) { body(PaddingValues(top = top, bottom = bottom + 16.dp)) }
         if (onBack != null) {
             NcTopBar(
                 title = null,
                 navigation = NavAction(NcIcons.Back, stringResource(R.string.cd_back), onBack),
                 modifier = Modifier.align(Alignment.TopCenter),
+                blur = scroll.scrolled,
             )
         } else {
             // Only the status bar area keeps the bar material, so the content scrolls under it legibly.
-            BarSurface(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusBar)) {}
+            BarSurface(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusBar), blur = scroll.scrolled) {}
         }
+    }
+}
+
+/**
+ * Sums up the scrolling that the content below reports through nested scroll: [scrolled] is true while the content stands
+ * more than half a pixel away from its start. Programmatic scrolling does not pass nested scroll; it leaves the value as it
+ * is, which at worst keeps a bar opaque (the readable fallback).
+ */
+private class ScrolledAmount : NestedScrollConnection {
+    private var offset by mutableFloatStateOf(0f)
+
+    val scrolled: Boolean get() = offset > 0.5f
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        offset = (offset - consumed.y).coerceAtLeast(0f)
+        return Offset.Zero
     }
 }
 

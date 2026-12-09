@@ -10,7 +10,7 @@
     <string name="shares_retry">Erneut versuchen</string>
     <string name="shares_type_user">Nutzer</string>
     <string name="shares_type_group">Gruppe</string>
-    <string name="shares_type_other">Andere Freigabe - nur im Webkalender änderbar</string>
+    <string name="shares_type_other">Anders geteilt - im Webkalender verwalten</string>
     <string name="shares_read_only">Nur lesen</string>
     <string name="shares_read_write">Lesen und schreiben</string>
     <string name="shares_remove">Freigabe entfernen</string>
@@ -33,7 +33,7 @@
     <string name="subsettings_read_only">Abonnements sind nur lesbar.</string>
     <string name="subsettings_updated">Zuletzt aktualisiert am %1$s</string>
     <string name="subsettings_never_updated">Noch nicht aktualisiert</string>
-    <string name="subsettings_unavailable">Der Server liefert die Termine gerade nicht. Die zuletzt geladenen Termine bleiben.</string>
+    <string name="subsettings_unavailable">Der Server liefert die Termine gerade nicht. Die zuletzt geladenen Termine bleiben erhalten.</string>
     <string name="subsettings_remove">Abonnement entfernen</string>
     <string name="subremove_title">Abonnement entfernen?</string>
     <string name="subremove_text">„%1$s“ wird in Nextcloud entfernt, auch im Webkalender. Die Termine verschwinden von diesem Gerät.</string>

@@ -34,6 +34,8 @@ class NcTypography(
     val label: TextStyle = style(12.sp, 16.sp, FontWeight.Medium),
     /** 12/16 semibold. */
     val labelStrong: TextStyle = style(12.sp, 16.sp, FontWeight.SemiBold),
+    /** 12/16 regular: the one style of helper texts below fields, groups and in the drawer (`label-2`). */
+    val note: TextStyle = style(12.sp, 16.sp, FontWeight.Normal),
     /** 11/14 regular: month bars, week numbers, extra line of an event. */
     val caption: TextStyle = style(11.sp, 14.sp, FontWeight.Normal),
     /** 11/14 semibold. */

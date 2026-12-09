@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.CalendarId
@@ -105,15 +106,18 @@ private fun ColumnScope.ColorSheetContent(model: DrawerModel, id: CalendarId, ti
 private val CIRCLE_SIZE = 32.dp
 internal val CIRCLE_MARGIN = 6.dp
 
+/** Circle size of the calendar settings, "Neuer Kalender" and "Abonnement hinzufügen" (DESIGN 6.1: "Farbkreise 36"). */
+internal val CIRCLE_SIZE_LARGE = 36.dp
+
 /**
- * A 32 dp circle in a touch target of 44 x 48 (so neighbouring circles stand 12 apart); the selected one has a 2 px ring
- * in `label` with 2 dp air to the circle.
+ * A circle of [size] (32 dp by default) in a touch target of size + 12 wide and at least 48 high (so neighbouring circles
+ * stand 12 apart); the selected one has a 2 px ring in `label` with 2 dp air to the circle.
  */
 @Composable
-internal fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ColorCircle(color: Int, name: String, selected: Boolean, size: Dp = CIRCLE_SIZE, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(width = CIRCLE_SIZE + CIRCLE_MARGIN * 2, height = NcTheme.dimens.touchTarget)
+            .size(width = size + CIRCLE_MARGIN * 2, height = maxOf(NcTheme.dimens.touchTarget, size + 12.dp))
             .ncFocusRing(NcShapes.circle)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = name },
@@ -121,11 +125,11 @@ internal fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: (
     ) {
         Box(
             Modifier
-                .size(CIRCLE_SIZE + 8.dp)
+                .size(size + 8.dp)
                 .then(if (selected) Modifier.border(2.dp, NcTheme.colors.label, NcShapes.circle) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(CIRCLE_SIZE).background(Color(color), NcShapes.circle))
+            Box(Modifier.size(size).background(Color(color), NcShapes.circle))
         }
     }
 }

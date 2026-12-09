@@ -181,6 +181,11 @@ class FormModel(
     private val suggestions = MutableStateFlow<List<String>>(emptyList())
     private var suggestionJob: Job? = null
 
+    private val locationFocus = MutableStateFlow(0)
+
+    /** Counts the requests to put the focus into the location field ([focusLocation]); 0 = none. */
+    val locationFocusRequests: StateFlow<Int> = locationFocus
+
     /** TN-01: the attendee field and its search dialog. */
     val attendees: AttendeeModel = AttendeeModel(platform, scope)
 
@@ -440,6 +445,14 @@ class FormModel(
         suggestionJob?.cancel()
         suggestions.value = emptyList()
         edit { it.copy(location = text) }
+    }
+
+    /**
+     * Puts the focus into the location field (the keyboard opens), as a tap into it would; the gallery shows the typing state
+     * with its suggestions this way (TE-04).
+     */
+    fun focusLocation() {
+        locationFocus.value += 1
     }
 
     /** The location field lost the focus: the suggestions close. */

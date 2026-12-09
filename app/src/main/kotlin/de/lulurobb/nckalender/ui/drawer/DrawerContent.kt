@@ -172,11 +172,20 @@ private fun DrawerCalendarRow(
                 .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Without the bell the row has room for one line only next to the switch: a long name ends with "..." there
+            // instead of wrapping (design review of 09.12.2026); with the bell two lines keep more of it readable.
+            Text(
+                calendar.name,
+                style = NcTheme.type.body,
+                color = colors.label,
+                maxLines = if (calendar.canNotify) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // "Abonnement" and "nur lesen" in the one helper style (12 regular, `label-2`, DESIGN 5.6).
             if (calendar.subscription) {
-                Text(stringResource(R.string.drawer_subscription), style = NcTheme.type.label, color = colors.label2)
+                Text(stringResource(R.string.drawer_subscription), style = NcTheme.type.note, color = colors.label2)
             } else if (calendar.readOnly) {
-                Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.label, color = colors.label2)
+                Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.note, color = colors.label2)
             }
         }
         // ER-08: the bell of a shared or group calendar; on: accent, off: struck through and quiet.
