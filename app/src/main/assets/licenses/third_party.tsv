@@ -1,0 +1,14 @@
+androidx.*:*	AndroidX	Apache-2.0	https://developer.android.com/jetpack/androidx
+org.jetbrains.kotlin:*	Kotlin	Apache-2.0	https://kotlinlang.org
+org.jetbrains.kotlinx:*	kotlinx	Apache-2.0	https://github.com/Kotlin/kotlinx.coroutines
+org.jetbrains.compose.*:*	JetBrains Compose Multiplatform	Apache-2.0	https://github.com/JetBrains/compose-multiplatform
+org.jetbrains.androidx.*:*	JetBrains AndroidX	Apache-2.0	https://github.com/JetBrains/compose-multiplatform
+org.jetbrains:annotations	JetBrains Annotations	Apache-2.0	https://github.com/JetBrains/java-annotations
+com.squareup.okhttp3:*	OkHttp	Apache-2.0	https://square.github.io/okhttp/
+com.squareup.okio:*	Okio	Apache-2.0	https://square.github.io/okio/
+app.cash.sqldelight:*	SQLDelight	Apache-2.0	https://github.com/sqldelight/sqldelight
+org.dmfs:*	dmfs lib-recur	Apache-2.0	https://github.com/dmfs/lib-recur
+dev.chrisbanes.haze:*	Haze	Apache-2.0	https://github.com/chrisbanes/haze
+com.google.guava:listenablefuture	Guava ListenableFuture	Apache-2.0	https://github.com/google/guava
+org.jspecify:jspecify	JSpecify	Apache-2.0	https://jspecify.dev
+com.squareup.okhttp3:okhttp*	OkHttp Public Suffix List	MPL-2.0	https://publicsuffix.org

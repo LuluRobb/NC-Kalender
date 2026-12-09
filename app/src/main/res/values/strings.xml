@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All user-visible texts of NC Kalender. German only (DA-03). -->
+<resources>
+    <string name="app_name">NC Kalender</string>
+
+    <!-- Placeholder screen of the project skeleton (AP-01) -->
+    <string name="placeholder_title">NC Kalender</string>
+    <string name="placeholder_body">Hier entsteht dein Kalender. Die Oberfläche folgt in den nächsten Arbeitspaketen.</string>
+</resources>

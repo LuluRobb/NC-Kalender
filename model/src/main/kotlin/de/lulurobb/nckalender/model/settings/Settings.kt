@@ -1,0 +1,50 @@
+package de.lulurobb.nckalender.model.settings
+
+/** Dark or light appearance (DA-02). */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** First day of the week (ES-02). */
+enum class WeekStart { MONDAY, SATURDAY, SUNDAY }
+
+/** Background sync interval (SY-06). */
+enum class SyncInterval { MIN_15, HOUR_1, MANUAL }
+
+/** Default reminder for new timed events (ES-05). */
+enum class DefaultTimedReminder { NONE, AT_START, MINUTES_5, MINUTES_10, MINUTES_15, MINUTES_30, HOUR_1, DAY_1 }
+
+/** Default reminder for new all-day events (ES-06). */
+enum class DefaultAllDayReminder { NONE, SAME_DAY_9, DAY_BEFORE_9, DAY_BEFORE_18 }
+
+/**
+ * Persisted main view (AN-06); the day view is stored as MONTH. The UI state that also has the
+ * day view is CalendarMode in :app.
+ */
+enum class CalendarView { WORK_WEEK, WEEK, MONTH }
+
+/** Device settings (ES-01 to ES-06). Account-related local values live in the database instead. */
+data class AppSettings(
+    /** ES-02. */
+    val weekStart: WeekStart = WeekStart.MONDAY,
+    /** ES-03. */
+    val showWeekNumbers: Boolean = true,
+    /** ES-04: 15, 30, 45, 60, 90 or 120. */
+    val defaultDurationMinutes: Int = 60,
+    /** ES-05. */
+    val defaultTimedReminder: DefaultTimedReminder = DefaultTimedReminder.MINUTES_15,
+    /** ES-06. */
+    val defaultAllDayReminder: DefaultAllDayReminder = DefaultAllDayReminder.DAY_BEFORE_18,
+    /** DA-02. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** SY-06. */
+    val syncInterval: SyncInterval = SyncInterval.HOUR_1,
+    /** AN-06. */
+    val lastView: CalendarView = CalendarView.WORK_WEEK,
+    /** AN-08, 14..160. */
+    val hourHeightDp: Int = 60,
+    /** GE-02: the "tap to create" hint on drafts was seen. */
+    val draftHintDone: Boolean = false,
+    /** UP-01, epoch milliseconds. */
+    val lastUpdateCheckAt: Long? = null,
+    /** A remote wipe happened and the user has not been told yet. */
+    val wipeNoticePending: Boolean = false,
+)

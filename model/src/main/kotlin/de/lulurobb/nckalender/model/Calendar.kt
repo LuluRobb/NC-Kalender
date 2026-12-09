@@ -1,0 +1,40 @@
+package de.lulurobb.nckalender.model
+
+/** Component type of a calendar object. */
+enum class ComponentType { VEVENT, VTODO, VJOURNAL, OTHER }
+
+/** Where a calendar comes from. Subscriptions are shown from stage 2 on (FR-04). */
+enum class CalendarKind { OWN, SHARED, SUBSCRIPTION }
+
+/**
+ * How a SHARED calendar reached the user. UNKNOWN until the server shows a reliable signal (KA-07);
+ * NONE for own calendars.
+ */
+enum class ShareKind { NONE, UNKNOWN, USER, GROUP }
+
+/** Derived from DAV:current-user-privilege-set, never from names (TE-14). */
+data class CalendarRights(val canCreate: Boolean, val canModify: Boolean, val canDelete: Boolean) {
+    val readOnly: Boolean get() = !canCreate && !canModify && !canDelete
+}
+
+/** A calendar as the UI shows it (KA-01 to KA-03, KA-07). */
+data class CalendarInfo(
+    val id: CalendarId,
+    val displayName: String,
+    /** Effective ARGB: colorOverride ?: serverColor ?: palette color. */
+    val color: Int,
+    val serverColor: Int?,
+    /** KA-03, this device only. */
+    val colorOverride: Int?,
+    val kind: CalendarKind,
+    /** KA-07. */
+    val shareKind: ShareKind,
+    val ownerName: String?,
+    val rights: CalendarRights,
+    val components: Set<ComponentType>,
+    /** KA-02, this device only. */
+    val hidden: Boolean,
+    val order: Int,
+    /** TE-15. */
+    val isServerDefault: Boolean,
+)
