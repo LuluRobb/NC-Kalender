@@ -35,6 +35,13 @@ if (!hasReleaseSigning && releaseSigning.values.any { it != null }) {
     val missing = releaseSigning.filterValues { it == null }.keys
     throw GradleException("Release signing is incomplete, missing: ${missing.joinToString()}")
 }
+if (hasReleaseSigning) {
+    // Fail early with a clear message instead of deep inside the signing task.
+    val storeFile = rootProject.file(releaseSigning.getValue("storeFile")!!)
+    if (!storeFile.isFile) {
+        throw GradleException("Release signing: storeFile '$storeFile' does not exist")
+    }
+}
 
 // Versioning. The base version (x.y.z) is maintained by hand and is the only thing a release
 // shows: versionName = <base>. Keep the line below exactly as `val baseVersion = "x.y.z"`,
@@ -145,10 +152,11 @@ android {
 }
 
 dependencies {
-    // The UI works against :model and :viewlogic; state holders talk to :platform (which brings
-    // :core and kotlinx-coroutines as api).
+    // The UI works against :model and :viewlogic only. Temporary decision of the orchestrator: no project
+    // dependency on :platform (and through it :core, :ical, :remote, :store) while the logic packages are
+    // developed in the same working tree, so that building :app compiles only :model, :viewlogic and :app.
+    // implementation(project(":platform")) comes back in the wiring package (AP-21).
     implementation(project(":model"))
-    implementation(project(":platform"))
     implementation(project(":viewlogic"))
 
     implementation(platform(libs.androidx.compose.bom))
@@ -190,8 +198,7 @@ abstract class VerifyThirdPartyNoticesTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val noticesFile: RegularFileProperty
 
-    // Not an input on purpose: the task has no outputs, so it always runs.
-    @get:Internal
+    @get:Input
     abstract val rootComponent: Property<ResolvedComponentResult>
 
     @TaskAction
@@ -206,21 +213,38 @@ abstract class VerifyThirdPartyNoticesTask : DefaultTask() {
                             "(pattern, name, SPDX id, project address)",
                     )
                 }
-                // Pattern "group:name" where * matches any characters.
-                Regex(columns[0].split('*').joinToString(".*") { Regex.escape(it) })
+                // Pattern "group:name" where * matches any characters. A leading * would match every library.
+                if (columns[0].startsWith("*")) {
+                    throw GradleException("third_party.tsv line ${index + 1}: pattern '${columns[0]}' must not start with *")
+                }
+                columns[0] to Regex(columns[0].split('*').joinToString(".*") { Regex.escape(it) })
             }
 
         val modules = sortedSetOf<String>()
+        val unresolved = sortedSetOf<String>()
         val visited = hashSetOf<Any>()
         fun visit(component: ResolvedComponentResult) {
             if (!visited.add(component.id)) return
             val id = component.id
             if (id is ModuleComponentIdentifier) modules.add("${id.group}:${id.module}")
-            component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { visit(it.selected) }
+            component.dependencies.forEach { dependency ->
+                when (dependency) {
+                    is ResolvedDependencyResult -> visit(dependency.selected)
+                    else -> unresolved.add(dependency.requested.displayName)
+                }
+            }
         }
         visit(rootComponent.get())
 
-        val missing = modules.filter { module -> patterns.none { it.matches(module) } }
+        // A library that could not be resolved cannot be checked, so this is an error and not skipped.
+        if (unresolved.isNotEmpty()) {
+            throw GradleException("Unresolved dependencies, notices cannot be checked:\n" + unresolved.joinToString("\n") { "  $it" })
+        }
+
+        val missing = modules.filter { module -> patterns.none { (_, regex) -> regex.matches(module) } }
+        patterns.filter { (_, regex) -> modules.none { regex.matches(it) } }.forEach { (pattern, _) ->
+            logger.warn("Pattern '$pattern' in third_party.tsv matches no library of the release runtime classpath")
+        }
         if (missing.isNotEmpty()) {
             throw GradleException(
                 "No entry in app/src/main/assets/licenses/third_party.tsv for:\n" +
@@ -231,7 +255,7 @@ abstract class VerifyThirdPartyNoticesTask : DefaultTask() {
     }
 }
 
-val verifyThirdPartyNotices by tasks.registering(VerifyThirdPartyNoticesTask::class) {
+val verifyThirdPartyNotices = tasks.register<VerifyThirdPartyNoticesTask>("verifyThirdPartyNotices") {
     group = "verification"
     description = "Fails if a library of the release runtime classpath has no entry in third_party.tsv."
     noticesFile.set(layout.projectDirectory.file("src/main/assets/licenses/third_party.tsv"))

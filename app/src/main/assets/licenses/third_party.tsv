@@ -1,6 +1,6 @@
 androidx.*:*	AndroidX	Apache-2.0	https://developer.android.com/jetpack/androidx
 org.jetbrains.kotlin:*	Kotlin	Apache-2.0	https://kotlinlang.org
-org.jetbrains.kotlinx:*	kotlinx	Apache-2.0	https://github.com/Kotlin/kotlinx.coroutines
+org.jetbrains.kotlinx:*	kotlinx libraries (coroutines, serialization)	Apache-2.0	https://github.com/Kotlin
 org.jetbrains.compose.*:*	JetBrains Compose Multiplatform	Apache-2.0	https://github.com/JetBrains/compose-multiplatform
 org.jetbrains.androidx.*:*	JetBrains AndroidX	Apache-2.0	https://github.com/JetBrains/compose-multiplatform
 org.jetbrains:annotations	JetBrains Annotations	Apache-2.0	https://github.com/JetBrains/java-annotations

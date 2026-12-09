@@ -1,7 +1,8 @@
 package de.lulurobb.nckalender
 
-import java.io.File
 import org.junit.jupiter.api.Test
+import java.io.File
+import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -10,14 +11,25 @@ class LicenseAssetsTest {
 
     private val licenseDir = File(RepoFiles.root, "app/src/main/assets/licenses")
 
-    private val licenseTexts = mapOf(
-        "GPL-3.0.txt" to "GNU GENERAL PUBLIC LICENSE",
-        "Apache-2.0.txt" to "Apache License",
-        "MPL-2.0.txt" to "Mozilla Public License Version 2.0",
+    /** Distinctive lines of each text; a different version of the license must not pass. */
+    private val licenseMarkers = mapOf(
+        "GPL-3.0.txt" to listOf("GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007", "END OF TERMS AND CONDITIONS"),
+        "Apache-2.0.txt" to listOf("Apache License", "Version 2.0, January 2004", "END OF TERMS AND CONDITIONS"),
+        "MPL-2.0.txt" to listOf("Mozilla Public License Version 2.0", "Exhibit A - Source Code Form License Notice", "Exhibit B - \"Incompatible With Secondary Licenses\" Notice"),
+    )
+
+    /** SHA-256 of the official plain texts (LF line endings), so an edit or a wrong download is noticed. */
+    private val licenseHashes = mapOf(
+        "GPL-3.0.txt" to "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "Apache-2.0.txt" to "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "MPL-2.0.txt" to "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
     )
 
     private fun tsvLines(): List<List<String>> =
         File(licenseDir, "third_party.tsv").readLines().filter { it.isNotBlank() }.map { it.split('\t') }
+
+    private fun sha256(file: File): String =
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
     @Test
     fun `third party list has four filled columns per line`() {
@@ -50,9 +62,16 @@ class LicenseAssetsTest {
     }
 
     @Test
-    fun `license texts are present`() {
-        licenseTexts.forEach { (file, marker) ->
-            assertTrue(File(licenseDir, file).readText().contains(marker), "$file does not contain '$marker'")
+    fun `license texts hold their distinctive lines`() {
+        licenseMarkers.forEach { (file, markers) ->
+            val lines = File(licenseDir, file).readLines().map { it.trim() }
+            markers.forEach { marker -> assertTrue(lines.contains(marker), "$file has no line '$marker'") }
         }
+    }
+
+    @Test
+    fun `license texts are the unmodified official texts`() {
+        licenseHashes.forEach { (file, hash) -> assertEquals(hash, sha256(File(licenseDir, file)), file) }
+        assertEquals(licenseHashes["GPL-3.0.txt"], sha256(File(RepoFiles.root, "LICENSE")), "LICENSE")
     }
 }

@@ -14,3 +14,14 @@ keystore.properties
 klickdummy/test/out/
 # Lock directory of tools/gradle-locked.sh (one Gradle run at a time).
 .gradle-lock/
+# Leftover of a removed stale lock (tools/gradle-locked.sh).
+.gradle-lock.stale.*
+# Keys, certificates and secrets never go into the repo.
+*.p12
+*.pfx
+*.pem
+.env
+# Local Claude Code settings and native build leftovers.
+.claude/settings.local.json
+*.hprof
+.cxx/
