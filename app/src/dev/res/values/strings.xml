@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dev build type only: the app is called "NC Kalender Dev", so it can be told apart from the
+     release app on the same phone (launcher, app settings, widget picker, notifications).
+     Other texts keep the plain product name. -->
+<resources>
+    <string name="app_name" translatable="false">NC Kalender Dev</string>
+</resources>

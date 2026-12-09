@@ -43,10 +43,36 @@ if (hasReleaseSigning) {
     }
 }
 
+// Dev signing for the "dev" build type (dev channel, installs next to the release app). Own key, own
+// names: NCK_DEV_* environment variables (GitHub environment "dev") or the dev* entries of
+// keystore.properties. It never falls back to the release values. Without any value the dev APK is
+// signed with the debug key, so it still installs on an emulator. NCK_REQUIRE_DEV_SIGNING=true (set
+// by the dev workflow) makes missing values fatal, so CI can never publish a debug-signed dev APK.
+val devSigning = mapOf(
+    "storeFile" to signingValue("NCK_DEV_KEYSTORE_FILE", "devStoreFile"),
+    "storePassword" to signingValue("NCK_DEV_KEYSTORE_PASSWORD", "devStorePassword"),
+    "keyAlias" to signingValue("NCK_DEV_KEY_ALIAS", "devKeyAlias"),
+    "keyPassword" to signingValue("NCK_DEV_KEY_PASSWORD", "devKeyPassword"),
+)
+val hasDevSigning = devSigning.values.all { it != null }
+val requireDevSigning = providers.environmentVariable("NCK_REQUIRE_DEV_SIGNING").orNull == "true"
+if (!hasDevSigning && (requireDevSigning || devSigning.values.any { it != null })) {
+    val missing = devSigning.filterValues { it == null }.keys
+    throw GradleException("Dev signing is incomplete or required, missing: ${missing.joinToString()}")
+}
+if (hasDevSigning) {
+    val storeFile = rootProject.file(devSigning.getValue("storeFile")!!)
+    if (!storeFile.isFile) {
+        throw GradleException("Dev signing: storeFile '$storeFile' does not exist")
+    }
+}
+
 // Versioning. The base version (x.y.z) is maintained by hand and is the only thing a release
 // shows: versionName = <base>. Keep the line below exactly as `val baseVersion = "x.y.z"`,
 // release tooling reads it. CI passes its run number as NCK_BUILD_NUMBER: versionCode = N.
 // Local builds have no build number: versionCode 1, versionName <base>-dev.
+// The "dev" build type keeps the same versionCode but names its version <base>-dev.N
+// (e.g. 0.1.0-dev.7), or <base>-dev without a build number (see androidComponents below).
 val baseVersion = "0.1.0"
 val buildNumber: Int? = providers.environmentVariable("NCK_BUILD_NUMBER").orNull
     ?.takeIf { it.isNotBlank() }
@@ -121,6 +147,14 @@ android {
                 keyPassword = releaseSigning.getValue("keyPassword")
             }
         }
+        if (hasDevSigning) {
+            create("dev") {
+                storeFile = rootProject.file(devSigning.getValue("storeFile")!!)
+                storePassword = devSigning.getValue("storePassword")
+                keyAlias = devSigning.getValue("keyAlias")
+                keyPassword = devSigning.getValue("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -131,6 +165,20 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        // Test builds of the dev channel: same R8 setup and keep rules as release, but a separate app
+        // (suffix .dev, name "NC Kalender Dev" and a green icon, see src/dev/res) that installs next to
+        // the release app. No debug source set (gallery). Never signed with the release key: the dev
+        // key, or the debug key when no dev values exist locally.
+        create("dev") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            // The libraries only have debug and release.
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName(if (hasDevSigning) "dev" else "debug")
+            // No update check: the dev app has another package name and key than the releases, so
+            // it could never install their APK (UP-05). Dev builds come from the "dev" release page.
+            buildConfigField("String", "UPDATE_REPO", "\"\"")
         }
     }
 
@@ -148,6 +196,18 @@ android {
         // Tells Android 13+ which languages the app has (preparation for DA-04); the only
         // language is set in src/main/res/resources.properties (unqualifiedResLocale).
         generateLocaleConfig = true
+    }
+}
+
+androidComponents {
+    // The unit tests already run for debug and release; a third run for dev would only repeat them.
+    beforeVariants(selector().withBuildType("dev")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
+    }
+    onVariants(selector().withBuildType("dev")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set(if (buildNumber != null) "$baseVersion-dev.$buildNumber" else "$baseVersion-dev")
+        }
     }
 }
 
