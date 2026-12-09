@@ -54,6 +54,7 @@ import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.components.outlineIfLight
 import de.lulurobb.nckalender.ui.drawer.CIRCLE_MARGIN
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
@@ -169,7 +170,7 @@ internal fun CustomColorCircle(
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Box(Modifier.size(size).background(Color(current), NcShapes.circle))
+                Box(Modifier.size(size).background(Color(current), NcShapes.circle).outlineIfLight(current))
             } else {
                 Box(
                     Modifier

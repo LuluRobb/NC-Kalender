@@ -143,7 +143,7 @@ private fun DrawerCalendarRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Decoration: the colour is changed in the calendar settings only.
-            NcColorDot(Color(calendar.color), Modifier.clearAndSetSemantics {})
+            NcColorDot(Color(calendar.color), Modifier.clearAndSetSemantics {}, outlineLight = true)
             Column(
                 Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp).clearAndSetSemantics {},
                 verticalArrangement = Arrangement.Center,

@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.components.outlineIfLight
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
@@ -71,7 +72,7 @@ internal fun ColorCircle(color: Int, name: String, selected: Boolean, size: Dp =
                 .then(if (selected) Modifier.border(2.dp, NcTheme.colors.label, NcShapes.circle) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(size).background(Color(color), NcShapes.circle))
+            Box(Modifier.size(size).background(Color(color), NcShapes.circle).outlineIfLight(color))
         }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -230,10 +231,15 @@ fun NcKeyValueRow(key: String, value: String, modifier: Modifier = Modifier) {
 
 private val KEY_VALUE_GAP = 12.dp
 
-/** A coloured dot, for example the calendar colour in a row. [size] 16 in the drawer, 12 in the detail. */
+/**
+ * A coloured dot, for example the calendar colour in a row. [size] 16 in the drawer, 12 in the detail. [outlineLight] draws a
+ * thin outline when the colour is too light against the page to stand out (the drawer dot).
+ */
 @Composable
-fun NcColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 16.dp) {
-    Box(modifier.size(size).background(color, NcShapes.circle))
+fun NcColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 16.dp, outlineLight: Boolean = false) {
+    Box(
+        modifier.size(size).background(color, NcShapes.circle).then(if (outlineLight) Modifier.outlineIfLight(color.toArgb()) else Modifier),
+    )
 }
 
 /**
