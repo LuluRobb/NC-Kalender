@@ -6,16 +6,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.theme.NcTheme
-import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -24,6 +24,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 
 /**
  * The background of the time axis, drawn in one pass (9.6): weekend shading (AN-14), the hour and half hour lines, the
@@ -43,30 +44,38 @@ internal fun GridBackground(
     val colors = NcTheme.colors
     val type = NcTheme.type
     val measurer = rememberTextMeasurer(cacheSize = 32)
+    val density = LocalDensity.current
     val labelStyle = remember(type) { type.label.copy(fontWeight = FontWeight.Normal) }
     val nowStyle = remember(type) { type.label.copy(fontWeight = FontWeight.Bold) }
-    val hourLabels = remember(measurer, labelStyle) {
-        List(24) { hour -> measurer.measure(String.format(Locale.ROOT, "%02d:00", hour), labelStyle) }
+    // At a large font scale "07:00" must still fit the hour column: the size shrinks to the column (AN-13).
+    val maxLabelWidth = geometry.metrics.gutterWidth - 4f * geometry.density
+    val labelSize = remember(measurer, labelStyle, maxLabelWidth, density.fontScale) {
+        fitSize(measurer, labelStyle, nowStyle, maxLabelWidth)
+    }
+    val hourLabels = remember(measurer, labelStyle, labelSize) {
+        val style = labelStyle.copy(fontSize = labelSize)
+        List(24) { hour -> measurer.measure(String.format(Locale.ROOT, "%02d:00", hour), style) }
     }
     val nowZoned = remember(now, zone) { now.atZone(zone) }
     val todayColumn = geometry.grid.days.indexOf(nowZoned.toLocalDate())
     val nowMinute = nowZoned.hour * 60 + nowZoned.minute
-    val nowLayout = remember(measurer, nowStyle, nowMinute) {
-        measurer.measure(String.format(Locale.ROOT, "%02d:%02d", nowMinute / 60, nowMinute % 60), nowStyle)
+    val nowLayout = remember(measurer, nowStyle, labelSize, nowMinute) {
+        measurer.measure(String.format(Locale.ROOT, "%02d:%02d", nowMinute / 60, nowMinute % 60), nowStyle.copy(fontSize = labelSize))
     }
     val weekend = remember(geometry.grid.days, shadeWeekend) {
         geometry.grid.days.map { shadeWeekend && (it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY) }
     }
-    val oneDp = with(LocalDensity.current) { 1.dp.toPx() }
+    val thickness = max(1f, round(geometry.density))
 
     Canvas(modifier) {
         val g = geometry.current()
         val hour = g.hourHeight
         val scroll = g.scrollY
         val gutter = g.metrics.gutterWidth
-        val contentBottom = 24f * hour - scroll
-        val top = max(0f, -scroll)
-        val bottom = min(size.height, contentBottom)
+        // Positions come from the geometry (minute -> y) and are snapped to whole pixels, so lines stay sharp.
+        fun y(minute: Float): Float = round(g.yOfMinute(minute) - g.gridTop)
+        val top = max(0f, y(0f))
+        val bottom = min(size.height, y(24f * 60f))
         if (bottom <= top) return@Canvas
 
         for (column in weekend.indices) {
@@ -77,42 +86,34 @@ internal fun GridBackground(
         val firstHour = max(0, floor(scroll / hour).toInt())
         val lastHour = min(23, ceil((scroll + size.height) / hour).toInt())
         for (h in firstHour..lastHour) {
-            val y = h * hour - scroll
-            drawRect(colors.grid, Offset(gutter, y), Size(size.width - gutter, oneDp))
-            drawRect(colors.gridHalf, Offset(gutter, y + hour / 2f), Size(size.width - gutter, oneDp))
+            val lineY = y(h * 60f)
+            drawRect(colors.grid, Offset(gutter, lineY), Size(size.width - gutter, thickness))
+            drawRect(colors.gridHalf, Offset(gutter, y(h * 60f + 30f)), Size(size.width - gutter, thickness))
         }
         for (column in 0 until g.columnCount) {
-            drawRect(colors.grid, Offset(g.columnLeft(column), top), Size(oneDp, bottom - top))
+            drawRect(colors.grid, Offset(round(g.columnLeft(column)), top), Size(thickness, bottom - top))
         }
-        drawHourLabels(hourLabels, nowLayout, g.hourHeight, scroll, gutter, nowMinute, todayColumn >= 0, colors.label2, colors.now)
+        val shown = HourLabels.shown(if (todayColumn >= 0) nowMinute else null, hour, 14.dp.toPx())
+        for (h in shown) {
+            val label = hourLabels[h]
+            val labelY = g.yOfMinute(h * 60f) - g.gridTop
+            if (labelY + label.size.height / 2f < 0f || labelY - label.size.height / 2f > size.height) continue
+            drawText(label, colors.label2, Offset((gutter - label.size.width) / 2f, labelY - label.size.height / 2f))
+        }
+        if (todayColumn >= 0) {
+            val labelY = g.yOfMinute(nowMinute.toFloat()) - g.gridTop
+            if (labelY + nowLayout.size.height / 2f >= 0f && labelY - nowLayout.size.height / 2f <= size.height) {
+                drawText(nowLayout, colors.now, Offset((gutter - nowLayout.size.width) / 2f, labelY - nowLayout.size.height / 2f))
+            }
+        }
     }
 }
 
-private fun DrawScope.drawHourLabels(
-    labels: List<TextLayoutResult>,
-    nowLabel: TextLayoutResult,
-    hourHeight: Float,
-    scroll: Float,
-    gutter: Float,
-    nowMinute: Int,
-    showNow: Boolean,
-    labelColor: Color,
-    nowColor: Color,
-) {
-    val minDistance = 14.dp.toPx()
-    for (h in 1..23) {
-        val y = h * hourHeight - scroll
-        val label = labels[h]
-        if (y + label.size.height / 2f < 0f || y - label.size.height / 2f > size.height) continue
-        if (showNow && TimeAxis.hourLabelHidden(h, nowMinute, hourHeight, minDistance)) continue
-        drawText(label, labelColor, Offset((gutter - label.size.width) / 2f, y - label.size.height / 2f))
-    }
-    if (showNow) {
-        val y = nowMinute * hourHeight / 60f - scroll
-        if (y + nowLabel.size.height / 2f >= 0f && y - nowLabel.size.height / 2f <= size.height) {
-            drawText(nowLabel, nowColor, Offset((gutter - nowLabel.size.width) / 2f, y - nowLabel.size.height / 2f))
-        }
-    }
+/** The label font size: the style's own, or smaller when "00:00" (also in bold) would be wider than [maxWidth] px. */
+private fun fitSize(measurer: TextMeasurer, normal: TextStyle, bold: TextStyle, maxWidth: Float): TextUnit {
+    val widest = max(measurer.measure("00:00", normal).size.width, measurer.measure("00:00", bold).size.width)
+    if (widest <= maxWidth || widest <= 0) return normal.fontSize
+    return normal.fontSize * (maxWidth / widest)
 }
 
 /**

@@ -1,16 +1,21 @@
 package de.lulurobb.nckalender.ui.calendar.week
 
 import de.lulurobb.nckalender.viewlogic.grid.Rect2
+import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * How the text of an event block is laid out for a block of a given size (DESIGN 5.3 and the container queries of
- * the click-dummy): title 12/600 in at most two lines (four from 90 dp of height), one line below 34 dp, the time
- * line only for blocks higher than 50 and wider than 63 dp, title 11 for narrow blocks. Sizes in dp.
+ * How the text of an event block is laid out for a block of a given size (DESIGN 5.3 and the final container queries of
+ * the click-dummy). The queries compare the content box, that is the block size minus the padding: one title line up to a
+ * content height of 34 dp or a content width of 20 dp or less, four lines from a content height of 90 dp, else two; the
+ * time line only above a content height of 50 and a content width above 63 dp; title 11 with letter spacing -0.01 em at a
+ * content width of 63 dp or less. Padding is 2 / 4 / 2 / 5 dp (top, end, bottom, start), 2 / 1 / 2 / 2 dp in a lane under
+ * 44 dp. Sizes in dp.
  */
 data class EventBlockLook(
     val titleLines: Int,
@@ -28,28 +33,44 @@ data class EventBlockLook(
         const val NO_TIME_HEIGHT_DP = 50f
         const val FOUR_LINES_HEIGHT_DP = 90f
         const val NARROW_WIDTH_DP = 63f
+        const val VERY_NARROW_WIDTH_DP = 20f
         const val NARROW_LANE_DP = 44f
 
         /** [widthDp] and [heightDp] are the size of the drawn block, [laneWidthDp] the width of its lane. */
         fun of(widthDp: Float, heightDp: Float, laneWidthDp: Float): EventBlockLook {
             val tightPadding = laneWidthDp < NARROW_LANE_DP
-            val narrow = widthDp <= NARROW_WIDTH_DP
+            val padStart = if (tightPadding) 2f else 5f
+            val padEnd = if (tightPadding) 1f else 4f
+            val padTop = 2f
+            val padBottom = 2f
+            val contentWidth = widthDp - padStart - padEnd
+            val contentHeight = heightDp - padTop - padBottom
+            val narrow = contentWidth <= NARROW_WIDTH_DP
             return EventBlockLook(
                 titleLines = when {
-                    heightDp <= SHORT_HEIGHT_DP -> 1
-                    heightDp >= FOUR_LINES_HEIGHT_DP -> 4
+                    contentWidth <= VERY_NARROW_WIDTH_DP -> 1
+                    contentHeight <= SHORT_HEIGHT_DP -> 1
+                    contentHeight >= FOUR_LINES_HEIGHT_DP -> 4
                     else -> 2
                 },
                 titleSizeSp = if (narrow) 11f else 12f,
                 tight = narrow,
-                showTime = heightDp > NO_TIME_HEIGHT_DP && !narrow,
-                padStartDp = if (tightPadding) 2f else 5f,
-                padTopDp = 2f,
-                padEndDp = if (tightPadding) 1f else 4f,
-                padBottomDp = 2f,
+                showTime = contentHeight > NO_TIME_HEIGHT_DP && !narrow,
+                padStartDp = padStart,
+                padTopDp = padTop,
+                padEndDp = padEnd,
+                padBottomDp = padBottom,
             )
         }
     }
+}
+
+/** Which hour labels of the hour column are drawn (AN-13): the one next to the now label is hidden. */
+internal object HourLabels {
+
+    /** The hours 1..23 whose label is shown; [nowMinute] null without a now label (today not in the view). Heights in one unit. */
+    fun shown(nowMinute: Int?, hourHeight: Float, minDistance: Float): List<Int> =
+        (1..23).filter { nowMinute == null || !TimeAxis.hourLabelHidden(it, nowMinute, hourHeight, minDistance) }
 }
 
 /** Geometry of event blocks and bars that is not part of `:viewlogic`: the drawn box inside a lane (DESIGN 5.3). */
@@ -97,4 +118,9 @@ internal object WeekTimeText {
     fun clock(instant: Instant, zone: ZoneId): String = formatter.format(instant.atZone(zone))
 
     fun range(start: Instant, end: Instant, zone: ZoneId): String = clock(start, zone) + " - " + clock(end, zone)
+
+    /** A minute of the day as "09:15"; 1440 (the end of the day) reads "24:00" like the click-dummy. */
+    fun minute(minuteOfDay: Int): String = String.format(Locale.ROOT, "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60)
+
+    fun minuteRange(start: Int, end: Int): String = minute(start) + " - " + minute(end)
 }

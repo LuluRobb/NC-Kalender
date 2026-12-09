@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import de.lulurobb.nckalender.R
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.model.CalendarId
@@ -25,6 +28,7 @@ import de.lulurobb.nckalender.ui.calendar.CalendarModel
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
 import de.lulurobb.nckalender.ui.calendar.CalendarScreen
 import de.lulurobb.nckalender.ui.calendar.calendarTitleText
+import de.lulurobb.nckalender.ui.calendar.week.SelectionLayer
 import de.lulurobb.nckalender.ui.calendar.week.WeekPage
 import de.lulurobb.nckalender.ui.calendar.week.rememberTimeAxisState
 import de.lulurobb.nckalender.ui.components.NavItem
@@ -32,9 +36,12 @@ import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcDimens
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
+import de.lulurobb.nckalender.viewlogic.gesture.ActiveSelection
+import de.lulurobb.nckalender.viewlogic.gesture.EventSlot
 import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.LaneLayout
 import de.lulurobb.nckalender.viewlogic.grid.WeekGridLayout
+import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import de.lulurobb.nckalender.viewlogic.period.Period
 import de.lulurobb.nckalender.viewlogic.period.PeriodTitle
 import de.lulurobb.nckalender.viewlogic.period.TodayState
@@ -89,6 +96,30 @@ internal object WeekScenarios {
         Scenario("week-dense", "Arbeitswoche und Woche", "Woche mit sehr vielen Terminen (Leistung)") {
             WeekScenario(WeekSpec(Period.Week(MONDAY), FakeWeek.denseWeek(MONDAY)))
         },
+ Scenario("week-draft-hint", "Arbeitswoche und Woche: Gesten", "Entwurf mit Hinweis \"Tippen zum Anlegen\"") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draft(it, hint = true) }))
+        },
+        Scenario("week-draft", "Arbeitswoche und Woche: Gesten", "Entwurf ohne Hinweis (Hinweis schon benutzt)") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draft(it, hint = false) }))
+        },
+        Scenario("week-draft-drag", "Arbeitswoche und Woche: Gesten", "Entwurf wird aufgezogen: Zeitpille am Ende") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.draftDragging(it) }))
+        },
+        Scenario("week-select-event", "Arbeitswoche und Woche: Gesten", "Ausgewählter Termin mit Ziehpunkten") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.event(it, "Kundentermin") }))
+        },
+        Scenario("week-select-narrow", "Arbeitswoche und Woche: Gesten", "Ausgewählter kurzer Termin (Ziehpunkte nach außen)") {
+            WeekScenario(WeekSpec(Period.Week(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.event(it, "Rückruf") }))
+        },
+        Scenario("week-select-drag", "Arbeitswoche und Woche: Gesten", "Termin wird gezogen: volle Spaltenbreite, Zeitpille, Original blass") {
+            WeekScenario(WeekSpec(Period.WorkWeek(MONDAY), FakeWeek.normalWeek(MONDAY), selection = { FakeSelections.eventDragging(it, "Projektbesprechung") }))
+        },
+        Scenario("week-select-bar", "Arbeitswoche und Woche: Gesten", "Ausgewählter Balken mit Ziehpunkten links und rechts") {
+            WeekScenario(WeekSpec(Period.Week(MONDAY), FakeWeek.allDayWeek(MONDAY), selection = { FakeSelections.bar(it, "Messe in Beispielstadt") }))
+        },
+        Scenario("week-select-bar-drag", "Arbeitswoche und Woche: Gesten", "Balken wird verschoben (Tage ändern)") {
+            WeekScenario(WeekSpec(Period.Week(MONDAY), FakeWeek.allDayWeek(MONDAY), selection = { FakeSelections.barDragging(it, "Messe in Beispielstadt") }))
+        },
         Scenario("week-route", "Arbeitswoche und Woche", "Route mit Modell und FakeAppPlatform (Umschalter, Heute)") {
             WeekRouteScenario()
         },
@@ -103,12 +134,15 @@ internal class WeekSpec(
     val occurrences: List<Occurrence>,
     val hourHeightDp: Float = 60f,
     val hint: SyncHint? = null,
+    /** A fixed draft, selection or drag state to draw (the machine is not attached), built from the layout. */
+    val selection: ((WeekGridLayout) -> ActiveSelection?)? = null,
 )
 
-private val tabItems = listOf(
-    NavItem(NcIcons.Calendar, "Kalender"),
-    NavItem(NcIcons.Search, "Suche"),
-    NavItem(NcIcons.Settings, "Einstellungen"),
+@Composable
+private fun tabItems(): List<NavItem> = listOf(
+    NavItem(NcIcons.Calendar, stringResource(R.string.nav_calendar)),
+    NavItem(NcIcons.Search, stringResource(R.string.nav_search)),
+    NavItem(NcIcons.Settings, stringResource(R.string.nav_settings)),
 )
 
 @Composable
@@ -127,6 +161,8 @@ private fun WeekScenario(spec: WeekSpec) {
     val layout = remember(spec) { WeekGridLayout.build(days, spec.occurrences, FakeWeek.zone, minVisual) }
     val axis = rememberTimeAxisState(spec.hourHeightDp, FakeWeek.nowMinute)
     val today = FakeWeek.now.atZone(FakeWeek.zone).toLocalDate()
+    val fixed = remember(layout, spec) { spec.selection?.invoke(layout) }
+    val selectionState = remember(fixed) { mutableStateOf(fixed) }
     Box(Modifier.fillMaxSize()) {
         CalendarScreen(
             title = calendarTitleText(PeriodTitle.of(period, showWeekNumbers = true)),
@@ -141,10 +177,15 @@ private fun WeekScenario(spec: WeekSpec) {
             bottomBarHeight = bottomBarHeight(),
         ) {
             CalendarPager(period) {
-                WeekPage(layout, days, FakeWeek.now, FakeWeek.zone, axis)
+                WeekPage(
+                    layout, days, FakeWeek.now, FakeWeek.zone, axis,
+                    bottomPadding = bottomBarHeight() + 72.dp,
+                    ghost = (fixed as? ActiveSelection.Event)?.ref ?: (fixed as? ActiveSelection.Bar)?.ref,
+                    selectionLayer = { geometry -> SelectionLayer(selectionState, geometry, CalendarPalette.colorAt(0), Modifier.fillMaxSize()) },
+                )
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(tabItems, 0, {}) }
+        Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(tabItems(), 0, {}) }
     }
 }
 
@@ -155,8 +196,9 @@ private fun WeekRouteScenario() {
     val model = remember {
         val time = TimeSource(Clock.fixed(FakeWeek.now, FakeWeek.zone)) { FakeWeek.zone }
         val platform = FakeAppPlatform(time)
+        platform.calendars.value = FakeData.calendarInfos
         platform.occurrenceList.value = FakeWeek.normalWeek(LocalDate.of(2026, 12, 7)) + FakeWeek.normalWeek(LocalDate.of(2026, 12, 14))
-        CalendarModel(platform, scope, time, CalendarMode.WorkWeek(LocalDate.of(2026, 12, 7)), Dispatchers.Default)
+        CalendarModel(platform, scope, time, initialMode = CalendarMode.WorkWeek(LocalDate.of(2026, 12, 7)), computeDispatcher = Dispatchers.Default)
     }
     Box(Modifier.fillMaxSize()) {
         CalendarRoute(
@@ -165,9 +207,65 @@ private fun WeekRouteScenario() {
             onMenu = {},
             onSyncHint = {},
             onAdd = {},
+            onOpenDetail = {},
+            onOpenNewForm = { _, _, _ -> },
             bottomBarHeight = bottomBarHeight(),
         )
-        Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(tabItems, 0, {}) }
+        Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(tabItems(), 0, {}) }
+    }
+}
+
+/** Fixed selections for the gesture scenarios, built from the layout of the scenario (the machine is not attached there). */
+internal object FakeSelections {
+    private val WED: LocalDate = LocalDate.of(2026, 12, 9)
+
+    fun draft(layout: WeekGridLayout, hint: Boolean): ActiveSelection =
+        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60, showHint = hint, dragging = false, edgeMinute = null)
+
+    fun draftDragging(layout: WeekGridLayout): ActiveSelection =
+        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60 + 45, showHint = true, dragging = true, edgeMinute = 15 * 60 + 45)
+
+    private fun gridEvent(layout: WeekGridLayout, title: String) = layout.events.first { it.occurrence.title == title }
+
+    fun event(layout: WeekGridLayout, title: String): ActiveSelection {
+        val e = gridEvent(layout, title)
+        val p = e.placement
+        val day = layout.days[e.column]
+        val slot = EventSlot(day, e.column, p.startMinute, p.endMinute, p.lane, p.laneCount)
+        return ActiveSelection.Event(e.occurrence, slot, day, e.column, p.startMinute, p.endMinute, p.lane, p.laneCount, dragging = false, edgeMinute = null)
+    }
+
+    /** The event dragged to Thursday 15:15 to 16:45 (full column width while dragging). */
+    fun eventDragging(layout: WeekGridLayout, title: String): ActiveSelection {
+        val e = gridEvent(layout, title)
+        val p = e.placement
+        val original = EventSlot(layout.days[e.column], e.column, p.startMinute, p.endMinute, p.lane, p.laneCount)
+        val day = layout.days[3]
+        return ActiveSelection.Event(e.occurrence, original, day, 3, 15 * 60 + 15, 16 * 60 + 45, 0, 1, dragging = true, edgeMinute = 15 * 60 + 15)
+    }
+
+    fun bar(layout: WeekGridLayout, title: String): ActiveSelection {
+        val b = layout.bars.first { it.occurrence.title == title }
+        val span = EventSpan.of(b.occurrence.time, FakeWeek.zone)
+        return ActiveSelection.Bar(
+            occurrence = b.occurrence,
+            originalFirstDay = span.firstDay, originalLastDay = span.lastDay, firstDay = span.firstDay, lastDay = span.lastDay,
+            firstColumn = b.placement.firstColumn, lastColumn = b.placement.lastColumn, row = b.placement.row,
+            columnCount = layout.days.size, minSpanDays = 1, dragging = false,
+        )
+    }
+
+    /** The bar moved by two days to the right. */
+    fun barDragging(layout: WeekGridLayout, title: String): ActiveSelection {
+        val b = layout.bars.first { it.occurrence.title == title }
+        val span = EventSpan.of(b.occurrence.time, FakeWeek.zone)
+        return ActiveSelection.Bar(
+            occurrence = b.occurrence,
+            originalFirstDay = span.firstDay, originalLastDay = span.lastDay,
+            firstDay = span.firstDay.plusDays(2), lastDay = span.lastDay.plusDays(2),
+            firstColumn = b.placement.firstColumn + 2, lastColumn = b.placement.lastColumn + 2, row = b.placement.row,
+            columnCount = layout.days.size, minSpanDays = 1, dragging = true,
+        )
     }
 }
 

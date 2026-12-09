@@ -6,7 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
 
@@ -21,7 +23,11 @@ import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
  * - Hour height: [hourHeightDp] in dp, 14..160 (AN-08). The model owns the persisted value; the route copies it here.
  */
 @Stable
-class TimeAxisState(hourHeightDp: Float = TimeAxis.DEFAULT_HOUR_HEIGHT_DP, focusMinute: Int = DEFAULT_FOCUS_MINUTE) {
+class TimeAxisState(
+    hourHeightDp: Float = TimeAxis.DEFAULT_HOUR_HEIGHT_DP,
+    focusMinute: Int = DEFAULT_FOCUS_MINUTE,
+    explicitScroll: Float? = null,
+) {
 
     /** Hour height in dp. */
     var hourHeightDp: Float by mutableFloatStateOf(TimeAxis.clampHourHeight(hourHeightDp))
@@ -31,7 +37,7 @@ class TimeAxisState(hourHeightDp: Float = TimeAxis.DEFAULT_HOUR_HEIGHT_DP, focus
     var focusMinute: Int by mutableIntStateOf(focusMinute)
         private set
 
-    private var explicitScroll: Float? by mutableStateOf(null)
+    internal var explicitScroll: Float? by mutableStateOf(explicitScroll)
 
     /** Sets the hour height (clamped to 14..160 dp). The scroll offset stays as it is; a zoom gesture adjusts it. */
     fun setHourHeight(dp: Float) {
@@ -63,12 +69,18 @@ class TimeAxisState(hourHeightDp: Float = TimeAxis.DEFAULT_HOUR_HEIGHT_DP, focus
     }
 
     companion object {
+        /** Keeps the position over a rotation or process death (AN-11): hour height, focus minute and the stored offset. */
+        val Saver: Saver<TimeAxisState, Any> = listSaver<TimeAxisState, Float>(
+            save = { listOf(it.hourHeightDp, it.focusMinute.toFloat(), it.explicitScroll ?: Float.NaN) },
+            restore = { TimeAxisState(it[0], it[1].toInt(), it[2].takeUnless { value -> value.isNaN() }) },
+        )
+
         /** Used when the state is created without a time: the working day starts at 8:00. */
         const val DEFAULT_FOCUS_MINUTE: Int = 8 * 60
     }
 }
 
-/** A [TimeAxisState] that lives as long as the calling composition. */
+/** A [TimeAxisState] that survives rotation and process death with its scroll position (AN-11). */
 @Composable
 fun rememberTimeAxisState(hourHeightDp: Float, focusMinute: Int): TimeAxisState =
-    remember { TimeAxisState(hourHeightDp, focusMinute) }
+    rememberSaveable(saver = TimeAxisState.Saver) { TimeAxisState(hourHeightDp, focusMinute) }

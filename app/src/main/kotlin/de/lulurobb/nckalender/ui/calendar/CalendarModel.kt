@@ -1,13 +1,25 @@
 package de.lulurobb.nckalender.ui.calendar
 
 import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
 import de.lulurobb.nckalender.model.settings.WeekStart
+import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.CalendarMode
+import de.lulurobb.nckalender.state.SelectionHandler
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
+import de.lulurobb.nckalender.viewlogic.gesture.ActiveSelection
+import de.lulurobb.nckalender.viewlogic.gesture.EndReason
+import de.lulurobb.nckalender.viewlogic.gesture.GestureInput
+import de.lulurobb.nckalender.viewlogic.gesture.GestureResult
+import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
 import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.LaneLayout
 import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
@@ -24,6 +36,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +77,10 @@ data class CalendarState(
     val zone: ZoneId,
     val today: LocalDate,
     val pages: Map<Period, PageData>,
+    /** The colour of a new draft: the preselected calendar (GE-02, TE-15). */
+    val draftColor: Int = CalendarPalette.colorAt(0),
+    /** Names of the calendars, for the screen reader descriptions of events. */
+    val calendarNames: Map<CalendarId, String> = emptyMap(),
 ) {
     val period: Period get() = mode.period
 
@@ -98,9 +119,10 @@ class CalendarModel(
     private val platform: AppPlatform,
     private val scope: CoroutineScope,
     private val time: TimeSource,
+    private val messages: AppMessages = AppMessages(),
     initialMode: CalendarMode? = null,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
-) {
+) : SelectionHandler {
     private val minBlockHeightDp = GridMetrics.fromDensity(1f).minBlockHeight
 
     private val hourHeight = MutableStateFlow(TimeAxis.clampHourHeight(platform.settings.value.hourHeightDp.toFloat()))
@@ -110,14 +132,35 @@ class CalendarModel(
     /** The periods that are currently kept loaded; set before a collector starts, so it can deliver at once. */
     private var active: Set<Period> = emptySet()
     private var loadedZone: ZoneId = time.zone
+    private var loadedWeekStart: WeekStart = platform.settings.value.weekStart
+
+    /** The period that was visible before the last change: its page stays for the transition (9.6). */
+    private var retained: Period? = null
+    private var retainJob: Job? = null
+
+    /** The target of a running switch that is loaded before the view changes, so the new page does not start empty. */
+    private var pendingTarget: Period? = null
+    private var pendingSwitch: Job? = null
 
     private val mutableState = MutableStateFlow(initialState(initialMode))
+    private val selectionPart = CalendarSelectionPart(platform, scope, time, messages) { pageFromGesture(it) }
 
     /** The state for the views. */
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
+    /** The draft, event or bar to draw, null without one (GE-02, GE-03, GE-09). Separate from [state], it changes while dragging. */
+    val selection: StateFlow<ActiveSelection?> get() = selectionPart.selection
+
+    /** The open question "which events of the series?" (WH-05), null without one. */
+    val seriesQuestion: StateFlow<SeriesQuestion?> get() = selectionPart.seriesQuestion
+
     init {
         scope.launch { platform.settings.collect(::onSettings) }
+        scope.launch {
+            platform.calendars.collect { calendars ->
+                mutableState.update { it.copy(draftColor = draftColorOf(calendars), calendarNames = calendars.associate { c -> c.id to c.displayName }) }
+            }
+        }
         scope.launch { tick() }
         syncLoaders()
     }
@@ -135,16 +178,69 @@ class CalendarModel(
             zone = time.zone,
             today = today,
             pages = emptyMap(),
+            draftColor = draftColorOf(platform.calendars.value),
+            calendarNames = platform.calendars.value.associate { it.id to it.displayName },
         )
+    }
+
+    /**
+     * The colour of a new draft: the calendar that a new event is preselected into (GE-02, TE-15), approximated as the
+     * server default when it is writable, else the first writable calendar, else the first palette colour.
+     */
+    private fun draftColorOf(calendars: List<CalendarInfo>): Int {
+        val writable = calendars.filter { it.rights.canCreate && !it.hidden }.ifEmpty { calendars.filter { it.rights.canCreate } }
+        return (writable.firstOrNull { it.isServerDefault } ?: writable.firstOrNull())?.color ?: CalendarPalette.colorAt(0)
     }
 
     // ---- Navigation ----
 
-    /** Shows [mode] (for example from the app state). */
+    /** Shows [mode] at once (for example from the app state). A selection ends first and saves its change (GE-03). */
     fun setMode(mode: CalendarMode) {
         if (mode == mutableState.value.mode) return
+        selectionPart.end(EndReason.VIEW_CHANGE)
+        pendingSwitch?.cancel()
+        pendingTarget = null
+        commitMode(mode)
+    }
+
+    /** The mode changes; the page of the old period stays for the transition, then the loaders follow the new period. */
+    private fun commitMode(mode: CalendarMode) {
+        val old = mutableState.value.period
         mutableState.update { it.copy(mode = mode) }
+        if (old != mode.period) retain(old)
         syncLoaders()
+    }
+
+    private fun retain(period: Period) {
+        retained = period
+        retainJob?.cancel()
+        retainJob = scope.launch {
+            delay(RETAIN_MILLIS)
+            retained = null
+            syncLoaders()
+        }
+    }
+
+    /**
+     * Navigation by the user (switcher, "Heute", day view): the target period is loaded first and the view switches when its
+     * page is there, or after [PRELOAD_WAIT_MILLIS] at the latest, so the new page does not start empty (9.6).
+     */
+    private fun navigate(mode: CalendarMode) {
+        if (mode == mutableState.value.mode && pendingTarget == null) return
+        selectionPart.end(EndReason.VIEW_CHANGE)
+        pendingSwitch?.cancel()
+        if (mode.period in mutableState.value.pages) {
+            pendingTarget = null
+            if (mode != mutableState.value.mode) commitMode(mode)
+            return
+        }
+        pendingTarget = mode.period
+        syncLoaders()
+        pendingSwitch = scope.launch {
+            withTimeoutOrNull(PRELOAD_WAIT_MILLIS) { mutableState.first { mode.period in it.pages } }
+            pendingTarget = null
+            if (mode != mutableState.value.mode) commitMode(mode)
+        }
     }
 
     /** Paging by [delta] periods (GE-10): a swipe or a later arrow. */
@@ -173,8 +269,11 @@ class CalendarModel(
         return action
     }
 
-    /** Tap on the selected day of the month with events (GE-06). */
-    fun openDay(date: LocalDate) = applySelection(Periods.openDay(date))
+    /** Tap on the selected day of the month with events (GE-06). The day view is stored as the month (AN-06). */
+    fun openDay(date: LocalDate) {
+        applySelection(Periods.openDay(date))
+        platform.updateSettings { if (it.lastView == CalendarView.MONTH) it else it.copy(lastView = CalendarView.MONTH) }
+    }
 
     /** Back arrow of the day view (AN-05). */
     fun leaveDay() {
@@ -184,8 +283,15 @@ class CalendarModel(
 
     private fun selectedDay(mode: CalendarMode): LocalDate? = (mode as? CalendarMode.Month)?.selected
 
+    /** The page effect of a swipe: no selection exists then, so nothing has to end first. */
+    private fun pageFromGesture(delta: Int) {
+        val current = mutableState.value
+        val next = Periods.page(current.period, selectedDay(current.mode), delta)
+        navigate(CalendarMode.fromPeriod(next.period, next.selected))
+    }
+
     private fun applySelection(selection: PeriodSelection) {
-        setMode(CalendarMode.fromPeriod(selection.period, selection.selected))
+        navigate(CalendarMode.fromPeriod(selection.period, selection.selected))
     }
 
     // ---- Hour height ----
@@ -201,6 +307,42 @@ class CalendarModel(
             platform.updateSettings { if (it.hourHeightDp == stored) it else it.copy(hourHeightDp = stored) }
         }
     }
+
+    // ---- Selection and gestures (9.7, 9.2, 9.9) ----
+
+    /**
+     * Feeds one input of the gesture adapter (9.7) built with the geometry of this very moment. Effects about data
+     * (selection, saving, paging, the draft hint) are applied here; the returned result holds the rest for the adapter
+     * (haptics, swipe progress, zoom, auto-scroll, open detail, open form) and whether to consume the pointer event.
+     * [densityPx] is the display density, [bottomInsetPx] the part of the time axis covered by the navigation bar.
+     */
+    fun onGestureInput(input: GestureInput, geometry: GridGeometry, densityPx: Float, bottomInsetPx: Float = 0f): GestureResult =
+        selectionPart.onInput(input, geometry, densityPx, bottomInsetPx)
+
+    /** The page registers the geometry provider that [endSelection] needs; [detachGeometry] when it leaves. */
+    fun attachGeometry(provider: () -> GridGeometry) = selectionPart.attachGeometry(provider)
+
+    fun detachGeometry(provider: () -> GridGeometry) = selectionPart.detachGeometry(provider)
+
+    /** Ends the selection for [reason]: a draft is dropped, an unchanged event just ends, a changed one is saved (GE-01, GE-03). */
+    fun endSelection(reason: EndReason) = selectionPart.end(reason)
+
+    /** Answer of the series question (WH-05). */
+    fun answerSeriesQuestion(scope: SeriesScope) = selectionPart.answer(scope)
+
+    /** "Abbrechen" of the series question: the event keeps its old state. */
+    fun cancelSeriesQuestion() = selectionPart.cancelQuestion()
+
+    override val isActive: Boolean get() = selectionPart.hasSelection
+
+    /** Back, tab, drawer and screens end the selection through the app controller (AN-18, 9.2). */
+    override fun endSelection() = selectionPart.end(EndReason.BACK)
+
+    /** `ON_STOP`: a draft is dropped, a changed single event is saved, a changed series event keeps its change (9.2). */
+    override fun onAppStopped() = selectionPart.end(EndReason.BACKGROUND)
+
+    /** `ON_START`: the series question of a kept change is asked now (9.2, 14.1 Nr. 5). */
+    override fun onAppStarted() = selectionPart.resume()
 
     // ---- Settings and time ----
 
@@ -226,13 +368,22 @@ class CalendarModel(
         syncLoaders()
     }
 
+    /**
+     * Reads the clock and the zone again: the now line, the faded past events, today and, after a change of the zone, the
+     * periods. The model does it every full minute by itself; the wiring also calls it when the app comes back to the
+     * foreground and on the time and zone change broadcasts, so a clock set by hand or a flight shows at once (AN-13).
+     */
+    fun refreshClock() {
+        val now = time.now()
+        val zone = time.zone
+        mutableState.update { it.copy(now = now, zone = zone, today = time.today()) }
+        if (zone != loadedZone) syncLoaders()
+    }
+
     private suspend fun tick() {
         while (true) {
-            val now = time.now()
-            val zone = time.zone
-            mutableState.update { it.copy(now = now, zone = zone, today = time.today()) }
-            if (zone != loadedZone) syncLoaders()
-            delay(MINUTE_MILLIS - now.toEpochMilli().mod(MINUTE_MILLIS))
+            refreshClock()
+            delay(MINUTE_MILLIS - time.now().toEpochMilli().mod(MINUTE_MILLIS))
         }
     }
 
@@ -240,20 +391,25 @@ class CalendarModel(
 
     /** The periods that are kept loaded: the visible one first, then its neighbours. */
     private fun wantedPeriods(period: Period): List<Period> =
-        listOf(period, Periods.shifted(period, -1), Periods.shifted(period, 1))
+        listOfNotNull(period, Periods.shifted(period, -1), Periods.shifted(period, 1), pendingTarget).distinct()
 
     private fun syncLoaders() {
         val zone = time.zone
-        if (zone != loadedZone) {
+        val weekStart = mutableState.value.weekStart
+        if (zone != loadedZone || weekStart != loadedWeekStart) {
+            // The data spans of all periods depend on the zone and (month) on the week start: load everything again.
             loaders.values.forEach(Job::cancel)
             loaders.clear()
             loadedZone = zone
+            loadedWeekStart = weekStart
+            retained = null
             mutableState.update { it.copy(pages = emptyMap(), zone = zone) }
         }
         val wanted = wantedPeriods(mutableState.value.period)
         active = wanted.toSet()
         loaders.keys.filter { it !in wanted }.forEach { loaders.remove(it)?.cancel() }
-        mutableState.update { state -> state.copy(pages = state.pages.filterKeys { it in wanted }) }
+        val keep = retained
+        mutableState.update { state -> state.copy(pages = state.pages.filterKeys { it in wanted || it == keep }) }
         for (period in wanted) {
             if (period !in loaders) loaders[period] = launchLoader(period, zone)
         }
@@ -263,24 +419,49 @@ class CalendarModel(
         val weekStart = mutableState.value.weekStart
         val (from, to) = Periods.dataSpan(period, weekStart).toInstants(zone)
         val minVisual: Flow<Int> = hourHeight.map { LaneLayout.minVisualMinutes(minBlockHeightDp, it) }.distinctUntilChanged()
+        val overrides: Flow<Map<OccurrenceRef, EventTime>> = selectionPart.overrides
         val hidden: Flow<Set<CalendarId>> = platform.calendars.map { list -> list.filter { it.hidden }.map { it.id }.toSet() }.distinctUntilChanged()
+        var delivered = false
+        // A failing source must not crash the app: the last data stays, a source that never delivered shows an empty period.
+        val source = platform.occurrences(from, to)
+            .onEach { delivered = true }
+            .catch { if (!delivered) emit(emptyList()) }
         return scope.launch {
-            combine(platform.occurrences(from, to), hidden, minVisual) { occurrences, hiddenIds, minutes ->
-                buildPage(period, occurrences.filter { it.calendarId !in hiddenIds }, minutes, zone)
+            combine(source, hidden, minVisual, overrides) { occurrences, hiddenIds, minutes, changed ->
+                PageInputs(occurrences.filter { it.calendarId !in hiddenIds }, minutes, changed)
             }
+                // Only the newest input is built: a pinch or a drag can deliver faster than a layout is computed.
+                .conflate()
+                .map { inputs -> buildPage(period, inputs.occurrences, inputs.minVisualMinutes, zone, inputs.overrides) }
                 .flowOn(computeDispatcher)
+                .conflate()
                 .collect { data ->
                     if (period in active) mutableState.update { it.copy(pages = it.pages + (period to data)) }
                 }
         }
     }
 
+    /** The inputs of one layout build. */
+    private class PageInputs(val occurrences: List<Occurrence>, val minVisualMinutes: Int, val overrides: Map<OccurrenceRef, EventTime>)
+
     private companion object {
         const val MINUTE_MILLIS = 60_000L
 
-        fun buildPage(period: Period, occurrences: List<Occurrence>, minVisualMinutes: Int, zone: ZoneId): PageData {
+        /** How long the page of the old period stays after a switch: longer than the paging animation (300 ms). */
+        const val RETAIN_MILLIS = 400L
+
+        /** How long a switch waits for the page of its target before the view changes anyway. */
+        const val PRELOAD_WAIT_MILLIS = 250L
+
+        fun buildPage(
+            period: Period,
+            occurrences: List<Occurrence>,
+            minVisualMinutes: Int,
+            zone: ZoneId,
+            overrides: Map<OccurrenceRef, EventTime>,
+        ): PageData {
             val grid = when (period) {
-                is Period.WorkWeek, is Period.Week -> WeekGridLayout.build(period.days, occurrences, zone, minVisualMinutes)
+                is Period.WorkWeek, is Period.Week -> WeekGridLayout.build(period.days, occurrences, zone, minVisualMinutes, overrides)
                 is Period.Month, is Period.Day -> null
             }
             return PageData(period, occurrences, grid)

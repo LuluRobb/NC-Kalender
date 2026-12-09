@@ -28,9 +28,11 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -53,13 +55,14 @@ class CalendarModelTest {
 
     private fun withModel(
         mode: CalendarMode? = null,
+        now: Instant = TEST_NOW,
         block: suspend TestScope.(Env) -> Unit,
     ) = runTest(UnconfinedTestDispatcher()) {
-        val clock = MutableClock(TEST_NOW)
+        val clock = MutableClock(now)
         val zone = ZoneBox()
         val time = TimeSource(clock) { zone.value }
         val platform = FakeAppPlatform(time)
-        val model = CalendarModel(platform, backgroundScope, time, mode, UnconfinedTestDispatcher(testScheduler))
+        val model = CalendarModel(platform, backgroundScope, time, initialMode = mode, computeDispatcher = UnconfinedTestDispatcher(testScheduler))
         block(Env(platform, model, clock, zone))
     }
 
@@ -253,5 +256,113 @@ class CalendarModelTest {
     fun `a given initial mode wins over the persisted view`() = withModel(mode = CalendarMode.Week(monday)) { env ->
         assertEquals(CalendarMode.Week(monday), env.model.state.value.mode)
         assertEquals(7, env.model.state.value.page!!.grid!!.days.size)
+    }
+
+    @Test
+    fun `the week number follows the setting`() = withModel { env ->
+        assertEquals(50, env.model.state.value.title.weekNumber)
+        env.platform.updateSettings { it.copy(showWeekNumbers = false) }
+        assertNull(env.model.state.value.title.weekNumber)
+        env.platform.updateSettings { it.copy(showWeekNumbers = true) }
+        assertEquals(50, env.model.state.value.title.weekNumber)
+    }
+
+    @Test
+    fun `a new day starts when the clock passes midnight`() = withModel { env ->
+        assertEquals(LocalDate.of(2026, 12, 9), env.model.state.value.today)
+        env.clock.now = TEST_NOW.plusSeconds(14 * 3600)
+        advanceTimeBy(60_001)
+        runCurrent()
+        assertEquals(LocalDate.of(2026, 12, 10), env.model.state.value.today)
+    }
+
+    @Test
+    fun `refreshing the clock reads time and zone at once`() = withModel { env ->
+        env.clock.now = TEST_NOW.plusSeconds(3600)
+        env.zone.value = ZoneId.of("Europe/Berlin")
+        env.model.refreshClock()
+        assertEquals(TEST_NOW.plusSeconds(3600), env.model.state.value.now)
+        assertEquals(ZoneId.of("Europe/Berlin"), env.model.state.value.zone)
+    }
+
+    @Test
+    fun `hidden calendars stay hidden while paging`() = withModel { env ->
+        env.platform.calendars.value = listOf(calendarInfo(1, hidden = false), calendarInfo(2, hidden = true))
+        env.platform.occurrenceList.value = listOf(
+            occurrence(1, "2026-12-15T09:00:00Z", "2026-12-15T10:00:00Z", calendar = 1),
+            occurrence(2, "2026-12-15T11:00:00Z", "2026-12-15T12:00:00Z", calendar = 2),
+        )
+        env.model.page(1)
+        assertEquals(listOf(ObjectId(1)), env.model.state.value.page!!.occurrences.map { it.ref.objectId })
+        env.platform.setCalendarHidden(CalendarId(2), false)
+        assertEquals(2, env.model.state.value.page!!.occurrences.size)
+        env.platform.setCalendarHidden(CalendarId(2), true)
+        env.model.page(-1)
+        env.model.page(1)
+        assertEquals(1, env.model.state.value.page!!.occurrences.size)
+    }
+
+    @Test
+    fun `opening the day stores the month and leaving it stores nothing`() = withModel { env ->
+        env.platform.updateSettings { it.copy(lastView = CalendarView.WEEK) }
+        env.model.openDay(LocalDate.of(2026, 12, 9))
+        assertEquals(CalendarView.MONTH, env.platform.settings.value.lastView)
+        env.platform.updateSettings { it.copy(lastView = CalendarView.WORK_WEEK) }
+        env.model.leaveDay()
+        assertEquals(CalendarView.WORK_WEEK, env.platform.settings.value.lastView)
+        assertTrue(env.model.state.value.mode is CalendarMode.Month)
+    }
+
+    @Test
+    fun `an external change of the hour height reaches the state`() = withModel { env ->
+        env.platform.updateSettings { it.copy(hourHeightDp = 90) }
+        assertEquals(90f, env.model.state.value.hourHeightDp)
+        env.platform.updateSettings { it.copy(hourHeightDp = 500) }
+        assertEquals(160f, env.model.state.value.hourHeightDp)
+    }
+
+    @Test
+    fun `a new week start reloads the month and leaves the work week alone`() = withModel(mode = CalendarMode.Month(YearMonth.of(2026, 12), null)) { env ->
+        // Sunday 29 November lies in the grid of a month that starts on Sunday but not in the one that starts on Monday.
+        env.platform.occurrenceList.value = listOf(occurrence(1, "2026-11-29T22:00:00Z", "2026-11-29T23:00:00Z"))
+        assertTrue(env.model.state.value.page!!.occurrences.isEmpty())
+        env.platform.updateSettings { it.copy(weekStart = WeekStart.SUNDAY) }
+        assertEquals(1, env.model.state.value.page!!.occurrences.size)
+        env.platform.updateSettings { it.copy(weekStart = WeekStart.MONDAY) }
+        assertTrue(env.model.state.value.page!!.occurrences.isEmpty())
+    }
+
+    @Test
+    fun `the work week ignores the week start`() = withModel { env ->
+        env.platform.updateSettings { it.copy(weekStart = WeekStart.SATURDAY) }
+        assertEquals(CalendarMode.WorkWeek(monday), env.model.state.value.mode)
+        assertNotNull(env.model.state.value.page)
+    }
+
+    @Test
+    fun `today in the work week on a weekend counts as visible and scrolls to the time`() =
+        withModel(now = Instant.parse("2026-12-12T10:00:00Z")) { env ->
+            // Saturday 12 December: the work week of this ISO week (Mon 7 to Fri 11) counts as the one with today.
+            assertEquals(CalendarMode.WorkWeek(monday), env.model.state.value.mode)
+            assertFalse(env.model.state.value.todayState.highlighted)
+            assertEquals(TodayAction.SCROLL_TO_NOW, env.model.onTodayClicked())
+            assertEquals(CalendarMode.WorkWeek(monday), env.model.state.value.mode)
+        }
+
+    @Test
+    fun `the page of the old period stays for the transition and goes afterwards`() = withModel { env ->
+        env.model.selectView(CalendarView.MONTH)
+        assertTrue(env.model.state.value.mode is CalendarMode.Month)
+        assertNotNull(env.model.state.value.pages[workWeek])
+        advanceTimeBy(401)
+        runCurrent()
+        assertNull(env.model.state.value.pages[workWeek])
+        assertNotNull(env.model.state.value.page)
+    }
+
+    @Test
+    fun `calendar names are part of the state`() = withModel { env ->
+        env.platform.calendars.value = listOf(calendarInfo(1, hidden = false), calendarInfo(2, hidden = false))
+        assertEquals(mapOf(CalendarId(1) to "Calendar 1", CalendarId(2) to "Calendar 2"), env.model.state.value.calendarNames)
     }
 }

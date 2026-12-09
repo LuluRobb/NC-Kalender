@@ -18,11 +18,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -30,19 +35,31 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
@@ -56,14 +73,21 @@ import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.max
+import kotlin.math.round
 import kotlin.math.roundToInt
 
+/** Default empty space below the 24 hours: navigation bar 72 + plus button 56 + 2 x 16 (DESIGN 5.2 item 5). */
+val DefaultBottomPadding: Dp = 160.dp
+
 /**
- * One page of the work week or the week (AN-02, AN-03, AN-07, AN-10 to AN-15, TE-14), stateless and without gestures
- * (DESIGN 5.3): day header, all-day strip, time axis with the grid, the event blocks, the now line. Everything that
- * changes during scrolling lives in [axis] and is read in draw and layout lambdas only (see [TimeAxisState]).
+ * One page of the work week or the week (AN-02, AN-03, AN-07, AN-10 to AN-15, TE-14), stateless (DESIGN 5.3): day
+ * header, all-day strip, time axis with the grid, the event blocks, the now line. Everything that changes during
+ * scrolling lives in [axis] and is read in draw and layout lambdas only (see [TimeAxisState]). All sizes of header,
+ * strip and bars come from the [GridGeometry] in float pixels, so what is drawn is what a hit test later finds.
+ * The page is always laid out left to right (the grid is a time line, not text).
  *
- * Attachment points for the gesture package (9.7):
+ * Attachment points for the gesture package (9.7, [timeGridGestures]):
  * - [pageModifier] is applied to the whole page (header, strip and time axis) and receives the geometry provider. A
  *   gesture adapter builds its `pointerInput` there; the provider returns a fresh [GridGeometry] with the current
  *   scroll offset and hour height each time it is called, so call it inside the pointer handlers.
@@ -71,11 +95,14 @@ import kotlin.math.roundToInt
  *   gets the same provider.
  * - Scrolling is a `scrollable` on the time axis with the default fling; a pointer handler that sees the gesture
  *   first (initial pass) can consume it. [axis] exposes the scroll offset ([TimeAxisState.scrollTo]) and the hour
- *   height ([TimeAxisState.setHourHeight]) for automatic scrolling and zooming.
+ *   height ([TimeAxisState.setHourHeight]) for automatic scrolling and zooming. Screen readers get the scroll range.
  *
  * @param layout the lane and bar layout of the visible days, null while the data loads (an empty grid shows then)
  * @param days the visible days (five or seven)
  * @param shadeWeekend Saturday and Sunday are shaded, only in the week (AN-14)
+ * @param ghost the event or bar that is selected: its regular block stays faded where it was (DESIGN 7)
+ * @param calendarNames names of the calendars, read to screen readers with each event
+ * @param bottomPadding empty space below the 24 hours: the height of the bar at the bottom plus the plus button (AN-07)
  */
 @Composable
 fun WeekPage(
@@ -86,6 +113,9 @@ fun WeekPage(
     axis: TimeAxisState,
     modifier: Modifier = Modifier,
     shadeWeekend: Boolean = days.size == 7,
+    ghost: OccurrenceRef? = null,
+    calendarNames: Map<CalendarId, String> = emptyMap(),
+    bottomPadding: Dp = DefaultBottomPadding,
     pageModifier: @Composable (geometry: () -> GridGeometry) -> Modifier = { Modifier },
     selectionLayer: @Composable BoxScope.(geometry: () -> GridGeometry) -> Unit = {},
 ) {
@@ -94,30 +124,56 @@ fun WeekPage(
     val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
     val density = LocalDensity.current
 
-    BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
-        val metrics = remember(density.density) { GridMetrics.fromDensity(density.density) }
-        val geometry = remember(grid, metrics, widthPx, heightPx, density.density, axis) {
-            PageGeometry(grid, metrics, widthPx, heightPx, density.density, axis)
-        }
-        val provider: () -> GridGeometry = remember(geometry) { { geometry.current() } }
-        val gutter = with(density) { metrics.gutterWidth.toDp() }
-        val header = with(density) { metrics.headerHeight.toDp() }
-        val strip = with(density) { geometry.strip.allDayHeight.toDp() }
-
-        Column(Modifier.fillMaxSize().then(pageModifier(provider))) {
-            DayHeaderRow(grid.days, today, gutter, header)
-            if (grid.barRows > 0) {
-                AllDayStrip(grid.bars, geometry, now, zone, strip)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
+            val widthPx = constraints.maxWidth.toFloat()
+            val heightPx = constraints.maxHeight.toFloat()
+            val metrics = remember(density.density, bottomPadding) {
+                GridMetrics.fromDensity(density.density).copy(bottomPadding = with(density) { bottomPadding.toPx() })
             }
-            TimeGrid(grid, geometry, shadeWeekend, now, zone, Modifier.weight(1f))
+            val geometry = remember(grid, metrics, widthPx, heightPx, density.density, axis) {
+                PageGeometry(grid, metrics, widthPx, heightPx, density.density, axis)
+            }
+            val provider: () -> GridGeometry = remember(geometry) { { geometry.current() } }
+
+            // The opening position is frozen once the page has its data: the strip may change the viewport height then (AN-07).
+            val hasExplicit by remember(axis) { derivedStateOf { axis.hasExplicitScroll } }
+            val currentGeometry by rememberUpdatedState(geometry)
+            LaunchedEffect(layout != null, hasExplicit) {
+                if (layout != null && !hasExplicit) axis.scrollTo(currentGeometry.scrollPx())
+            }
+
+            Column(Modifier.fillMaxSize().then(pageModifier(provider))) {
+                DayHeaderRow(grid.days, today, geometry)
+                if (grid.barRows > 0) {
+                    AllDayStrip(grid.bars, geometry, now, zone, ghost, calendarNames)
+                }
+                TimeGrid(grid, geometry, shadeWeekend, now, zone, ghost, calendarNames, Modifier.weight(1f))
+            }
+            Box(Modifier.fillMaxSize()) { selectionLayer(provider) }
         }
-        Box(Modifier.fillMaxSize()) { selectionLayer(provider) }
     }
 }
 
-/** The viewport of the time axis: background layer, blocks, now line; the vertical drag scrolls with a fling. */
+/** Gives the node exactly [widthPx] x [heightPx] pixels (null = keep the incoming size), no dp rounding. */
+private fun Modifier.exactSize(widthPx: Float?, heightPx: Float?): Modifier = layout { measurable, constraints ->
+    val w = widthPx?.roundToInt()
+    val h = heightPx?.roundToInt()
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = w ?: constraints.minWidth,
+            maxWidth = w ?: constraints.maxWidth,
+            minHeight = h ?: constraints.minHeight,
+            maxHeight = h ?: constraints.maxHeight,
+        ),
+    )
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/**
+ * The viewport of the time axis: background layer, blocks, now line; the vertical drag scrolls with a fling. Screen readers
+ * get the scroll position and range and a scroll action ([verticalScrollAxisRange]).
+ */
 @Composable
 private fun TimeGrid(
     grid: WeekGridLayout,
@@ -125,13 +181,15 @@ private fun TimeGrid(
     shadeWeekend: Boolean,
     now: Instant,
     zone: ZoneId,
+    ghost: OccurrenceRef?,
+    calendarNames: Map<CalendarId, String>,
     modifier: Modifier,
 ) {
     val axis = geometry.axis
+    fun maxScroll(): Float = TimeAxis.maxScroll(geometry.hourHeightPx(), geometry.viewportPx, geometry.metrics.bottomPadding)
     val scrollable = rememberScrollableState { delta ->
         val old = geometry.scrollPx()
-        val max = TimeAxis.maxScroll(geometry.hourHeightPx(), geometry.viewportPx, geometry.metrics.bottomPadding)
-        val new = (old - delta).coerceIn(0f, max)
+        val new = (old - delta).coerceIn(0f, maxScroll())
         axis.scrollTo(new)
         old - new
     }
@@ -140,99 +198,123 @@ private fun TimeGrid(
         modifier
             .fillMaxWidth()
             .clipToBounds()
-            .semantics { contentDescription = description }
+            .semantics {
+                contentDescription = description
+                verticalScrollAxisRange = ScrollAxisRange(value = { geometry.scrollPx() }, maxValue = { maxScroll() })
+                scrollBy { _, y ->
+                    axis.scrollTo((geometry.scrollPx() + y).coerceIn(0f, maxScroll()))
+                    true
+                }
+            }
             .scrollable(scrollable, Orientation.Vertical),
     ) {
         GridBackground(geometry, shadeWeekend, now, zone, Modifier.fillMaxSize())
-        EventsLayer(grid.events, geometry, now, zone)
+        EventsLayer(grid.events, geometry, now, zone, ghost = ghost, calendarNames = calendarNames)
         NowLine(geometry, now, zone, Modifier.fillMaxSize())
     }
 }
 
-/** Day header (DESIGN 5.3): weekday 12/600, day number 18 in a circle of 36; today in the accent. 56 high, 1 px line below. */
+/**
+ * Day header (DESIGN 5.3): weekday 12/600, day number 18 in a circle of 36; today in the accent. 56 high, 1 px line below.
+ * The cells stand at the column positions of the geometry. The screen reader reads the long weekday and the date.
+ */
 @Composable
-private fun DayHeaderRow(days: List<LocalDate>, today: LocalDate, gutter: Dp, height: Dp) {
+private fun DayHeaderRow(days: List<LocalDate>, today: LocalDate, geometry: PageGeometry) {
     val colors = NcTheme.colors
     val weekdays = stringArrayResource(R.array.calendar_weekdays_short)
+    val weekdaysLong = stringArrayResource(R.array.calendar_weekdays_long)
     val months = stringArrayResource(R.array.calendar_months_long)
     val describe = stringResource(R.string.calendar_cd_day_header)
     val describeToday = stringResource(R.string.calendar_cd_day_today)
     val line = colors.sep
-    val oneDp = with(LocalDensity.current) { 1.dp.toPx() }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(height)
-            .drawBehind { drawRect(line, Offset(0f, size.height - oneDp), Size(size.width, oneDp)) },
-    ) {
-        Spacer(Modifier.width(gutter))
-        for (day in days) {
-            val isToday = day == today
-            val weekday = weekdays[day.dayOfWeek.value - 1]
-            val text = (if (isToday) describeToday else describe).format(weekday, day.dayOfMonth, months[day.monthValue - 1])
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .semantics(mergeDescendants = true) { contentDescription = text },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    weekday,
-                    style = NcTheme.type.labelStrong,
-                    color = if (isToday) colors.accent else colors.label2,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .background(if (isToday) colors.accentFill else Color.Transparent, NcShapes.circle),
-                    contentAlignment = Alignment.Center,
+    val thickness = max(1f, round(geometry.density))
+    val strip = geometry.strip
+    val headerPx = strip.metrics.headerHeight.roundToInt()
+    Layout(
+        content = {
+            for (day in days) {
+                val isToday = day == today
+                val weekday = weekdays[day.dayOfWeek.value - 1]
+                val spoken = (if (isToday) describeToday else describe)
+                    .format(weekdaysLong[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1])
+                Column(
+                    Modifier.clearAndSetSemantics { contentDescription = spoken },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        day.dayOfMonth.toString(),
-                        style = NcTheme.type.titleSmall.copy(fontWeight = FontWeight.Normal),
-                        color = if (isToday) colors.onAccent else colors.label,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
+                    Text(weekday, style = NcTheme.type.labelStrong, color = if (isToday) colors.accent else colors.label2, maxLines = 1)
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        Modifier.size(36.dp).background(if (isToday) colors.accentFill else Color.Transparent, NcShapes.circle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            day.dayOfMonth.toString(),
+                            style = NcTheme.type.titleSmall.copy(fontWeight = FontWeight.Normal),
+                            color = if (isToday) colors.onAccent else colors.label,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(line, Offset(0f, size.height - thickness), Size(size.width, thickness)) },
+    ) { measurables, constraints ->
+        val placed = measurables.mapIndexed { index, measurable ->
+            val left = strip.columnLeft(index).roundToInt()
+            val right = strip.columnLeft(index + 1).roundToInt()
+            Triple(measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), headerPx)), left, 0)
+        }
+        layout(constraints.maxWidth, headerPx) {
+            for ((placeable, x, y) in placed) placeable.place(x, y)
         }
     }
 }
 
-/** The all-day strip (AN-12): bars of 18 dp, 4 dp apart, all rows visible, multi-day bars continuous across the days. */
+/**
+ * The all-day strip (AN-12): bars of 18 dp, all rows visible, multi-day bars continuous across the days. The rows, their
+ * spacing and the height come from the geometry ([GridGeometry.barRect], [GridGeometry.allDayHeight]); nothing is added here.
+ */
 @Composable
-private fun AllDayStrip(bars: List<GridBar>, geometry: PageGeometry, now: Instant, zone: ZoneId, height: Dp) {
+private fun AllDayStrip(
+    bars: List<GridBar>,
+    geometry: PageGeometry,
+    now: Instant,
+    zone: ZoneId,
+    ghost: OccurrenceRef?,
+    calendarNames: Map<CalendarId, String>,
+) {
     val colors = NcTheme.colors
     val density = LocalDensity.current
     val texts = rememberEventTexts()
     val line = colors.sep
-    val oneDp = with(density) { 1.dp.toPx() }
+    val thickness = max(1f, round(geometry.density))
     val strip = geometry.strip
     Box(
         Modifier
             .fillMaxWidth()
-            .height(height)
-            .drawBehind { drawRect(line, Offset(0f, size.height - oneDp), Size(size.width, oneDp)) },
+            .exactSize(null, strip.allDayHeight)
+            .drawBehind { drawRect(line, Offset(0f, size.height - thickness), Size(size.width, thickness)) },
     ) {
         for (bar in bars) {
             key(bar.ref) {
                 val box = BlockBox.barBox(strip.barRect(bar), density.density)
                 val past = EventSpan.isPast(bar.occurrence.time, now, zone)
+                val name = calendarNames[bar.occurrence.calendarId]
                 AllDayBar(
                     bar = bar,
                     past = past,
-                    description = remember(bar, past, zone, texts) {
+                    faded = bar.ref == ghost,
+                    description = remember(bar, past, zone, texts, name) {
                         val occ = bar.occurrence
-                        texts.describe(occ.title, occ.time, occ.location, occ.readOnly, occ.hasConflict, past, zone)
+                        texts.describe(occ.title, occ.time, occ.location, name, occ.readOnly, occ.hasConflict, past, zone)
                     },
                     modifier = Modifier
                         .offset { IntOffset(box.left.roundToInt(), (box.top - strip.metrics.headerHeight).roundToInt()) }
-                        .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() }),
+                        .exactSize(box.width, box.height),
                 )
             }
         }
@@ -240,23 +322,25 @@ private fun AllDayStrip(bars: List<GridBar>, geometry: PageGeometry, now: Instan
 }
 
 @Composable
-private fun AllDayBar(bar: GridBar, past: Boolean, description: String, modifier: Modifier) {
+private fun AllDayBar(bar: GridBar, past: Boolean, faded: Boolean, description: String, modifier: Modifier) {
     val colors = NcTheme.colors
     val occurrence = bar.occurrence
     val look = remember(occurrence.color, past, colors.bg, colors.pastFade) {
         BlockColors.of(occurrence.color, past, colors.bg.toArgb(), colors.pastFade.toDouble())
     }
     val placement = bar.placement
-    val round = 4.dp
-    val shape = RoundedCornerShape(
-        topStart = if (placement.continuesBefore) 0.dp else round,
-        bottomStart = if (placement.continuesBefore) 0.dp else round,
-        topEnd = if (placement.continuesAfter) 0.dp else round,
-        bottomEnd = if (placement.continuesAfter) 0.dp else round,
+    // The corner size comes from the bar shape token; the edges where the event continues are square.
+    val flat = CornerSize(0.dp)
+    val shape = NcShapes.bar.copy(
+        topStart = if (placement.continuesBefore) flat else NcShapes.bar.topStart,
+        bottomStart = if (placement.continuesBefore) flat else NcShapes.bar.bottomStart,
+        topEnd = if (placement.continuesAfter) flat else NcShapes.bar.topEnd,
+        bottomEnd = if (placement.continuesAfter) flat else NcShapes.bar.bottomEnd,
     )
     Row(
         modifier
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            .then(if (faded) Modifier.graphicsLayer { alpha = GHOST_ALPHA } else Modifier)
+            .clearAndSetSemantics { contentDescription = description }
             .background(look.fill, shape)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

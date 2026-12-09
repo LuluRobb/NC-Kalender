@@ -44,6 +44,16 @@
         <item>So</item>
     </string-array>
 
+    <string-array name="calendar_weekdays_long">
+        <item>Montag</item>
+        <item>Dienstag</item>
+        <item>Mittwoch</item>
+        <item>Donnerstag</item>
+        <item>Freitag</item>
+        <item>Samstag</item>
+        <item>Sonntag</item>
+    </string-array>
+
     <!-- Descriptions for screen readers -->
     <string name="calendar_cd_day_header">%1$s, %2$d. %3$s</string>
     <string name="calendar_cd_day_today">Heute, %1$s, %2$d. %3$s</string>
@@ -53,6 +63,18 @@
     <string name="calendar_cd_event_read_only">%1$s, nur lesbar</string>
     <string name="calendar_cd_event_conflict">%1$s, Konflikt</string>
     <string name="calendar_cd_event_past">%1$s, vergangen</string>
-    <string name="calendar_cd_conflict_icon">Konflikt</string>
+    <string name="calendar_cd_event_calendar">%1$s, Kalender %2$s</string>
+    <string name="calendar_cd_event_days">%1$s, vom %2$s bis %3$s</string>
+    <string name="calendar_cd_date">%1$d. %2$s</string>
     <string name="calendar_cd_time_axis">Zeitachse</string>
+
+    <!-- Gestures (AP-19b): draft, hint, series question (WH-05), descriptions -->
+    <string name="calendar_draft_title">Neuer Termin</string>
+    <string name="calendar_draft_hint">Tippen zum Anlegen</string>
+    <string name="calendar_series_title">Serientermin ändern</string>
+    <string name="calendar_series_text">Welche Termine der Serie sollen geändert werden?</string>
+    <string name="calendar_series_this">Nur dieser Termin</string>
+    <string name="calendar_series_following">Dieser und alle folgenden</string>
+    <string name="calendar_series_all">Alle Termine</string>
+    <string name="calendar_series_cancel">Abbrechen</string>
 </resources>

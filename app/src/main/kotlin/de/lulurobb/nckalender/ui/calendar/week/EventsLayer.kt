@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,9 +28,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -40,17 +44,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
 import de.lulurobb.nckalender.viewlogic.grid.GridEvent
 import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
-/** The strings of the screen reader descriptions of event blocks and bars, read once per page. */
+/**
+ * The strings of the screen reader descriptions of event blocks and bars, read once per page. [months] are the long
+ * month names for the dates of multi-day events.
+ */
 internal class EventTexts(
     private val timed: String,
     private val allDay: String,
@@ -58,18 +69,40 @@ internal class EventTexts(
     private val readOnly: String,
     private val conflict: String,
     private val past: String,
+    private val calendar: String,
+    private val days: String,
+    private val date: String,
+    private val months: List<String>,
 ) {
-    fun describe(title: String, time: EventTime, location: String?, readOnly: Boolean, conflict: Boolean, past: Boolean, zone: ZoneId): String {
+    /**
+     * "Title, 09:00 bis 10:00 Uhr, Ort, Kalender X, nur lesbar, Konflikt, vergangen". A multi-day event adds its dates
+     * ("vom 9. Dezember bis 11. Dezember"). Every part is optional, so nothing is read twice or left out.
+     */
+    fun describe(
+        title: String,
+        time: EventTime,
+        location: String?,
+        calendarName: String?,
+        readOnly: Boolean,
+        conflict: Boolean,
+        past: Boolean,
+        zone: ZoneId,
+    ): String {
         var text = when (time) {
             is EventTime.Timed -> timed.format(title, WeekTimeText.clock(time.start, zone), WeekTimeText.clock(time.end, zone))
             is EventTime.AllDay -> allDay.format(title)
         }
+        val span = EventSpan.of(time, zone)
+        if (span.lastDay.isAfter(span.firstDay)) text = days.format(text, dateText(span.firstDay), dateText(span.lastDay))
         if (!location.isNullOrBlank()) text = this.location.format(text, location)
+        if (!calendarName.isNullOrBlank()) text = calendar.format(text, calendarName)
         if (readOnly) text = this.readOnly.format(text)
         if (conflict) text = this.conflict.format(text)
         if (past) text = this.past.format(text)
         return text
     }
+
+    private fun dateText(day: LocalDate): String = date.format(day.dayOfMonth, months[day.monthValue - 1])
 }
 
 @Composable
@@ -80,7 +113,13 @@ internal fun rememberEventTexts(): EventTexts {
     val readOnly = stringResource(R.string.calendar_cd_event_read_only)
     val conflict = stringResource(R.string.calendar_cd_event_conflict)
     val past = stringResource(R.string.calendar_cd_event_past)
-    return remember(timed, allDay, location, readOnly, conflict, past) { EventTexts(timed, allDay, location, readOnly, conflict, past) }
+    val calendar = stringResource(R.string.calendar_cd_event_calendar)
+    val days = stringResource(R.string.calendar_cd_event_days)
+    val date = stringResource(R.string.calendar_cd_date)
+    val months = stringArrayResource(R.array.calendar_months_long).toList()
+    return remember(timed, allDay, location, readOnly, conflict, past, calendar, days, date, months) {
+        EventTexts(timed, allDay, location, readOnly, conflict, past, calendar, days, date, months)
+    }
 }
 
 /**
@@ -88,8 +127,11 @@ internal fun rememberEventTexts(): EventTexts {
  * [PageGeometry.contentGeometry] and the whole layer shifted by the scroll offset with a graphics layer. Scrolling
  * therefore changes only that layer property: nothing recomposes and no block is measured again. A change of the
  * hour height runs the measure pass of this one layout (blocks are placed and sized there), not a recomposition.
- * Every block draws itself in one pass ([EventBlock]); the keys are the occurrence refs, so a block keeps its
- * node when the list changes.
+ * Only the blocks inside [PageGeometry.minuteWindow] (the viewport plus half a viewport each side, in whole hours) are
+ * composed, so 180 events of a week do not all lay out their text at the first draw. Every block draws itself in one
+ * pass ([EventBlock]); the keys are the occurrence refs, so a block keeps its node when the window moves.
+ *
+ * @param calendarNames names of the calendars for the screen reader descriptions
  */
 @Composable
 internal fun EventsLayer(
@@ -98,10 +140,12 @@ internal fun EventsLayer(
     now: Instant,
     zone: ZoneId,
     modifier: Modifier = Modifier,
+    ghost: OccurrenceRef? = null,
+    calendarNames: Map<CalendarId, String> = emptyMap(),
 ) {
     val colors = NcTheme.colors
     val type = NcTheme.type
-    val textMeasurer = rememberTextMeasurer(cacheSize = 96)
+    val textMeasurer = rememberTextMeasurer(cacheSize = 8)
     val warning = painterResource(NcIcons.Warning)
     val texts = rememberEventTexts()
     val titleStyle = remember(type) { type.labelStrong.copy(lineHeight = 15.sp) }
@@ -109,21 +153,27 @@ internal fun EventsLayer(
     val bg = colors.bg
     val fade = colors.pastFade
     val densityPx = LocalDensity.current.density
+    val window by remember(geometry) { derivedStateOf { geometry.minuteWindow() } }
+    val shown = remember(events, window) {
+        events.filter { it.placement.visualEndMinute > window.first && it.placement.startMinute < window.second }
+    }
 
     Layout(
         content = {
-            for (event in events) {
+            for (event in shown) {
                 key(event.ref) {
                     val past = EventSpan.isPast(event.occurrence.time, now, zone)
                     EventBlock(
                         event = event,
                         past = past,
+                        faded = event.ref == ghost,
                         zone = zone,
                         textMeasurer = textMeasurer,
                         titleStyle = titleStyle,
                         timeStyle = timeStyle,
                         warningIcon = warning,
                         texts = texts,
+                        calendarName = calendarNames[event.occurrence.calendarId],
                         background = bg,
                         fade = fade,
                     )
@@ -137,7 +187,7 @@ internal fun EventsLayer(
     ) { measurables, constraints ->
         val g = geometry.contentGeometry()
         val placed = measurables.mapIndexed { index, measurable ->
-            val box = BlockBox.eventBox(g.eventRect(events[index]), densityPx, g.metrics.minBlockHeight)
+            val box = BlockBox.eventBox(g.eventRect(shown[index]), densityPx, g.metrics.minBlockHeight)
             val width = box.width.roundToInt().coerceAtLeast(0)
             val height = box.height.roundToInt().coerceAtLeast(0)
             Triple(measurable.measure(Constraints.fixed(width, height)), box.left.roundToInt(), box.top.roundToInt())
@@ -149,22 +199,58 @@ internal fun EventsLayer(
 }
 
 /**
+ * What decides the text layout of a block. The block height is not part of it: a zoom changes the height of every block,
+ * but the text only changes when a threshold of [EventBlockLook] is crossed.
+ */
+private data class TextKey(
+    val innerWidth: Int,
+    val lines: Int,
+    val sizeSp: Float,
+    val tight: Boolean,
+    val showTime: Boolean,
+    val indentSp: Float,
+    val fontScale: Float,
+    val density: Float,
+)
+
+/** The laid-out title and time of one block, reused while the [TextKey] stays the same. */
+private class BlockText {
+    private var key: TextKey? = null
+    var title: TextLayoutResult? = null
+        private set
+    var time: TextLayoutResult? = null
+        private set
+
+    fun layouts(key: TextKey, measure: () -> Pair<TextLayoutResult, TextLayoutResult?>): BlockText {
+        if (this.key != key) {
+            val (t, tm) = measure()
+            title = t
+            time = tm
+            this.key = key
+        }
+        return this
+    }
+}
+
+/**
  * One event block (DESIGN 5.3): full colour, radius 6, inner line of 1 px in the ink colour at 30 %, 1 px ring in the
  * page colour, title 12/600 and the time line 11, hatching for read-only events, faded colours for past events
  * (35 % of the page colour mixed in, AN-15), a warning symbol before the title for a conflict. Everything is drawn
- * in one `drawWithCache` pass; the cache is rebuilt only when the block size changes, so the text is laid out once
- * per size. The screen reader gets one node with a description.
+ * in one `drawWithCache` pass. The text is laid out once per [TextKey] and kept in the block, so a zoom that only changes
+ * the height lays out nothing. The screen reader gets one node with a description.
  */
 @Composable
 private fun EventBlock(
     event: GridEvent,
     past: Boolean,
+    faded: Boolean,
     zone: ZoneId,
     textMeasurer: TextMeasurer,
     titleStyle: TextStyle,
     timeStyle: TextStyle,
     warningIcon: Painter,
     texts: EventTexts,
+    calendarName: String?,
     background: Color,
     fade: Float,
 ) {
@@ -172,14 +258,17 @@ private fun EventBlock(
     val look = remember(occurrence.color, past, background, fade) {
         BlockColors.of(occurrence.color, past, background.toArgb(), fade.toDouble())
     }
-    val description = remember(occurrence, past, zone, texts) {
-        texts.describe(occurrence.title, occurrence.time, occurrence.location, occurrence.readOnly, occurrence.hasConflict, past, zone)
+    val description = remember(occurrence, past, zone, texts, calendarName) {
+        texts.describe(
+            occurrence.title, occurrence.time, occurrence.location, calendarName, occurrence.readOnly, occurrence.hasConflict, past, zone,
+        )
     }
     val timeText = remember(occurrence, zone) {
         val time = occurrence.time as? EventTime.Timed
         val range = if (time != null) WeekTimeText.range(time.start, time.end, zone) else ""
-        if (occurrence.location.isNullOrBlank()) range else "$range \u00B7 ${occurrence.location}"
+        if (occurrence.location.isNullOrBlank()) range else "$range · ${occurrence.location}"
     }
+    val blockText = remember(occurrence, zone) { BlockText() }
     val title = occurrence.title
     val conflict = occurrence.hasConflict
     val readOnly = occurrence.readOnly
@@ -187,46 +276,64 @@ private fun EventBlock(
 
     Box(
         Modifier
+            .then(if (faded) Modifier.graphicsLayer { alpha = GHOST_ALPHA } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .drawWithCache {
                 val d = density
                 val w = size.width
                 val h = size.height
                 val one = 1.dp.toPx()
-                val radius = 6.dp.toPx()
-                val laneWidthDp = w / d + 3f
-                val blockLook = EventBlockLook.of(w / d, h / d, laneWidthDp)
+                val radius = NcShapes.event.topStart.toPx(size, this)
+                val blockLook = EventBlockLook.of(w / d, h / d, w / d + 3f)
                 val padStart = blockLook.padStartDp * d
                 val padTop = blockLook.padTopDp * d
                 val padEnd = blockLook.padEndDp * d
                 val innerWidth = (w - padStart - padEnd).toInt().coerceAtLeast(0)
-                val iconSize = 11.dp.toPx()
-                val indent = if (conflict) 14.sp else 0.sp
-                val style = titleStyle.copy(
-                    fontSize = blockLook.titleSizeSp.sp,
-                    letterSpacing = if (blockLook.tight) (-0.01).em else titleStyle.letterSpacing,
-                    textIndent = TextIndent(firstLine = indent),
+                val iconSize = ICON_SIZE.toPx()
+                // The indent for the conflict symbol follows the icon size: icon plus 3 dp.
+                val indent = if (conflict) (ICON_SIZE + 3.dp).toSp() else 0.sp
+                val key = TextKey(
+                    innerWidth = innerWidth,
+                    lines = blockLook.titleLines,
+                    sizeSp = blockLook.titleSizeSp,
+                    tight = blockLook.tight,
+                    showTime = blockLook.showTime && timeText.isNotEmpty(),
+                    indentSp = indent.value,
+                    fontScale = fontScale,
+                    density = d,
                 )
-                val titleLayout = textMeasurer.measure(
-                    text = title,
-                    style = style,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = blockLook.titleLines > 1,
-                    maxLines = blockLook.titleLines,
-                    constraints = Constraints(maxWidth = innerWidth),
-                )
-                val timeLayout = if (blockLook.showTime && timeText.isNotEmpty()) {
-                    textMeasurer.measure(
-                        text = timeText,
-                        style = timeStyle.copy(lineHeight = 14.sp),
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                        maxLines = 1,
-                        constraints = Constraints(maxWidth = innerWidth),
+                val laid = blockText.layouts(key) {
+                    val style = titleStyle.copy(
+                        fontSize = blockLook.titleSizeSp.sp,
+                        letterSpacing = if (blockLook.tight) (-0.01).em else titleStyle.letterSpacing,
+                        textIndent = TextIndent(firstLine = indent),
                     )
-                } else {
-                    null
+                    val titleLayout = textMeasurer.measure(
+                        text = title,
+                        style = style,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = blockLook.titleLines > 1,
+                        maxLines = blockLook.titleLines,
+                        constraints = Constraints(maxWidth = innerWidth),
+                        skipCache = true,
+                    )
+                    val timeLayout = if (key.showTime) {
+                        textMeasurer.measure(
+                            text = timeText,
+                            style = timeStyle.copy(lineHeight = 14.sp),
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            maxLines = 1,
+                            constraints = Constraints(maxWidth = innerWidth),
+                            skipCache = true,
+                        )
+                    } else {
+                        null
+                    }
+                    titleLayout to timeLayout
                 }
+                val titleLayout = laid.title!!
+                val timeLayout = laid.time
                 val timeTop = padTop + titleLayout.size.height + one
                 val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(radius))) }
                 val hatch = if (readOnly) {
@@ -265,6 +372,12 @@ private fun EventBlock(
             },
     )
 }
+
+/** Size of the conflict symbol in front of the title. */
+private val ICON_SIZE = 11.dp
+
+/** The block of the selected event stays visible but faded where it was (DESIGN 7, `.ph`). */
+internal const val GHOST_ALPHA = 0.35f
 
 /** The colours of a block or bar: fill and text, faded for past events (AN-15), plus the ink based lines. */
 internal class BlockColors(

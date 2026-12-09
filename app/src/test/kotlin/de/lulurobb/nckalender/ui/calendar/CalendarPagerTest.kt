@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class CalendarPagerTest {
 
@@ -23,5 +24,27 @@ class CalendarPagerTest {
         assertEquals(0, pagingDirection(Period.WorkWeek(monday), Period.Week(monday)))
         assertEquals(0, pagingDirection(Period.Week(monday), Period.Month(YearMonth.of(2026, 12))))
         assertEquals(0, pagingDirection(Period.WorkWeek(monday), Period.WorkWeek(monday)))
+    }
+
+    @Test
+    fun `reduced motion only fades in both directions`() {
+        val forward = pagingTransition(Period.WorkWeek(monday), Period.WorkWeek(monday.plusWeeks(1)), reducedMotion = true)
+        val back = pagingTransition(Period.WorkWeek(monday), Period.WorkWeek(monday.minusWeeks(1)), reducedMotion = true)
+        val switcher = pagingTransition(Period.WorkWeek(monday), Period.Week(monday), reducedMotion = true)
+        assertEquals(forward.targetContentEnter, back.targetContentEnter)
+        assertEquals(forward.targetContentEnter, switcher.targetContentEnter)
+        assertEquals(forward.initialContentExit, back.initialContentExit)
+    }
+
+    @Test
+    fun `paging slides and a change of the kind of period does not`() {
+        val forward = pagingTransition(Period.WorkWeek(monday), Period.WorkWeek(monday.plusWeeks(1)), reducedMotion = false)
+        val reduced = pagingTransition(Period.WorkWeek(monday), Period.WorkWeek(monday.plusWeeks(1)), reducedMotion = true)
+        val switcherA = pagingTransition(Period.WorkWeek(monday), Period.Week(monday), reducedMotion = false)
+        val switcherB = pagingTransition(Period.Week(monday), Period.Month(YearMonth.of(2026, 12)), reducedMotion = false)
+        assertTrue(forward.targetContentEnter != reduced.targetContentEnter)
+        assertTrue(switcherA.targetContentEnter != forward.targetContentEnter)
+        assertEquals(switcherA.targetContentEnter, switcherB.targetContentEnter)
+        assertEquals(switcherA.initialContentExit, switcherB.initialContentExit)
     }
 }

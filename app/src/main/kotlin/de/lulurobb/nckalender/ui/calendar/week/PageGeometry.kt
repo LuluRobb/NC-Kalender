@@ -3,6 +3,8 @@ package de.lulurobb.nckalender.ui.calendar.week
 import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
 import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.WeekGridLayout
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -39,6 +41,19 @@ class PageGeometry internal constructor(
 
     /** Geometry at scroll offset 0: positions in the scrolling content (reads the hour height only). */
     fun contentGeometry(): GridGeometry = GridGeometry(grid, metrics, widthPx, viewportPx, hourHeightPx(), 0f)
+
+    /**
+     * The minutes of the day the viewport may show, plus half a viewport at each side and rounded outwards to whole hours
+     * (reads state). Blocks outside it are not composed (9.6); the window changes only at hour steps, so scrolling
+     * recomposes the block layer rarely.
+     */
+    fun minuteWindow(): Pair<Int, Int> {
+        val hour = hourHeightPx()
+        val scroll = scrollPx()
+        val first = floor((scroll - viewportPx / 2f) / hour).toInt().coerceAtLeast(0) * 60
+        val last = ceil((scroll + viewportPx * 1.5f) / hour).toInt().coerceAtMost(24) * 60
+        return first to last
+    }
 
     /** The geometry as the user sees it now, with the scroll offset (reads state). A gesture adapter calls this. */
     fun current(): GridGeometry = GridGeometry(grid, metrics, widthPx, viewportPx, hourHeightPx(), scrollPx())
