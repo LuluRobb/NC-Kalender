@@ -11,8 +11,8 @@ import de.lulurobb.nckalender.remote.login.WipeApi
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 
 /**
- * The server side of the account code (7.2, 7.3, 7.11): the `:remote` interfaces it needs, behind one seam so that
- * tests plug in fakes. Interactive time limits everywhere except where [appPassword] says otherwise.
+ * The server side of the account code (KO-02 to KO-06, 7.2, 7.3, 7.11): the `:remote` interfaces it needs, behind one seam
+ * so that tests plug in fakes. Addresses and app passwords go only to the server they belong to (SE-01, SE-02). Interactive time limits everywhere except where [appPassword] says otherwise.
  */
 interface AccountRemote {
     /** `status.php` check of an entered address (7.2 step 2). */

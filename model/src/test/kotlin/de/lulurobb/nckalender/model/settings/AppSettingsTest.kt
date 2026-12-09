@@ -23,6 +23,8 @@ class AppSettingsTest {
         assertEquals(false, settings.draftHintDone)
         assertNull(settings.lastUpdateCheckAt)
         assertEquals(false, settings.wipeNoticePending)
+        assertEquals(false, settings.teardownPending)
+        assertEquals(false, settings.revokeFailedNoticePending)
     }
 
     @Test

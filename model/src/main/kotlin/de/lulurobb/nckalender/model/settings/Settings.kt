@@ -47,4 +47,12 @@ data class AppSettings(
     val lastUpdateCheckAt: Long? = null,
     /** A remote wipe happened and the user has not been told yet. */
     val wipeNoticePending: Boolean = false,
+    /**
+     * Marker of a logout or remote wipe that has started and is not finished (KO-06, 7.11). It lives in the device
+     * settings because they survive the teardown; at the next start the app finishes the teardown before it opens any
+     * database. Set first, removed last. Must be persisted durably (commit, not a lazy apply).
+     */
+    val teardownPending: Boolean = false,
+    /** A logout could not revoke the app password on the server and the user has not been told yet (KO-06). */
+    val revokeFailedNoticePending: Boolean = false,
 )

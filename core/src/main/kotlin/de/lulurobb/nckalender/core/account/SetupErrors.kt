@@ -46,8 +46,21 @@ internal fun RemoteFailure.toSetupError(): SetupError =
 
 /**
  * A poll ended with an answer that was received but is lost or unusable: the one-time credentials are gone and the
- * user must start again (and may find an orphaned device entry in the Nextcloud security settings).
+ * user must start again (and may find an orphaned device entry in the Nextcloud security settings): [SetupError.LOGIN_ANSWER_LOST].
  */
 internal fun RemoteFailure.isLostLoginAnswer(): Boolean =
     this is RemoteFailure.Protocol &&
         (issue == ProtocolIssue.ANSWER_LOST || issue == ProtocolIssue.UNREADABLE || issue == ProtocolIssue.MISSING_FIELD)
+
+/**
+ * Failure of the discovery with the new credentials (7.3 steps 1 and 2): 401 and 403 right after the login was granted
+ * mean the server did not accept it ([SetupError.LOGIN_NOT_ACCEPTED]); everything else as [toSetupError].
+ */
+internal fun RemoteFailure.toDiscoverySetupError(): SetupError =
+    when (this) {
+        RemoteFailure.AuthInvalid, RemoteFailure.Forbidden -> SetupError.LOGIN_NOT_ACCEPTED
+        else -> toSetupError()
+    }
+
+/** True for 401 and 403 of the discovery: the fresh credentials are useless and are forgotten. */
+internal fun RemoteFailure.isLoginRefusal(): Boolean = this == RemoteFailure.AuthInvalid || this == RemoteFailure.Forbidden

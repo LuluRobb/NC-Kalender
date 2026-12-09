@@ -47,7 +47,7 @@ class SyncModelTest {
 
     @Test
     fun `setup errors cover the planned cases`() {
-        assertEquals(11, SetupError.entries.size)
+        assertEquals(15, SetupError.entries.size)
         assertEquals(SetupError.HTTPS_REQUIRED, SetupError.valueOf("HTTPS_REQUIRED"))
     }
 
@@ -56,6 +56,7 @@ class SyncModelTest {
         val a = SetupView.WaitingForBrowser("https://nextcloud.example.org/login/v2/flow/token", now, relogin = false)
         assertEquals(a, a.copy())
         assertNotEquals(a, a.copy(relogin = true))
+        assertNotEquals(a, a.copy(serverUnreachable = true))
     }
 
     @Test

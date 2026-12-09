@@ -157,4 +157,23 @@ class SettingsServiceTest {
         service.setWeekStart(WeekStart.MONDAY)
         assertEquals(AppSettings(themeMode = ThemeMode.LIGHT), service.settings.value)
     }
+
+    @Test
+    fun `the teardown marker and the revoke notice are stored and default to false`() {
+        assertEquals(false, service.settings.value.teardownPending)
+        assertEquals(false, service.settings.value.revokeFailedNoticePending)
+        service.setTeardownPending(true)
+        service.setRevokeFailedNoticePending(true)
+        assertEquals(AppSettings(teardownPending = true, revokeFailedNoticePending = true), service.settings.value)
+        service.setTeardownPending(false)
+        service.setRevokeFailedNoticePending(false)
+        assertEquals(AppSettings(), service.settings.value)
+    }
+
+    @Test
+    fun `applying the sync interval hands the stored value to the scheduler`() {
+        service.setSyncInterval(SyncInterval.MANUAL)
+        service.applySyncInterval()
+        assertEquals(listOf(SyncInterval.MANUAL, SyncInterval.MANUAL), scheduler.intervals)
+    }
 }

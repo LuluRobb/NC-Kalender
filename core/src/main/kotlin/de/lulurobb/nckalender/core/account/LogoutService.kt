@@ -1,7 +1,14 @@
 package de.lulurobb.nckalender.core.account
 
+import de.lulurobb.nckalender.core.settings.SettingsService
 import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.remote.http.DavResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
@@ -18,13 +25,25 @@ data class PendingChanges(val waiting: Int, val rejected: Int, val conflicts: In
  * Result of [LogoutService.logout].
  *
  * @property appPasswordRevoked the server confirmed the revoke of the app password. False is normal when the server
- *   was not reachable; the local data is gone in any case.
+ *   was not reachable; the local data is gone in any case, and the setting `revokeFailedNoticePending` is set so the
+ *   setup screen tells the user once that the device entry can be removed in the Nextcloud security settings.
  */
 data class LogoutResult(val appPasswordRevoked: Boolean)
 
+/** A logout or wipe removed what it could, but a step failed. The marker stays; the rest is finished at the next start. The text carries no content (SE-02). */
+class TeardownIncompleteException(cause: Throwable?) : IllegalStateException("The account teardown is incomplete", cause)
+
 /**
  * Logout (KO-06, 7.11): warns with the number of changes that were not uploaded, then removes the account and all local
- * data of the app. Device settings stay (7.11 step 6, 14.1 Nr. 12). After [logout] the UI shows the setup again.
+ * data of the app through [AccountTeardown]. Device settings stay (7.11 step 6, 14.1 Nr. 12).
+ *
+ * Contract (B1): after [logout] returned, the database is closed and the Android side must restart the app process
+ * (the UI shows the setup again after the restart). [logout] throws [TeardownIncompleteException] when a step failed;
+ * the database is closed in that case too, the marker stays, the restart finishes the work at the next start, and
+ * [logout] may be called again.
+ *
+ * [logout] is serialised (a double tap runs it once), runs on [ioDispatcher], cannot be cancelled by the caller, stops a
+ * running setup flow first, and works even when the account or the credentials cannot be read.
  */
 class LogoutService(
     private val remote: AccountRemote,
@@ -32,41 +51,77 @@ class LogoutService(
     private val accounts: AccountRepository,
     private val credentials: CredentialStore,
     private val teardown: AccountTeardown,
+    private val settings: SettingsService,
+    private val setupFlow: SetupFlow? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val revokeTimeout: Duration = Duration.ofSeconds(5),
 ) {
-    /** The numbers for the warning dialog (7.11 step 1); the dialog is shown when [PendingChanges.total] is above 0. */
-    suspend fun pendingChangesForLogout(): PendingChanges =
-        withContext(store.ioDispatcher) {
+    private val mutex = Mutex()
+    private var finished: LogoutResult? = null
+
+    /**
+     * The numbers for the warning dialog (7.11 step 1); the dialog is shown when [PendingChanges.total] is above 0.
+     * After a teardown closed the database the answer is zero (no database access).
+     */
+    suspend fun pendingChangesForLogout(): PendingChanges {
+        if (teardown.databaseClosed) return PendingChanges(0, 0, 0)
+        return withContext(store.ioDispatcher) {
             val unsynced = store.database.calendarObjectQueries.unsyncedCount().executeAsOne().toInt()
             val rejected = store.database.calendarObjectQueries.rejectedCount().executeAsOne().toInt()
             val conflicts = store.database.conflictQueries.conflictCount().executeAsOne().toInt()
             PendingChanges(waiting = (unsynced - rejected - conflicts).coerceAtLeast(0), rejected = rejected, conflicts = conflicts)
         }
-
-    /**
-     * 7.11 steps 2 to 5: stops a running sync and the background work, revokes the app password if the server answers
-     * within 5 seconds (the result does not matter), removes alarm and notifications, credentials, running login, closes
-     * the database and deletes the files. Runs once the user confirmed; no further question.
-     */
-    suspend fun logout(): LogoutResult {
-        val account = accounts.account()
-        val creds = credentials.load()
-        teardown.stopBackgroundWork(awaitRun = true)
-        val base = account?.serverUrl ?: creds?.server
-        val revoked = if (base != null && creds != null) revoke(base, creds) else false
-        teardown.eraseLocalData()
-        return LogoutResult(revoked)
     }
 
-    private suspend fun revoke(base: String, creds: Credentials): Boolean =
-        withTimeoutOrNull(REVOKE_TIMEOUT.toMillis()) {
+    /**
+     * 7.11 steps 2 to 5: stops the setup flow and a running sync (inside a timeout), revokes the app password if the
+     * server answers within 5 seconds (the result does not matter, a failure sets the notice flag), removes alarm and
+     * notifications, closes the database, deletes the files, the running login and the credentials. Runs once the user
+     * confirmed; no further question.
+     * @throws TeardownIncompleteException when a step failed (see the class description).
+     */
+    suspend fun logout(): LogoutResult =
+        withContext(NonCancellable + ioDispatcher) {
+            mutex.withLock {
+                finished?.let { return@withLock it }
+                try {
+                    setupFlow?.abortForTeardown()
+                } catch (e: Exception) {
+                    // the flow only stops, a failure here must not keep the user logged in
+                }
+                val account = guarded { if (teardown.databaseClosed) null else accounts.account() }
+                val creds = guarded { credentials.load() }
+                var revoked = false
+                val report = teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true) {
+                    revoked = revoke(account?.serverUrl, creds)
+                    if (!revoked && (account != null || creds != null)) settings.setRevokeFailedNoticePending(true)
+                }
+                if (!report.complete) throw TeardownIncompleteException(report.failure)
+                LogoutResult(revoked).also { finished = it }
+            }
+        }
+
+    private inline fun <T> guarded(block: () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+
+    private suspend fun revoke(accountServer: String?, creds: Credentials?): Boolean {
+        if (creds == null) return false
+        // The app password goes only to the server it belongs to (7.12).
+        if (accountServer != null && accountServer != creds.server) return false
+        return withTimeoutOrNull(revokeTimeout.toMillis()) {
             try {
-                remote.appPassword(base, creds).revoke() is DavResult.Ok
-            } catch (e: IllegalArgumentException) {
+                remote.appPassword(creds.server, creds).revoke() is DavResult.Ok
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 false
             }
         } ?: false
-
-    private companion object {
-        val REVOKE_TIMEOUT: Duration = Duration.ofSeconds(5)
     }
 }

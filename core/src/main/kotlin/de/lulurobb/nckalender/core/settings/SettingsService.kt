@@ -70,8 +70,10 @@ class SettingsService(
         update { it.copy(syncInterval = value) }
     }
 
-    /** Hands the stored interval to the scheduler again, e.g. at app start (SY-06). */
-    fun applySyncInterval() = syncScheduler.setInterval(store.settings.value.syncInterval)
+    /** Hands the stored interval to the scheduler again, e.g. at app start (SY-06). Reads and calls under the same lock as [update], so a concurrent change cannot be overtaken. */
+    fun applySyncInterval() {
+        synchronized(lock) { syncScheduler.setInterval(store.settings.value.syncInterval) }
+    }
 
     /** AN-06. The day view is stored as month (see [CalendarView]). */
     fun setLastView(value: CalendarView) = update { it.copy(lastView = value) }
@@ -88,6 +90,12 @@ class SettingsService(
 
     /** 7.2: set after a remote wipe, cleared when the user has been told. */
     fun setWipeNoticePending(value: Boolean) = update { it.copy(wipeNoticePending = value) }
+
+    /** KO-06, 7.11: a logout or remote wipe has started (true) or is finished (false). Set first and removed last by the account teardown. */
+    fun setTeardownPending(value: Boolean) = update { it.copy(teardownPending = value) }
+
+    /** KO-06: the app password could not be revoked at logout, set until the setup screen has told the user once. */
+    fun setRevokeFailedNoticePending(value: Boolean) = update { it.copy(revokeFailedNoticePending = value) }
 
     /** The default duration of a new event (ES-04, GE-02, GE-08). */
     fun defaultDuration(): Duration = Duration.ofMinutes(store.settings.value.defaultDurationMinutes.toLong())

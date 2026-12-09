@@ -38,7 +38,7 @@ class SetupFlowTest {
     private fun DavResultOk(value: LoginPollResult) = de.lulurobb.nckalender.remote.http.DavResult.Ok(value)
 
     private suspend fun TestScope.setup(block: suspend AccountHarness.(SetupFlow, MutableList<SetupView>) -> Unit) {
-        AccountHarness().use { h ->
+        harness().use { h ->
             val flow = h.setupFlow(this)
             val views = recordViews(flow)
             h.block(flow, views)
@@ -153,7 +153,7 @@ class SetupFlowTest {
             val other = "https://nextcloud.example.org"
             status.result = ok(ServerStatus(other, "30.0.2", false, false, hostChanged = true))
             submit(flow, "cloud.example.org")
-            assertEquals(SetupView.EnterServer(other, null, false), flow.view.value)
+            assertEquals(SetupView.EnterServer(other, SetupError.HOST_CHANGED, false), flow.view.value, "the change is signalled")
             assertEquals(emptyList(), loginFlow.startCalls)
 
             status.result = ok(ServerStatus(other, "30.0.2", false, false, hostChanged = false))
@@ -276,10 +276,11 @@ class SetupFlowTest {
             flow.submitAddress("cloud.example.org")
             runCurrent()
             advanceTimeBy(10_000)
-            val before = loginFlow.polls.size
-            assertTrue(before >= 5)
+            assertTrue(loginFlow.polls.size >= 5)
 
             flow.onBackground()
+            runCurrent() // the command is queued on the flow's dispatcher
+            val before = loginFlow.polls.size
             advanceTimeBy(60_000)
             assertEquals(before, loginFlow.polls.size, "no polls while the app is not visible")
             assertIs<SetupView.WaitingForBrowser>(flow.view.value)
@@ -353,14 +354,14 @@ class SetupFlowTest {
             flow.start()
             loginFlow.pollScript += failed(RemoteFailure.Protocol(ProtocolIssue.ANSWER_LOST))
             submit(flow, "cloud.example.org")
-            assertEquals(SetupView.EnterServer(BASE, SetupError.UNEXPECTED_RESPONSE, false), flow.view.value)
-            assertTrue(flow.loginAnswerLost.value)
+            assertEquals(SetupView.EnterServer(BASE, SetupError.LOGIN_ANSWER_LOST, false), flow.view.value)
+            assertTrue(flow.deviceEntryMayRemain.value)
             assertNull(pendingLogins.load())
             assertNull(credentials.stored)
 
             loginFlow.pollScript += approved()
             submit(flow, "cloud.example.org")
-            assertFalse(flow.loginAnswerLost.value, "reset by the next attempt")
+            assertFalse(flow.deviceEntryMayRemain.value, "reset by the next attempt")
             assertEquals(SetupView.Done, flow.view.value)
         }
     }
@@ -372,7 +373,7 @@ class SetupFlowTest {
             loginFlow.pollScript += failed(RemoteFailure.Certificate)
             submit(flow, "cloud.example.org")
             assertEquals(SetupView.EnterServer(BASE, SetupError.CERTIFICATE, false), flow.view.value)
-            assertFalse(flow.loginAnswerLost.value)
+            assertFalse(flow.deviceEntryMayRemain.value)
             loginFlow.pollScript += failed(RemoteFailure.AuthInvalid)
             submit(flow, "cloud.example.org")
             assertEquals(SetupError.UNEXPECTED_RESPONSE, (flow.view.value as SetupView.EnterServer).error)
@@ -406,29 +407,34 @@ class SetupFlowTest {
             loginFlow.pollScript += approved()
             submit(flow, "cloud.example.org")
             assertEquals(SetupView.EnterServer(BASE, SetupError.UNREACHABLE, false), flow.view.value)
-            assertNotNull(credentials.stored)
+            assertNull(credentials.stored, "the credentials are not live before the discovery succeeded")
+            assertEquals(Credentials(BASE, "alice-login", "new-app-password"), pendingLogins.load()!!.candidate, "the candidate is kept for the retry")
             assertNull(accounts.account())
             assertEquals(1, loginFlow.startCalls.size)
 
             dav.principalHref = de.lulurobb.nckalender.remote.http.DavResult.Ok("/remote.php/dav/principals/users/alice/")
             submit(flow, "cloud.example.org")
             assertEquals(SetupView.Done, flow.view.value)
-            assertEquals(1, loginFlow.startCalls.size, "the stored app password was used, no second device entry")
+            assertEquals(1, loginFlow.startCalls.size, "the stored candidate was used, no second device entry")
+            assertEquals(1, loginFlow.polls.size, "the consumed token is not polled again")
             assertNotNull(accounts.account())
+            assertNull(pendingLogins.load())
+            assertEquals("new-app-password", credentials.stored!!.appPassword)
         }
     }
 
     @Test
-    fun `an interrupted setup is found again after a restart`() = runTest {
+    fun `an approved login is resumed from the candidate after a restart without any poll or second login`() = runTest {
         setup { flow, _ ->
-            credentials.save(Credentials(BASE, "alice-login", "stored-app-password"))
+            pendingLogins.save(PendingLogin(BASE, "$BASE/login/flow/abc", "consumed-token", T0.minus(Duration.ofMinutes(19)), "30.0.2", false, Credentials(BASE, "alice-login", "stored-candidate")))
             flow.start()
             advanceUntilIdle()
-            assertEquals(SetupView.EnterServer(BASE, null, false), flow.view.value, "the server of the credentials is prefilled")
-            submit(flow, BASE)
             assertEquals(SetupView.Done, flow.view.value)
+            assertEquals(emptyList(), loginFlow.polls)
             assertEquals(emptyList(), loginFlow.startCalls)
-            assertEquals("stored-app-password", credentials.stored!!.appPassword)
+            assertEquals("stored-candidate", credentials.stored!!.appPassword)
+            assertNull(pendingLogins.load())
+            assertNotNull(accounts.account())
         }
     }
 
@@ -439,8 +445,9 @@ class SetupFlowTest {
             dav.principalHref = failed(RemoteFailure.AuthInvalid)
             loginFlow.pollScript += approved()
             submit(flow, "cloud.example.org")
-            assertEquals(SetupError.UNEXPECTED_RESPONSE, (flow.view.value as SetupView.EnterServer).error)
+            assertEquals(SetupError.LOGIN_NOT_ACCEPTED, (flow.view.value as SetupView.EnterServer).error)
             assertNull(credentials.stored)
+            assertNull(pendingLogins.load(), "the useless candidate is forgotten")
         }
     }
 
@@ -504,8 +511,10 @@ class SetupFlowTest {
 
             assertEquals(SetupView.EnterServer(BASE, SetupError.OTHER_ACCOUNT, true), flow.view.value)
             assertTrue(views.none { it == SetupView.Done })
-            assertEquals("old-app-password", credentials.stored!!.appPassword, "the previous credentials are back")
+            assertEquals("old-app-password", credentials.stored!!.appPassword, "the working credentials were never touched")
             assertEquals("alice-login", credentials.stored!!.loginName)
+            assertEquals(emptyList(), credentials.saves)
+            assertNull(pendingLogins.load())
             val account = accounts.account()!!
             assertEquals("alice", account.userId)
             assertEquals(AccountState.AUTH_INVALID, account.state)
@@ -555,7 +564,7 @@ class SetupFlowTest {
             status.result = ok(ServerStatus("https://other.example.org", "30.0.2", false, false, hostChanged = true))
             flow.start(relogin = true)
             advanceUntilIdle()
-            assertEquals(SetupView.EnterServer(BASE, SetupError.UNEXPECTED_RESPONSE, true), flow.view.value)
+            assertEquals(SetupView.EnterServer(BASE, SetupError.HOST_CHANGED, true), flow.view.value)
             assertEquals(emptyList(), loginFlow.startCalls)
         }
     }
