@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -161,12 +162,14 @@ class CalendarAdminModel(
      *
      * Colour changes run one at a time behind the busy flag. Per calendar there is one waiting change: while a server
      * action runs, a new choice for the same calendar replaces it and is sent when the action is over (the latest wins).
-     * Picking the colour that is already shown (or already on its way) does nothing.
+     * Picking the colour the server already has (or that is already on its way) does nothing. A calendar without a server
+     * colour shows a palette colour; picking that one still sends it, so the server gets a colour.
      */
     fun pickColor(id: CalendarId, color: Int) {
         val current = current(id) ?: return
         if (!current.canChangeColor) return
-        if (sameRgb(pendingColorsFlow.value[id] ?: current.color, color)) return
+        val known = pendingColorsFlow.value[id] ?: platform.calendars.value.firstOrNull { it.id == id }?.serverColor
+        if (known != null && sameRgb(known, color)) return
         submitColor(id, color)
     }
 
@@ -178,15 +181,16 @@ class CalendarAdminModel(
     }
 
     private fun sendColor(id: CalendarId, color: Int) {
+        if (!scope.isActive) {
+            // A cancelled scope never starts the job: do not leave the busy flag and the pending colours behind.
+            resetColorState()
+            return
+        }
         scope.launch {
             val result = try {
                 platform.setCalendarServerColor(id, color and RGB)
             } catch (e: CancellationException) {
-                busyFlag.value = false
-                queuedColors.clear()
-                settleJobs.values.forEach { it.cancel() }
-                settleJobs.clear()
-                pendingColorsFlow.value = emptyMap()
+                resetColorState()
                 throw e
             } catch (_: Exception) {
                 CalendarActionResult.FAILED
@@ -195,6 +199,7 @@ class CalendarAdminModel(
             try {
                 afterColor(id, color, result)
             } catch (e: CancellationException) {
+                resetColorState()
                 throw e
             } catch (_: Exception) {
                 // A platform write failed after the call: do not leave the colour of this calendar pending.
@@ -203,6 +208,15 @@ class CalendarAdminModel(
                 drainQueuedColors()
             }
         }
+    }
+
+    /** After a cancellation: no busy flag, no waiting pick, no pending colour and no settle job stays. */
+    private fun resetColorState() {
+        busyFlag.value = false
+        queuedColors.clear()
+        settleJobs.values.forEach { it.cancel() }
+        settleJobs.clear()
+        pendingColorsFlow.value = emptyMap()
     }
 
     /** What follows a finished colour call: the next change of that calendar, or the prompt on a failure. */
@@ -256,7 +270,7 @@ class CalendarAdminModel(
                         list.firstOrNull { it.id == id }?.let { sameRgb(it.color, target) } ?: true
                     }
                 }
-                if (pendingColorsFlow.value[id] == target) setPending(id, null)
+                if (pendingColorsFlow.value[id]?.let { sameRgb(it, target) } == true) setPending(id, null)
             } finally {
                 settleJobs.remove(id, coroutineContext[Job])
             }

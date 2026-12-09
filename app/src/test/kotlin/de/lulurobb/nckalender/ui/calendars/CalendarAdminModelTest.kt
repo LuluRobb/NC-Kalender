@@ -360,6 +360,40 @@ class CalendarAdminModelTest {
     }
 
     @Test
+    fun `a calendar without a server colour still sends the palette colour it shows`() = withModel { e ->
+        e.platform.calendars.value = e.platform.calendars.value + testCalendar(9, "Neu", serverColor = null, color = CalendarPalette.COLORS[3])
+
+        e.model.pickColor(CalendarId(9), CalendarPalette.COLORS[3])
+
+        assertEquals(listOf("serverColor:9"), e.platform.calendarActions)
+        assertEquals(rgb(CalendarPalette.COLORS[3]), rgb(e.calendar(9).serverColor!!))
+        e.model.pickColor(CalendarId(9), CalendarPalette.COLORS[3])
+        assertEquals(1, e.platform.calendarActions.size, "now the server has it")
+    }
+
+    @Test
+    fun `a cancellation right after the call leaves no busy flag and no pending colour`() = withModel { e ->
+        val job = kotlinx.coroutines.Job(backgroundScope.coroutineContext[kotlinx.coroutines.Job])
+        val cancelling = object : AppPlatform by e.platform {
+            override suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult {
+                val result = e.platform.setCalendarServerColor(id, color)
+                job.cancel()
+                return result
+            }
+        }
+        val model = CalendarAdminModel(cancelling, e.controller, kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + job))
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5])
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[6])
+        gate.complete(Unit)
+
+        assertFalse(model.busy.value)
+        assertTrue(model.pendingColors.value.isEmpty())
+    }
+
+    @Test
     fun `a pick on a calendar without colour change does nothing`() = withModel { e ->
         e.platform.calendars.value = e.platform.calendars.value + testCalendar(4, "Geburtstage", readOnly = true)
         for (id in listOf(4L, 99L)) {
