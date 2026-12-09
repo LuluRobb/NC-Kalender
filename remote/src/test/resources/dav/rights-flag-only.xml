@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<d:multistatus xmlns:d="DAV:" xmlns:oc="{{OC}}">
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
  <d:response>
   <d:href>/remote.php/dav/calendars/alice/x/</d:href>
   <d:propstat><d:prop><oc:read-only>0</oc:read-only></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>

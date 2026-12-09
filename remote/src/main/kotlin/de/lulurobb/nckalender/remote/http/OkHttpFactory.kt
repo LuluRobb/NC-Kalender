@@ -8,8 +8,9 @@ import okhttp3.OkHttpClient
  * Builds the OkHttp clients of this module from one base, so that they share one connection pool and one
  * dispatcher (architektur 7.1, 7.12).
  *
- * All clients: no automatic redirects (see [perform]), https only (guard interceptor and connection specs that
- * contain TLS specs only), one User-Agent, no cookies, no cache. The Nextcloud client adds Basic authentication and
+ * All clients: no automatic redirects (see [perform]), https only (guard interceptor and connection specs: the modern TLS
+ * spec only, which excludes TLS 1.0 and 1.1 and every cleartext spec), one User-Agent, no cookies, no cache. The Nextcloud
+ * client adds Basic authentication and
  * refuses every other origin. The GitHub client has no authentication, a host allow list and a reduced User-Agent
  * (app name and version only, no device data).
  *
@@ -21,7 +22,7 @@ internal class OkHttpFactory(base: OkHttpClient, private val userAgent: String, 
     private val shared: OkHttpClient = base.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS))
+        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
         .addInterceptor(HttpsOnlyInterceptor)
         .build()
 

@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<d:multistatus xmlns:d="DAV:" xmlns:s="{{SABRE}}" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="{{CS}}" xmlns:nc="{{NC}}" xmlns:oc="{{OC}}" xmlns:x1="{{IC}}">
+<d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:nc="http://nextcloud.com/ns" xmlns:oc="http://owncloud.org/ns" xmlns:x1="http://apple.com/ns/ical/">
  <d:response>
   <d:href>/remote.php/dav/calendars/alice/</d:href>
   <d:propstat>
@@ -17,7 +17,7 @@
    <d:prop>
     <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
     <d:displayname>Personal</d:displayname>
-    <cs:getctag>{{SYNC}}42</cs:getctag>
+    <cs:getctag>http://sabre.io/ns/sync/42</cs:getctag>
     <s:sync-token>42</s:sync-token>
     <cal:supported-calendar-component-set><cal:comp name="VEVENT"/><cal:comp name="VTODO"/></cal:supported-calendar-component-set>
     <x1:calendar-color>#0082C9</x1:calendar-color>
@@ -43,7 +43,7 @@
    <d:prop>
     <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
     <d:displayname>Work (Bob Example)</d:displayname>
-    <cs:getctag>{{SYNC}}7</cs:getctag>
+    <cs:getctag>http://sabre.io/ns/sync/7</cs:getctag>
     <s:sync-token>7</s:sync-token>
     <cal:supported-calendar-component-set><cal:comp name="VEVENT"/></cal:supported-calendar-component-set>
     <x1:calendar-color>#795548FF</x1:calendar-color>
@@ -65,7 +65,7 @@
    <d:prop>
     <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
     <d:displayname>Team (Carol Example)</d:displayname>
-    <cs:getctag>{{SYNC}}9</cs:getctag>
+    <cs:getctag>http://sabre.io/ns/sync/9</cs:getctag>
     <s:sync-token>9</s:sync-token>
     <cal:supported-calendar-component-set><cal:comp name="VEVENT"/><cal:comp name="VTODO"/></cal:supported-calendar-component-set>
     <d:current-user-privilege-set>
@@ -88,7 +88,7 @@
    <d:prop>
     <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
     <d:displayname>Contact birthdays</d:displayname>
-    <cs:getctag>{{SYNC}}3</cs:getctag>
+    <cs:getctag>http://sabre.io/ns/sync/3</cs:getctag>
     <s:sync-token>3</s:sync-token>
     <cal:supported-calendar-component-set><cal:comp name="VEVENT"/></cal:supported-calendar-component-set>
     <x1:calendar-color>#not-a-color</x1:calendar-color>

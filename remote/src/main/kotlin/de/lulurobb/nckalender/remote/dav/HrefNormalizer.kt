@@ -13,17 +13,30 @@ import java.io.ByteArrayOutputStream
  * server); the path is split at `/`; each segment is percent-decoded to bytes and encoded again byte by byte,
  * leaving only the RFC 3986 unreserved characters (letters, digits, `-`, `.`, `_`, `~`) as they are and writing
  * everything else as `%XX` with upper-case hex digits. A trailing slash stays (collections). Invalid percent
- * sequences are kept as data (`%` becomes `%25`). The segments `.` and `..` are not interpreted here.
+ * sequences are kept as data (`%` becomes `%25`). The segments `.` and `..` are refused, see [normalizeOrNull].
  */
 object HrefNormalizer {
 
     private const val HEX = "0123456789ABCDEF"
 
-    fun normalize(href: String): String {
+    /**
+     * The canonical form. Throws [IllegalArgumentException] (fixed message) for an href with a `.` or `..` segment, also
+     * when it is written as `%2E%2E`: OkHttp would resolve such a segment and the client would request another path with
+     * credentials, and two keys could name one address. Use [normalizeOrNull] for hrefs that come from a server.
+     */
+    fun normalize(href: String): String =
+        normalizeOrNull(href) ?: throw IllegalArgumentException("href with a dot segment")
+
+    /** The canonical form, or null for an href with a `.` or `..` segment. */
+    fun normalizeOrNull(href: String): String? {
         val path = pathOf(href.trim())
-        val segments = path.split('/')
-        return segments.joinToString("/") { encodeSegment(it) }.let { if (it.startsWith("/")) it else "/$it" }
+        val segments = path.split('/').map { encodeSegment(it) }
+        if (segments.any { it == "." || it == ".." }) return null
+        return segments.joinToString("/").let { if (it.startsWith("/")) it else "/$it" }
     }
+
+    /** A collection href: canonical, with a trailing slash. */
+    fun asCollection(normalized: String): String = if (normalized.endsWith("/")) normalized else "$normalized/"
 
     /** The same address without a trailing slash, for comparing a collection href with others. */
     fun withoutTrailingSlash(normalized: String): String = if (normalized.length > 1) normalized.trimEnd('/') else normalized

@@ -9,9 +9,9 @@ import de.lulurobb.nckalender.remote.xml.DavNs
 import de.lulurobb.nckalender.remote.xml.DavResponse
 import de.lulurobb.nckalender.remote.xml.Multistatus
 import de.lulurobb.nckalender.remote.xml.MultistatusReader
+import de.lulurobb.nckalender.remote.xml.TooLargeException
 import de.lulurobb.nckalender.remote.xml.XmlElement
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
-import de.lulurobb.nckalender.remote.xml.readRootElement
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -20,11 +20,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.xmlpull.v1.XmlPullParserException
 
+/** Carries a [RemoteFailure] out of a parser callback or a helper. No message, no stack trace, no content (SE-02). */
+internal class DavAbort(val failure: RemoteFailure) : RuntimeException(null, null, false, false)
+
 /**
  * OkHttp implementation of [DavClient]. Built by `RemoteApiFactory.davClient` with a client that carries Basic
  * authentication for the account's server. Redirects are never followed (7.12): they give `Protocol(UNEXPECTED_REDIRECT)`.
  *
  * Requests run one after the other (7.1), the caller sees to that. Nothing of an answer body ends up in a failure (SE-02).
+ * Memory: answers are read one `DAV:response` at a time with the limits of [MultistatusReader] (worst case about 40 MB for
+ * one answer), single objects are read up to [DavClient.MAX_OBJECT_BYTES].
  */
 internal class OkHttpDavClient(
     private val client: OkHttpClient,
@@ -36,21 +41,35 @@ internal class OkHttpDavClient(
     private val origin: HttpUrl = base.newBuilder().encodedPath("/").query(null).fragment(null).build()
     private val davRoot: HttpUrl = base.newBuilder().query(null).fragment(null).addPathSegments("remote.php/dav/").build()
 
-    private fun urlOf(href: String): HttpUrl = origin.newBuilder().encodedPath(HrefNormalizer.normalize(href)).build()
+    /** Canonical href, or a [DavAbort] with `Protocol(INVALID_HREF)` for a dot segment. */
+    private fun canon(href: String): String =
+        HrefNormalizer.normalizeOrNull(href) ?: throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.INVALID_HREF))
+
+    private fun urlOf(href: String): HttpUrl = origin.newBuilder().encodedPath(canon(href)).build()
+
+    /** The canonical href without trailing slash, to compare collections. */
+    private fun key(href: String): String = HrefNormalizer.withoutTrailingSlash(canon(href))
 
     private fun failed(issue: String) = DavResult.Failed(RemoteFailure.Protocol(issue))
 
-    // ---- discovery ----
-
-    override suspend fun currentUserPrincipal(): DavResult<String> =
-        propfind(davRoot, 0, DavRequests.currentUserPrincipal) { ms ->
-            val href = ms.responses.firstNotNullOfOrNull {
-                it.property(DavNs.DAV, "current-user-principal")?.hrefText
-            } ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
-            DavResult.Ok(HrefNormalizer.normalize(href))
+    private inline fun <T> guarded(block: () -> DavResult<T>): DavResult<T> =
+        try {
+            block()
+        } catch (abort: DavAbort) {
+            DavResult.Failed(abort.failure)
         }
 
-    override suspend fun principal(principalHref: String): DavResult<PrincipalInfo> =
+    // ---- discovery ----
+
+    override suspend fun currentUserPrincipal(): DavResult<String> = guarded {
+        propfind(davRoot, 0, DavRequests.currentUserPrincipal) { ms ->
+            val href = ms.responses.firstNotNullOfOrNull { it.property(DavNs.DAV, "current-user-principal")?.hrefText }
+                ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
+            DavResult.Ok(HrefNormalizer.asCollection(canon(href)))
+        }
+    }
+
+    override suspend fun principal(principalHref: String): DavResult<PrincipalInfo> = guarded {
         propfind(urlOf(principalHref), 0, DavRequests.principal) { ms ->
             val home = ms.responses.firstNotNullOfOrNull { it.property(DavNs.CALDAV, "calendar-home-set")?.hrefText }
                 ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
@@ -63,136 +82,246 @@ internal class OkHttpDavClient(
                 .orEmpty()
             DavResult.Ok(
                 PrincipalInfo(
-                    homeHref = HrefNormalizer.normalize(home),
+                    homeHref = HrefNormalizer.asCollection(canon(home)),
                     displayName = first?.property(DavNs.DAV, "displayname")?.trimmedText,
                     defaultCalendarHref = first?.property(DavNs.CALDAV, "schedule-default-calendar-URL")
-                        ?.hrefText?.let(HrefNormalizer::normalize),
+                        ?.hrefText?.let { HrefNormalizer.asCollection(canon(it)) },
                     userAddresses = addresses,
                 ),
             )
         }
+    }
 
-    override suspend fun calendars(homeHref: String): DavResult<CalendarListing> =
+    override suspend fun calendars(homeHref: String): DavResult<CalendarListing> = guarded {
+        val home = key(homeHref)
         propfind(urlOf(homeHref), 1, DavRequests.calendarList) { ms ->
-            val home = HrefNormalizer.withoutTrailingSlash(HrefNormalizer.normalize(homeHref))
             var homeIncluded = false
             var serverError = false
+            var unreadable = false
             val calendars = ArrayList<RemoteCalendar>()
             for (response in ms.responses) {
                 if (response.hasServerError) serverError = true
-                val href = HrefNormalizer.withoutTrailingSlash(HrefNormalizer.normalize(response.href))
-                if (href == home) {
-                    homeIncluded = response.status?.let { it in 200..299 } ?: response.propstats.any { it.ok }
-                } else if (!response.isNotFound && CalendarParsing.isCalendar(response)) {
-                    calendars += CalendarParsing.calendar(response)
+                val href = canon(response.href)
+                when {
+                    HrefNormalizer.withoutTrailingSlash(href) == home ->
+                        homeIncluded = response.status?.let { it in 200..299 } ?: response.propstats.any { it.ok }
+                    response.isNotFound -> Unit // gone
+                    response.status != null && response.status !in 200..299 -> unreadable = true
+                    response.property(DavNs.DAV, "resourcetype") == null -> unreadable = true
+                    CalendarParsing.isCalendar(response) -> calendars += CalendarParsing.calendar(response, href)
                 }
             }
-            DavResult.Ok(CalendarListing(calendars, homeIncluded, serverError))
+            DavResult.Ok(CalendarListing(calendars, homeIncluded, serverError, unreadable))
         }
+    }
 
-    override suspend fun calendarRights(calendarHref: String): DavResult<RemoteRights> =
+    override suspend fun calendarRights(calendarHref: String): DavResult<RemoteRights> = guarded {
         propfind(urlOf(calendarHref), 0, DavRequests.rights) { ms ->
             val response = ms.responses.firstOrNull() ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
             if (response.isNotFound) return@propfind DavResult.Failed(RemoteFailure.NotFound)
             DavResult.Ok(CalendarParsing.rights(CalendarParsing.privileges(response), CalendarParsing.readOnlyFlag(response)))
         }
+    }
 
     // ---- sync ----
 
-    override suspend fun syncCollection(calendarHref: String, syncToken: String?): DavResult<SyncDelta> {
-        val collection = HrefNormalizer.withoutTrailingSlash(HrefNormalizer.normalize(calendarHref))
-        val request = xmlRequest(urlOf(calendarHref), "REPORT", 0, DavRequests.syncCollection(syncToken))
-        return client.perform(request) { response ->
-            if (response.code != 207) return@perform reportError(response)
-            val ms = readMultistatus(response) ?: return@perform failed(ProtocolIssue.UNREADABLE)
+    /** What one entry of a sync-collection or calendar-query answer means. Throws [DavAbort] for a broken entry. */
+    private sealed interface Entry {
+        class Gone(val href: String) : Entry
+        class Changed(val item: HrefEtag) : Entry
+        data object Skip : Entry
+    }
 
-            if (ms.responses.any { r -> r.status == 507 || r.propstats.any { it.status == 507 } }) {
-                return@perform failed(ProtocolIssue.TRUNCATED)
-            }
-            ms.responses.firstOrNull { it.hasServerError }?.let { bad ->
-                val status = bad.status?.takeIf { it >= 500 } ?: bad.propstats.first { it.status >= 500 }.status
-                return@perform DavResult.Failed(RemoteFailure.ServerError(status))
-            }
-            val token = ms.syncToken ?: return@perform failed(ProtocolIssue.MISSING_FIELD)
+    /**
+     * A deletion is a response-level 404 and nothing else. Every other entry needs a 2xx propstat with an ETag, else the
+     * call fails: a gap must never turn into a deletion or into a silently skipped change (M3). Every href must lie
+     * under the collection.
+     */
+    private fun classifyEntry(r: DavResponse, collection: String): Entry {
+        if (r.status == 507 || r.propstats.any { it.status == 507 }) throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.TRUNCATED))
+        val href = canon(r.href)
+        if (HrefNormalizer.withoutTrailingSlash(href) == collection) return Entry.Skip
+        if (!href.startsWith("$collection/")) throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.FOREIGN_HREF))
+        if (r.status == 404) return Entry.Gone(href)
+        if (r.hasServerError) {
+            val status = r.status?.takeIf { it >= 500 } ?: r.propstats.first { it.status >= 500 }.status
+            throw DavAbort(RemoteFailure.ServerError(status))
+        }
+        val etag = r.property(DavNs.DAV, "getetag")?.trimmedText
+            ?: throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.MISSING_FIELD))
+        return Entry.Changed(HrefEtag(href, etag))
+    }
+
+    override suspend fun syncCollection(calendarHref: String, syncToken: String?): DavResult<SyncDelta> = guarded {
+        val collection = key(calendarHref)
+        val request = xmlRequest(urlOf(calendarHref), "REPORT", 0, DavRequests.syncCollection(syncToken))
+        client.perform(request) { response ->
+            if (response.code != 207) return@perform reportFailure(response)
             val changed = ArrayList<HrefEtag>()
             val deleted = ArrayList<String>()
-            for (r in ms.responses) {
-                val href = HrefNormalizer.normalize(r.href)
-                if (HrefNormalizer.withoutTrailingSlash(href) == collection) continue
-                when {
-                    r.isNotFound -> deleted += href
-                    else -> {
-                        val etag = r.property(DavNs.DAV, "getetag")?.trimmedText
-                            ?: if (r.propstats.any { it.ok } || r.status in 200..299) {
-                                return@perform failed(ProtocolIssue.MISSING_FIELD)
-                            } else {
-                                continue
-                            }
-                        changed += HrefEtag(href, etag)
-                    }
+            val read = streamMultistatus(response) { r ->
+                when (val entry = classifyEntry(r, collection)) {
+                    is Entry.Changed -> changed += entry.item
+                    is Entry.Gone -> deleted += entry.href
+                    Entry.Skip -> Unit
                 }
             }
-            DavResult.Ok(SyncDelta(changed, deleted, token))
+            when (read) {
+                is DavResult.Failed -> read
+                is DavResult.Ok -> read.value?.let { DavResult.Ok(SyncDelta(changed, deleted, it)) }
+                    ?: failed(ProtocolIssue.MISSING_FIELD)
+            }
         }
     }
 
-    override suspend fun objectEtags(calendarHref: String): DavResult<List<HrefEtag>> {
-        val collection = HrefNormalizer.withoutTrailingSlash(HrefNormalizer.normalize(calendarHref))
+    override suspend fun objectEtags(calendarHref: String): DavResult<List<HrefEtag>> = guarded {
+        val collection = key(calendarHref)
         val request = xmlRequest(urlOf(calendarHref), "REPORT", 1, DavRequests.calendarQueryEtags)
-        return multistatusCall(request) { ms ->
+        client.perform(request) { response ->
+            if (response.code != 207) return@perform reportFailure(response)
             val list = ArrayList<HrefEtag>()
-            for (r in ms.responses) {
-                val href = HrefNormalizer.normalize(r.href)
-                if (HrefNormalizer.withoutTrailingSlash(href) == collection || r.isNotFound) continue
-                val etag = r.property(DavNs.DAV, "getetag")?.trimmedText
-                if (etag == null) {
-                    if (r.propstats.any { it.ok }) return@multistatusCall failed(ProtocolIssue.MISSING_FIELD)
-                    continue
+            val read = streamMultistatus(response) { r ->
+                when (val entry = classifyEntry(r, collection)) {
+                    is Entry.Changed -> list += entry.item
+                    is Entry.Gone, Entry.Skip -> Unit
                 }
-                list += HrefEtag(href, etag)
             }
-            DavResult.Ok(list)
+            when (read) {
+                is DavResult.Failed -> read
+                is DavResult.Ok -> DavResult.Ok(list)
+            }
         }
     }
 
-    override suspend fun multiget(calendarHref: String, hrefs: List<String>): DavResult<List<FetchedObject>> {
-        val wanted = LinkedHashSet<String>().apply { hrefs.forEach { add(HrefNormalizer.normalize(it)) } }
-        val found = HashMap<String, FetchedObject>()
+    // ---- multiget ----
+
+    /** Answer of one multiget request: entries that are settled, and hrefs whose data must be fetched with GET. */
+    private class BatchAnswer(val entries: Map<String, MultigetEntry>, val refetch: List<String>)
+
+    /** Run state of one [multiget] call. */
+    private class FetchState {
+        val out = LinkedHashMap<String, MultigetEntry>()
+        var singlesLeft = DavClient.MAX_SINGLE_FETCHES
+    }
+
+    override suspend fun multiget(calendarHref: String, hrefs: List<String>): DavResult<List<MultigetEntry>> = guarded {
+        val collection = key(calendarHref)
+        val wanted = LinkedHashSet<String>()
+        for (href in hrefs) {
+            val normalized = canon(href)
+            if (!normalized.startsWith("$collection/") || normalized.endsWith("/")) return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+            wanted += normalized
+        }
+        val state = FetchState()
         for (batch in wanted.chunked(DavClient.MULTIGET_BATCH)) {
-            val request = xmlRequest(urlOf(calendarHref), "REPORT", 1, DavRequests.multiget(batch))
-            val result = multistatusCall(request) { ms ->
-                val objects = ArrayList<FetchedObject>()
-                for (r in ms.responses) {
-                    val href = HrefNormalizer.normalize(r.href)
-                    if (r.isNotFound) {
-                        objects += FetchedObject(href, null, null)
-                        continue
-                    }
-                    val data = r.property(DavNs.CALDAV, "calendar-data")
-                        ?: return@multistatusCall failed(ProtocolIssue.MISSING_FIELD)
-                    objects += FetchedObject(href, r.property(DavNs.DAV, "getetag")?.trimmedText, data.text.toByteArray(Charsets.UTF_8))
-                }
-                DavResult.Ok(objects)
-            }
-            when (result) {
-                is DavResult.Failed -> return result
-                is DavResult.Ok -> result.value.forEach { found[it.href] = it }
-            }
+            fetchBatch(calendarHref, batch, state)?.let { return@guarded DavResult.Failed(it) }
         }
-        return DavResult.Ok(wanted.map { found[it] ?: FetchedObject(it, null, null) })
+        DavResult.Ok(wanted.map { state.out[it] ?: MultigetEntry.Unknown(it) })
     }
 
-    override suspend fun get(href: String): DavResult<FetchedObject?> {
-        val normalized = HrefNormalizer.normalize(href)
+    /** Returns a run-level failure, or null when every href of [batch] has been dealt with. */
+    private suspend fun fetchBatch(calendarHref: String, batch: List<String>, state: FetchState): RemoteFailure? {
+        when (val answer = multigetRequest(calendarHref, batch)) {
+            is DavResult.Failed -> {
+                if (!answer.failure.isDocumentProblem()) return answer.failure
+                if (batch.size == 1) return fetchSingle(batch[0], state)
+                val middle = batch.size / 2
+                fetchBatch(calendarHref, batch.subList(0, middle), state)?.let { return it }
+                return fetchBatch(calendarHref, batch.subList(middle, batch.size), state)
+            }
+            is DavResult.Ok -> {
+                state.out += answer.value.entries
+                for (href in answer.value.refetch) {
+                    if (state.singlesLeft > 0) {
+                        state.singlesLeft--
+                        fetchSingle(href, state)?.let { return it }
+                    } else {
+                        state.out[href] = MultigetEntry.Failed(href, RemoteFailure.Protocol(ProtocolIssue.ENCODING))
+                    }
+                }
+                for (href in batch) {
+                    if (href in state.out || href in answer.value.refetch) continue
+                    // No entry in the answer: ask for this object alone, within the limit. Else it stays Unknown.
+                    if (state.singlesLeft <= 0) continue
+                    state.singlesLeft--
+                    fetchSingle(href, state)?.let { return it }
+                }
+                return null
+            }
+        }
+    }
+
+    /** One object through GET. A document problem fails this object only, any other failure the whole call. */
+    private suspend fun fetchSingle(href: String, state: FetchState): RemoteFailure? {
+        when (val fetched = get(href)) {
+            is DavResult.Ok -> {
+                val value = fetched.value
+                state.out[href] = if (value == null) MultigetEntry.NotFound(href) else MultigetEntry.Found(value)
+                return null
+            }
+            is DavResult.Failed -> {
+                if (!fetched.failure.isDocumentProblem()) return fetched.failure
+                state.out[href] = MultigetEntry.Failed(href, fetched.failure)
+                return null
+            }
+        }
+    }
+
+    private suspend fun multigetRequest(calendarHref: String, batch: List<String>): DavResult<BatchAnswer> = guarded {
+        val wanted = batch.toSet()
+        val request = xmlRequest(urlOf(calendarHref), "REPORT", 1, DavRequests.multiget(batch))
+        client.perform(request) { response ->
+            if (response.code != 207) return@perform reportFailure(response)
+            val entries = HashMap<String, MultigetEntry>()
+            val refetch = ArrayList<String>()
+            val read = streamMultistatus(response) { r ->
+                if (r.status == 507 || r.propstats.any { it.status == 507 }) {
+                    throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.TRUNCATED))
+                }
+                val href = canon(r.href)
+                if (href !in wanted) throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.FOREIGN_HREF))
+                if (r.status == 404) {
+                    entries[href] = MultigetEntry.NotFound(href)
+                    return@streamMultistatus
+                }
+                if (r.hasServerError) {
+                    val status = r.status?.takeIf { it >= 500 } ?: r.propstats.first { it.status >= 500 }.status
+                    throw DavAbort(RemoteFailure.ServerError(status))
+                }
+                val data = r.property(DavNs.CALDAV, "calendar-data")
+                    ?: throw DavAbort(RemoteFailure.Protocol(ProtocolIssue.MISSING_FIELD))
+                val text = data.text
+                if (text.indexOf('\uFFFD') >= 0) {
+                    // A character that was split by a fold is gone for good in the decoded text: GET gives the raw bytes.
+                    refetch += href
+                } else {
+                    val etag = r.property(DavNs.DAV, "getetag")?.trimmedText
+                    entries[href] = MultigetEntry.Found(FetchedObject(href, etag, text.toByteArray(Charsets.UTF_8)))
+                }
+            }
+            when (read) {
+                is DavResult.Failed -> read
+                is DavResult.Ok -> DavResult.Ok(BatchAnswer(entries, refetch))
+            }
+        }
+    }
+
+    // ---- GET ----
+
+    override suspend fun get(href: String): DavResult<FetchedObject?> = guarded {
+        val normalized = canon(href)
         val request = Request.Builder().url(urlOf(normalized)).get().header("Accept", "text/calendar").build()
-        return client.perform(request) { response ->
+        client.perform(request) { response ->
             when {
                 response.code == 404 -> DavResult.Ok(null)
-                response.code != 200 -> DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
+                response.code != 200 -> DavResult.Failed(
+                    if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response),
+                )
+                response.body.contentLength() > DavClient.MAX_OBJECT_BYTES -> failed(ProtocolIssue.TOO_LARGE)
                 else -> {
-                    val body = response.peekBody(MAX_OBJECT_BYTES + 1).bytes()
-                    if (body.size > MAX_OBJECT_BYTES) {
-                        failed(ProtocolIssue.UNREADABLE)
+                    val body = response.peekBody(DavClient.MAX_OBJECT_BYTES + 1).bytes()
+                    if (body.size > DavClient.MAX_OBJECT_BYTES) {
+                        failed(ProtocolIssue.TOO_LARGE)
                     } else {
                         DavResult.Ok(FetchedObject(normalized, EtagRules.usableHeader(response.header("ETag")), body))
                     }
@@ -208,11 +337,11 @@ internal class OkHttpDavClient(
         ics: String,
         precondition: Precondition,
         suppressScheduling: Boolean,
-    ): DavResult<PutOutcome> {
+    ): DavResult<PutOutcome> = guarded {
         val matchHeader = when (precondition) {
             Precondition.CreateOnly -> "If-None-Match" to "*"
             is Precondition.IfMatch -> {
-                if (!EtagRules.sendable(precondition.etag)) return failed(ProtocolIssue.INVALID_REQUEST)
+                if (!EtagRules.sendable(precondition.etag)) return@guarded unsendableEtag()
                 "If-Match" to precondition.etag
             }
         }
@@ -221,28 +350,31 @@ internal class OkHttpDavClient(
             .put(ics.toRequestBody(CALENDAR))
             .header(matchHeader.first, matchHeader.second)
         if (suppressScheduling) builder.header("x-nc-scheduling", "false")
-        return client.perform(builder.build()) { response ->
-            when (response.code) {
-                200, 201, 204 -> DavResult.Ok(PutOutcome.Stored(EtagRules.usableHeader(response.header("ETag"))))
-                412 -> DavResult.Ok(PutOutcome.PreconditionFailed)
-                409 -> uidConflict(response)?.let { DavResult.Ok(it) } ?: DavResult.Failed(RemoteFailure.Rejected(409))
-                else -> DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
+        client.perform(builder.build()) { response ->
+            when {
+                response.isSuccessful -> DavResult.Ok(PutOutcome.Stored(EtagRules.usableHeader(response.header("ETag"))))
+                response.code == 412 -> DavResult.Ok(PutOutcome.PreconditionFailed)
+                response.code == 409 -> uidConflict(response)?.let { DavResult.Ok(it) } ?: DavResult.Failed(RemoteFailure.Rejected(409))
+                else -> DavResult.Failed(failureOf(response))
             }
         }
     }
 
-    override suspend fun delete(href: String, etag: String): DavResult<DeleteOutcome> {
-        if (!EtagRules.sendable(etag)) return failed(ProtocolIssue.INVALID_REQUEST)
+    override suspend fun delete(href: String, etag: String): DavResult<DeleteOutcome> = guarded {
+        if (!EtagRules.sendable(etag)) return@guarded unsendableEtag()
         val request = Request.Builder().url(urlOf(href)).delete().header("If-Match", etag).build()
-        return client.perform(request) { response ->
-            when (response.code) {
-                200, 204 -> DavResult.Ok(DeleteOutcome.Deleted)
-                404 -> DavResult.Ok(DeleteOutcome.NotFound)
-                412 -> DavResult.Ok(DeleteOutcome.PreconditionFailed)
-                else -> DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
+        client.perform(request) { response ->
+            when {
+                response.code == 404 -> DavResult.Ok(DeleteOutcome.NotFound)
+                response.code == 412 -> DavResult.Ok(DeleteOutcome.PreconditionFailed)
+                response.isSuccessful -> DavResult.Ok(DeleteOutcome.Deleted)
+                else -> DavResult.Failed(failureOf(response))
             }
         }
     }
+
+    /** A stored ETag that cannot go into a header: this one object cannot be written, the run goes on (per-object failure). */
+    private fun unsendableEtag() = DavResult.Failed(RemoteFailure.Rejected(400))
 
     // ---- helpers ----
 
@@ -255,45 +387,62 @@ internal class OkHttpDavClient(
         depth: Int,
         body: String,
         onOk: (Multistatus) -> DavResult<T>,
-    ): DavResult<T> = multistatusCall(xmlRequest(url, "PROPFIND", depth, body), onOk)
-
-    /** Runs a request that must answer 207; any other status is classified, an unreadable body is a protocol failure. */
-    private suspend fun <T> multistatusCall(request: Request, onOk: (Multistatus) -> DavResult<T>): DavResult<T> =
-        client.perform(request) { response ->
+    ): DavResult<T> =
+        client.perform(xmlRequest(url, "PROPFIND", depth, body)) { response ->
             if (response.code != 207) {
                 DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
             } else {
-                readMultistatus(response)?.let(onOk) ?: failed(ProtocolIssue.UNREADABLE)
+                val all = ArrayList<DavResponse>()
+                when (val read = streamMultistatus(response) { all += it }) {
+                    is DavResult.Failed -> read
+                    is DavResult.Ok -> onOk(Multistatus(all, read.value))
+                }
             }
         }
 
-    /** Null if the XML cannot be read. I/O errors propagate and are classified by the caller. */
-    private fun readMultistatus(response: Response): Multistatus? = try {
-        MultistatusReader.read(xml.newParser(), LimitedInputStream(response.body.byteStream(), MAX_XML_BYTES))
+    /**
+     * Feeds the responses of a 207 body to [sink] one by one and returns the `DAV:sync-token` (or null). A [DavAbort] from
+     * the sink is the failure of the call. Unreadable or incomplete XML is `UNREADABLE`, limits give `TOO_LARGE`.
+     * I/O errors propagate and are classified by [perform].
+     */
+    private fun streamMultistatus(response: Response, sink: (DavResponse) -> Unit): DavResult<String?> = try {
+        DavResult.Ok(MultistatusReader.read(xml.newParser(), LimitedInputStream(response.body.byteStream(), MAX_XML_BYTES), sink))
+    } catch (abort: DavAbort) {
+        DavResult.Failed(abort.failure)
+    } catch (_: AnswerTooLargeException) {
+        failed(ProtocolIssue.TOO_LARGE)
+    } catch (_: TooLargeException) {
+        failed(ProtocolIssue.TOO_LARGE)
     } catch (_: XmlPullParserException) {
-        null
+        failed(ProtocolIssue.UNREADABLE)
     } catch (_: RuntimeException) {
-        null
+        failed(ProtocolIssue.UNREADABLE)
     }
 
     /** The XML error body of a failed answer (small), or null if there is none or it is unreadable. */
     private fun readError(response: Response): XmlElement? = try {
-        readRootElement(xml.newParser(), response.peekBody(MAX_ERROR_BYTES).byteStream())
+        MultistatusReader.readRoot(xml.newParser(), response.peekBody(MAX_ERROR_BYTES).byteStream())
     } catch (_: XmlPullParserException) {
         null
     } catch (_: RuntimeException) {
         null
     }
 
-    /** Failure of a sync-collection REPORT that did not answer 207. */
-    private fun reportError(response: Response): DavResult.Failed {
-        if (response.code == 501 || response.code == 405) return failed(ProtocolIssue.UNSUPPORTED_REPORT)
-        if (response.code == 403 || response.code == 409) {
+    /**
+     * Failure of a REPORT that did not answer 207. 501 and 405 and `supported-report` in the body of any 4xx or 5xx answer
+     * mean the report is unsupported; 403 with `valid-sync-token` is a stale token; a top-level 507 means "answer too large"
+     * and is treated like a truncated answer. The rest is classified by status.
+     */
+    private fun reportFailure(response: Response): DavResult.Failed {
+        val code = response.code
+        if (code == 501 || code == 405) return failed(ProtocolIssue.UNSUPPORTED_REPORT)
+        if (code == 507) return failed(ProtocolIssue.TRUNCATED)
+        if (code >= 400) {
             val error = readError(response)
-            if (error != null && error.descendants("valid-sync-token").isNotEmpty()) {
+            if (error != null && error.descendants("supported-report").isNotEmpty()) return failed(ProtocolIssue.UNSUPPORTED_REPORT)
+            if (code == 403 && error != null && error.descendants("valid-sync-token").isNotEmpty()) {
                 return DavResult.Failed(RemoteFailure.InvalidSyncToken)
             }
-            if (error != null && error.descendants("supported-report").isNotEmpty()) return failed(ProtocolIssue.UNSUPPORTED_REPORT)
         }
         return DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
     }
@@ -302,15 +451,21 @@ internal class OkHttpDavClient(
     private fun uidConflict(response: Response): PutOutcome.UidConflict? {
         val error = readError(response) ?: return null
         val conflict = error.descendants("no-uid-conflict").firstOrNull() ?: return null
-        val href = conflict.descendants("href").firstOrNull()?.trimmedText?.let(HrefNormalizer::normalize)
+        val href = conflict.descendants("href").firstOrNull()?.trimmedText?.let(HrefNormalizer::normalizeOrNull)
         return PutOutcome.UidConflict(href)
     }
+
+    /** A problem with the document of an answer, as opposed to a problem with the run: halving the batch may isolate it. */
+    private fun RemoteFailure.isDocumentProblem(): Boolean = this is RemoteFailure.Protocol && issue in documentIssues
 
     private companion object {
         val XML = "application/xml; charset=utf-8".toMediaType()
         val CALENDAR = "text/calendar; charset=utf-8".toMediaType()
-        const val MAX_XML_BYTES = 128L * 1024 * 1024
+        const val MAX_XML_BYTES = 32L * 1024 * 1024
         const val MAX_ERROR_BYTES = 64L * 1024
-        const val MAX_OBJECT_BYTES = 32L * 1024 * 1024
+        val documentIssues = setOf(
+            ProtocolIssue.UNREADABLE, ProtocolIssue.TOO_LARGE, ProtocolIssue.MISSING_FIELD, ProtocolIssue.TRUNCATED,
+            ProtocolIssue.FOREIGN_HREF, ProtocolIssue.INVALID_HREF, ProtocolIssue.MALFORMED_EXCHANGE, ProtocolIssue.ENCODING,
+        )
     }
 }

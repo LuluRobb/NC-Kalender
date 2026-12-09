@@ -16,5 +16,5 @@
   <d:href>/remote.php/dav/calendars/alice/personal/Gr%c3%bc%c3%9fe%40example.ics</d:href>
   <d:status>HTTP/1.1 404 Not Found</d:status>
  </d:response>
- <d:sync-token>{{SYNC}}45</d:sync-token>
+ <d:sync-token>http://sabre.io/ns/sync/45</d:sync-token>
 </d:multistatus>

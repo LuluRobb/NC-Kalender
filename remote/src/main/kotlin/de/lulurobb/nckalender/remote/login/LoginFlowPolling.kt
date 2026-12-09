@@ -41,6 +41,8 @@ private val MAX_BACKOFF: Duration = Duration.ofSeconds(15)
  *
  * The caller stops the loop by cancelling the coroutine (app not visible) and restarts it with the stored token and
  * start time, e.g. on return to the foreground. [now], [ticker] and [pause] are replaceable so that tests need no real time.
+ * On Android pass a [ticker] that keeps counting while the device sleeps (`SystemClock.elapsedRealtimeNanos`);
+ * `System.nanoTime` may stand still in deep sleep.
  */
 suspend fun LoginFlowApi.awaitApproval(
     baseUrl: String,

@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -13,7 +14,7 @@ import kotlin.test.assertTrue
 class MultistatusReaderTest {
 
     private fun read(xml: String): Multistatus =
-        MultistatusReader.read(KXmlParser(), ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+        MultistatusReader.readAll(KXmlParser(), ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
 
     private val withPrefix = """<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">
@@ -116,8 +117,166 @@ class MultistatusReaderTest {
     }
 
     @Test
-    fun `a response without href gets an empty href`() {
-        val ms = read("""<d:multistatus xmlns:d="DAV:"><d:response><d:status>HTTP/1.1 404 Not Found</d:status></d:response></d:multistatus>""")
-        assertEquals("", ms.responses.single().href)
+    fun `a response without any href is refused`() {
+        assertFailsWith<XmlPullParserException> {
+            read("""<d:multistatus xmlns:d="DAV:"><d:response><d:status>HTTP/1.1 404 Not Found</d:status></d:response></d:multistatus>""")
+        }
+    }
+
+    @Test
+    fun `several hrefs of one response share its status and propstats`() {
+        val ms = read(
+            """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a</d:href><d:href>/b</d:href><d:href>/c</d:href>
+<d:status>HTTP/1.1 404 Not Found</d:status></d:response></d:multistatus>""",
+        )
+        assertEquals(listOf("/a", "/b", "/c"), ms.responses.map { it.href })
+        assertTrue(ms.responses.all { it.isNotFound })
+    }
+
+    @Test
+    fun `a 404 propstat alone is not a deletion, only a response level 404 is`() {
+        val ms = read(
+            """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a</d:href>
+<d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response></d:multistatus>""",
+        )
+        assertFalse(ms.responses.single().isNotFound)
+    }
+
+    // ---- completeness (a cut answer must never look like a short one) ----
+
+    private val cutAfterOneResponse = """<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+ <d:response><d:href>/a/one.ics</d:href>
+  <d:propstat><d:prop><d:getetag>"e1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>"""
+
+    /** A kxml2 parser that keeps the relaxed mode on whatever the reader asks for (a platform parser may do that). */
+    private class StubbornRelaxedParser : KXmlParser() {
+        init {
+            setFeature(RELAXED, true)
+        }
+
+        override fun setFeature(name: String, state: Boolean) {
+            super.setFeature(name, if (name == RELAXED) true else state)
+        }
+    }
+
+    @Test
+    fun `an answer cut after a complete response with the root unclosed is refused by a strict parser`() {
+        assertFailsWith<XmlPullParserException> { read(cutAfterOneResponse) }
+    }
+
+    @Test
+    fun `the same cut answer is refused when the parser stays relaxed`() {
+        assertFailsWith<XmlPullParserException> {
+            MultistatusReader.readAll(StubbornRelaxedParser(), ByteArrayInputStream(cutAfterOneResponse.toByteArray()))
+        }
+        // The complete answer still reads with that parser.
+        val complete = cutAfterOneResponse + "\n</d:multistatus>"
+        assertEquals(1, MultistatusReader.readAll(StubbornRelaxedParser(), ByteArrayInputStream(complete.toByteArray())).responses.size)
+    }
+
+    @Test
+    fun `the responses before a cut are handed to the sink but the call still fails`() {
+        val seen = ArrayList<String>()
+        assertFailsWith<XmlPullParserException> {
+            MultistatusReader.read(KXmlParser(), ByteArrayInputStream(cutAfterOneResponse.toByteArray())) { seen += it.href }
+        }
+        assertEquals(listOf("/a/one.ics"), seen)
+    }
+
+    // ---- DTD, entities, limits ----
+
+    @Test
+    fun `a document type declaration is refused, plain or with entities`() {
+        val plain = """<?xml version="1.0"?><!DOCTYPE d:multistatus><d:multistatus xmlns:d="DAV:"/>"""
+        val bomb = """<?xml version="1.0"?><!DOCTYPE lol [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]><d:multistatus xmlns:d="DAV:"><d:response><d:href>&c;</d:href></d:response></d:multistatus>"""
+        for (xml in listOf(plain, bomb)) {
+            assertFailsWith<XmlPullParserException>(xml) { read(xml) }
+        }
+    }
+
+    @Test
+    fun `an unknown entity is refused`() {
+        assertFailsWith<XmlPullParserException> {
+            read("""<d:multistatus xmlns:d="DAV:"><d:response><d:href>&nothere;</d:href></d:response></d:multistatus>""")
+        }
+    }
+
+    @Test
+    fun `more text than the budget is too large`() {
+        val big = "x".repeat((MultistatusReader.MAX_TEXT_CHARS + 10).toInt())
+        assertFailsWith<TooLargeException> {
+            read("""<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a</d:href><d:propstat><d:prop><d:getetag>$big</d:getetag></d:prop></d:propstat></d:response></d:multistatus>""")
+        }
+    }
+
+    @Test
+    fun `the text budget counts the whole answer, not one element`() {
+        val chunk = "y".repeat(2_000_000)
+        val responses = (1..5).joinToString("") { """<d:response><d:href>/a$it</d:href><d:propstat><d:prop><d:getetag>$chunk</d:getetag></d:prop></d:propstat></d:response>""" }
+        assertFailsWith<TooLargeException> { read("""<d:multistatus xmlns:d="DAV:">$responses</d:multistatus>""") }
+    }
+
+    @Test
+    fun `too many elements inside one response are too large, per response not per answer`() {
+        fun response(count: Int) = """<d:response><d:href>/a</d:href><d:propstat><d:prop>""" + "<d:x/>".repeat(count) + """</d:prop></d:propstat></d:response>"""
+        val limit = MultistatusReader.MAX_ELEMENTS_PER_RESPONSE
+        assertFailsWith<TooLargeException> { read("""<d:multistatus xmlns:d="DAV:">${response(limit + 1)}</d:multistatus>""") }
+        // Two responses that are each under the limit are fine although together they are over it.
+        val two = read("""<d:multistatus xmlns:d="DAV:">${response(limit - 10)}${response(limit - 10)}</d:multistatus>""")
+        assertEquals(2, two.responses.size)
+    }
+
+    // ---- encoding ----
+
+    /** Records the encoding the reader passes to the parser. */
+    private class RecordingParser : KXmlParser() {
+        var encoding: String? = "not set"
+
+        override fun setInput(input: java.io.InputStream?, enc: String?) {
+            encoding = enc
+            super.setInput(input, enc)
+        }
+    }
+
+    private fun etagOf(parser: RecordingParser, bytes: ByteArray): String? =
+        MultistatusReader.readAll(parser, ByteArrayInputStream(bytes)).responses.single().property(DavNs.DAV, "getetag")?.text
+
+    private fun doc(declaration: String, text: String) =
+        """$declaration<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a</d:href><d:propstat><d:prop><d:getetag>$text</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"""
+
+    @Test
+    fun `without a declaration UTF-8 is passed explicitly, also for characters outside the BMP`() {
+        val text = "caf\u00e9 \uD83D\uDE00 Gr\u00fc\u00dfe"
+        val parser = RecordingParser()
+        assertEquals(text, etagOf(parser, doc("", text).toByteArray(Charsets.UTF_8)))
+        assertEquals("UTF-8", parser.encoding)
+    }
+
+    @Test
+    fun `a declared encoding is honoured and left to the parser`() {
+        val text = "caf\u00e9 \uD83D\uDE00"
+        val utf8 = RecordingParser()
+        assertEquals(text, etagOf(utf8, doc("""<?xml version="1.0" encoding="utf-8"?>""", text).toByteArray(Charsets.UTF_8)))
+        assertNull(utf8.encoding)
+
+        val latin1 = RecordingParser()
+        val latinText = "caf\u00e9"
+        assertEquals(latinText, etagOf(latin1, doc("""<?xml version="1.0" encoding="ISO-8859-1"?>""", latinText).toByteArray(Charsets.ISO_8859_1)))
+        assertNull(latin1.encoding)
+    }
+
+    @Test
+    fun `a byte order mark is left to the parser`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val parser = RecordingParser()
+        assertEquals("caf\u00e9", etagOf(parser, bom + doc("", "caf\u00e9").toByteArray(Charsets.UTF_8)))
+        assertNull(parser.encoding)
+    }
+
+    private companion object {
+        const val RELAXED = "http" + "://xmlpull.org/v1/doc/features.html#relaxed"
     }
 }

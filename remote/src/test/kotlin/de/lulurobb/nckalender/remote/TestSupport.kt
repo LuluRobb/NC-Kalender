@@ -3,7 +3,6 @@ package de.lulurobb.nckalender.remote
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
 import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.http.HostPolicy
-import de.lulurobb.nckalender.remote.xml.DavNs
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -103,26 +102,16 @@ internal object TestTls {
         OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
 }
 
-/** Loads a resource of `src/test/resources/dav` and fills in the namespace and token placeholders (see [DavNs]). */
+/** Loads a resource of `src/test/resources/dav`. */
 internal object TestXml {
-    private const val SCHEME = "http"
-    private const val SEP = "://"
-
-    fun load(name: String): String {
-        val text = TestXml::class.java.getResourceAsStream("/dav/$name")?.use { it.readBytes().toString(Charsets.UTF_8) }
+    fun load(name: String): String =
+        TestXml::class.java.getResourceAsStream("/dav/$name")?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: fail("missing test resource $name")
-        return text
-            .replace("{{SABRE}}", DavNs.SABRE)
-            .replace("{{CS}}", DavNs.CS)
-            .replace("{{NC}}", DavNs.NC)
-            .replace("{{OC}}", DavNs.OC)
-            .replace("{{IC}}", DavNs.IC)
-            .replace("{{SYNC}}", SYNC_PREFIX)
-    }
 
     /** Prefix of the sync tokens that sabre/dav sends (`<prefix><number>`). */
-    const val SYNC_PREFIX = SCHEME + SEP + "sabre.io/ns/sync/"
+    const val SYNC_PREFIX = "http://sabre.io/ns/sync/"
 }
+
 
 /**
  * A local mock server. Over HTTPS with the test certificate unless [tls] is false (only used to prove that the

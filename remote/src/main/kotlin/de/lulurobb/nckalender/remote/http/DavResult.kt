@@ -45,8 +45,8 @@ sealed interface RemoteFailure {
     /** 429 (also GitHub rate limit): try again later. */
     data class Throttled(val retryAfterSeconds: Long?) : RemoteFailure
 
-    /** 5xx including 503 maintenance. */
-    data class ServerError(val status: Int) : RemoteFailure
+    /** 5xx including 503 maintenance, and 408 (a transient timeout). [retryAfterSeconds] is Retry-After if sent, capped at one hour. */
+    data class ServerError(val status: Int, val retryAfterSeconds: Long? = null) : RemoteFailure
 
     /** 507 quota exhausted. */
     data object InsufficientStorage : RemoteFailure
@@ -86,6 +86,18 @@ object ProtocolIssue {
 
     /** The server does not support the report for this collection (501, 405, or `supported-report` in an error). */
     const val UNSUPPORTED_REPORT = "unsupported-report"
+
+    /** The data of one object is not valid UTF-8 (the decoder substituted U+FFFD); fetch it with GET. */
+    const val ENCODING = "encoding"
+
+    /** An href has a `.` or `..` segment. */
+    const val INVALID_HREF = "invalid-href"
+
+    /** An answer names an href that was not asked for or lies outside the collection. */
+    const val FOREIGN_HREF = "foreign-href"
+
+    /** An answer exceeds the limits of this module (text, elements, bytes). */
+    const val TOO_LARGE = "too-large"
 
     /** A successful answer that the server delivers only once (Login Flow poll) could not be read to the end: it is lost. */
     const val ANSWER_LOST = "answer-lost"

@@ -87,7 +87,7 @@ class DavWriteTest {
     // ---- PUT outcomes ----
 
     @Test
-    fun `201 and 204 are stored, 200 too`() = runBlocking {
+    fun `200, 201 and 204 are stored with the usable etag`() = runBlocking {
         for (code in listOf(200, 201, 204)) {
             TestServer().use { server ->
                 server.enqueue(code, "", "ETag" to etag)
@@ -198,23 +198,37 @@ class DavWriteTest {
     }
 
     @Test
-    fun `an unexpected success status is a protocol failure`() = runBlocking {
-        TestServer().use { server ->
-            server.enqueue(202, "")
-            assertEquals(failed(ProtocolIssue.UNREADABLE), put(server))
+    fun `any 2xx answer counts as stored`() = runBlocking {
+        for (code in listOf(202, 203, 205, 206)) {
+            TestServer().use { server ->
+                server.enqueue(code, "")
+                assertEquals(PutOutcome.Stored(null), put(server).okValue(), "status $code")
+            }
         }
     }
 
     @Test
-    fun `an etag that cannot be sent is refused without a request`() = runBlocking {
+    fun `an etag that cannot be sent is a per-object rejection and no request is made`() = runBlocking {
+        val rejected = DavResult.Failed(RemoteFailure.Rejected(400))
         TestServer().use { server ->
-            assertEquals(failed(ProtocolIssue.INVALID_REQUEST), put(server, Precondition.IfMatch("\"Gr\u00fc\u00dfe\"")))
-            assertEquals(failed(ProtocolIssue.INVALID_REQUEST), put(server, Precondition.IfMatch("")))
-            assertEquals(failed(ProtocolIssue.INVALID_REQUEST), put(server, Precondition.IfMatch("\"a\r\nX: 1\"")))
-            assertEquals(failed(ProtocolIssue.INVALID_REQUEST), davClient(server).delete(href, "\"\u00e4\""))
+            assertEquals(rejected, put(server, Precondition.IfMatch("\"Grüße\"")))
+            assertEquals(rejected, put(server, Precondition.IfMatch("")))
+            assertEquals(rejected, put(server, Precondition.IfMatch("\"a\r\nX: 1\"")))
+            assertEquals(rejected, davClient(server).delete(href, "\"ä\""))
             assertEquals(0, server.requestCount)
         }
     }
+
+    @Test
+    fun `a 503 on PUT keeps Retry-After and a dot segment in the address is refused`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(503, "", "Retry-After" to "90")
+            assertEquals(DavResult.Failed(RemoteFailure.ServerError(503, 90)), put(server))
+            assertEquals(failed(ProtocolIssue.INVALID_HREF), davClient(server).put(CALENDAR + "../x.ics", ics, Precondition.CreateOnly, false))
+            assertEquals(1, server.requestCount)
+        }
+    }
+
 
     @Test
     fun `a redirect on PUT is not followed`() = runBlocking {

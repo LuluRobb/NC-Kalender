@@ -8,5 +8,5 @@
   <d:href>/remote.php/dav/calendars/alice/personal/lunch%20with%20bob.ics</d:href>
   <d:propstat><d:prop><d:getetag>"fedcba9876543210fedcba9876543210"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
  </d:response>
- <d:sync-token>{{SYNC}}42</d:sync-token>
+ <d:sync-token>http://sabre.io/ns/sync/42</d:sync-token>
 </d:multistatus>

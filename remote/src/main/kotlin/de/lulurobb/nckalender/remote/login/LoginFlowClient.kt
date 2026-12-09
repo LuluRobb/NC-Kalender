@@ -58,6 +58,10 @@ internal class LoginFlowClient(
             .post(FormBody.Builder().add("token", pollToken).build())
             .header("Accept", "application/json")
             .build()
+        // protectSuccess: the 2xx handler runs inside a NonCancellable block that keeps the caller's dispatcher (see runHandler in
+        // RemoteCall.kt). That is what stops a cancellation from discarding the one-time answer between its arrival and
+        // this code, and it relies on how kotlinx.coroutines treats withContext(NonCancellable): keep the test
+        // "a shielded success handler finishes and delivers its result although the caller is cancelled".
         return client.perform(request, protectSuccess = true) { response ->
             if (response.code == 404) return@perform DavResult.Ok(LoginPollResult.Pending)
             if (!response.isSuccessful) return@perform DavResult.Failed(failureOf(response))

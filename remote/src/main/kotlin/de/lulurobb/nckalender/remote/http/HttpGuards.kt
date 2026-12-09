@@ -42,7 +42,7 @@ internal class UserAgentInterceptor(private val userAgent: String) : Interceptor
  */
 internal class BasicAuthInterceptor(
     private val origin: HttpUrl,
-    private val credentials: RemoteCredentials,
+    credentials: RemoteCredentials,
 ) : Interceptor {
     // Built once: the interceptor keeps only the finished header value, not the two parts.
     private val header: String =

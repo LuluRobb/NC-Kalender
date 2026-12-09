@@ -4,7 +4,10 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.ProtocolException
 
-/** Stops reading after [limit] bytes with a [ProtocolException] (classified as a protocol failure, no content kept). */
+/** The body is longer than the limit. A [ProtocolException], so it is classified as a protocol failure without content. */
+internal class AnswerTooLargeException : ProtocolException("answer too large")
+
+/** Stops reading after [limit] bytes with an [AnswerTooLargeException]. */
 internal class LimitedInputStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
     private var count = 0L
 
@@ -22,6 +25,6 @@ internal class LimitedInputStream(input: InputStream, private val limit: Long) :
 
     private fun add(n: Long) {
         count += n
-        if (count > limit) throw ProtocolException("answer too large")
+        if (count > limit) throw AnswerTooLargeException()
     }
 }

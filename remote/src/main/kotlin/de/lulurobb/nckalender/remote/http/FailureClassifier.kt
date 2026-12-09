@@ -22,7 +22,8 @@ object FailureClassifier {
      *   `CertificateException`, `CertPathValidatorException`, `CertPathBuilderException` or an
      *   `SSLPeerUnverifiedException` (host name verification). Every other TLS failure, including a plain
      *   `SSLHandshakeException`, is a connection that broke while shaking hands (VPN or Wi-Fi dropped) and counts as
-     *   [RemoteFailure.Unreachable], the normal offline state (SY-07, KO-05).
+     *   [RemoteFailure.Unreachable], the normal offline state (SY-07, KO-05). A persistent protocol mismatch (for example a
+     *   server that only speaks TLS 1.0 or 1.1) therefore shows as offline, too.
      * - Refused hosts and addresses raised by this module's guards: [RemoteFailure.Protocol].
      * - Every other I/O problem (unknown host, connect, timeouts, no route, dropped connection): [RemoteFailure.Unreachable].
      * - Anything unexpected that is not I/O (for example unreadable JSON): [RemoteFailure.Protocol].
@@ -71,7 +72,10 @@ object FailureClassifier {
      * (DAV:valid-sync-token in the body) apart. 412 and the 409 with no-uid-conflict are results of PUT and
      * DELETE that the CalDAV client handles itself before it asks here; asked here they count as [RemoteFailure.Rejected].
      *
-     * @param retryAfter the raw Retry-After header, used for 429. Only the delay-seconds form is understood.
+     * 408 counts like a 5xx (transient), not as a permanent rejection. Retry-After (delay-seconds form only, capped at one
+     * hour) is kept for 429 and for every 5xx, so a 503 during maintenance carries it.
+     *
+     * @param retryAfter the raw Retry-After header.
      */
     fun classifyStatus(status: Int, retryAfter: String? = null): RemoteFailure? = when {
         status < 300 -> null
@@ -79,15 +83,19 @@ object FailureClassifier {
         status == 401 -> RemoteFailure.AuthInvalid
         status == 403 -> RemoteFailure.Forbidden
         status == 404 -> RemoteFailure.NotFound
+        status == 408 -> RemoteFailure.ServerError(status, parseRetryAfterSeconds(retryAfter))
         status == 429 -> RemoteFailure.Throttled(parseRetryAfterSeconds(retryAfter))
         status < 500 -> RemoteFailure.Rejected(status)
         status == 507 -> RemoteFailure.InsufficientStorage
-        else -> RemoteFailure.ServerError(status)
+        else -> RemoteFailure.ServerError(status, parseRetryAfterSeconds(retryAfter))
     }
 
-    /** Delay-seconds form of Retry-After. A date, a negative or an unreadable value gives null. */
+    /** Delay-seconds form of Retry-After, capped at [MAX_RETRY_AFTER_SECONDS]. A date, a negative or an unreadable value gives null. */
     fun parseRetryAfterSeconds(value: String?): Long? =
-        value?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+        value?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.coerceAtMost(MAX_RETRY_AFTER_SECONDS)
+
+    /** Longest Retry-After that is handed on: one hour. */
+    const val MAX_RETRY_AFTER_SECONDS = 3600L
 
     private const val MAX_RELATED = 16
 }

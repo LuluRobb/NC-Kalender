@@ -57,7 +57,7 @@ class StatusClientTest {
         val cases = listOf(
             200 to "<html><body>Welcome</body></html>",
             200 to """{"installed":true,"maintenance":false}""",
-            200 to """{"installed":true,"version":"10.14.0.1","productname":"ownCloud"}""",
+            200 to """{"installed":true,"version":"33.0.1.1","productname":"ownCloud"}""",
             200 to """{"installed":true,"version":"","maintenance":false}""",
             200 to """{"installed":false,"maintenance":false}""",
             200 to """{"maintenance":false}""",

@@ -92,12 +92,101 @@ class DavSyncTest {
     }
 
     @Test
-    fun `a deletion reported through a 404 propstat is a deletion`() = runBlocking {
+    fun `only a response level 404 is a deletion, any other entry without a 2xx etag fails the call`() = runBlocking {
+        val broken = mapOf(
+            "404 propstat only (property not found, the resource exists)" to
+                """<d:response><d:href>${CALENDAR}x.ics</d:href><d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>""",
+            "403 propstat" to
+                """<d:response><d:href>${CALENDAR}x.ics</d:href><d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>""",
+            "unreadable status" to
+                """<d:response><d:href>${CALENDAR}x.ics</d:href><d:propstat><d:prop><d:getetag>"e"</d:getetag></d:prop><d:status>garbage</d:status></d:propstat></d:response>""",
+            "response level 403" to """<d:response><d:href>${CALENDAR}x.ics</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>""",
+            "response level 410" to """<d:response><d:href>${CALENDAR}x.ics</d:href><d:status>HTTP/1.1 410 Gone</d:status></d:response>""",
+            "no status at all" to """<d:response><d:href>${CALENDAR}x.ics</d:href></d:response>""",
+        )
+        for ((name, entry) in broken) {
+            TestServer().use { server ->
+                val xml = """<d:multistatus xmlns:d="DAV:">$entry<d:sync-token>${sync}9</d:sync-token></d:multistatus>"""
+                server.enqueueMultistatus(xml)
+                assertEquals(failed(ProtocolIssue.MISSING_FIELD), davClient(server).syncCollection(CALENDAR, null), name)
+                server.enqueueMultistatus(xml)
+                assertEquals(failed(ProtocolIssue.MISSING_FIELD), davClient(server).objectEtags(CALENDAR), name)
+            }
+        }
+    }
+
+    @Test
+    fun `a response level 404 is a deletion in sync-collection and skipped in the full list`() = runBlocking {
         TestServer().use { server ->
-            server.enqueueXml("sync-propstat-404-style.xml")
-            val delta = davClient(server).syncCollection(CALENDAR, sync + "45").okValue()
-            assertEquals(listOf(CALENDAR + "cancelled.ics"), delta.deleted)
-            assertTrue(delta.changed.isEmpty())
+            val xml = """<d:multistatus xmlns:d="DAV:"><d:response><d:href>${CALENDAR}gone.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response><d:sync-token>${sync}9</d:sync-token></d:multistatus>"""
+            server.enqueueMultistatus(xml)
+            assertEquals(listOf(CALENDAR + "gone.ics"), davClient(server).syncCollection(CALENDAR, null).okValue().deleted)
+            server.enqueueMultistatus(xml)
+            assertEquals(emptyList(), davClient(server).objectEtags(CALENDAR).okValue())
+        }
+    }
+
+    @Test
+    fun `entries outside the collection fail the call`() = runBlocking {
+        TestServer().use { server ->
+            val xml = """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/calendars/mallory/personal/x.ics</d:href><d:propstat><d:prop><d:getetag>"e"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:sync-token>${sync}9</d:sync-token></d:multistatus>"""
+            server.enqueueMultistatus(xml)
+            assertEquals(failed(ProtocolIssue.FOREIGN_HREF), davClient(server).syncCollection(CALENDAR, null))
+            server.enqueueMultistatus(xml)
+            assertEquals(failed(ProtocolIssue.FOREIGN_HREF), davClient(server).objectEtags(CALENDAR))
+        }
+    }
+
+    @Test
+    fun `an answer cut off before the root end tag never gives a delta or a list`() = runBlocking {
+        TestServer().use { server ->
+            val full = TestXml.load("query-etags.xml")
+            val cut = full.trimEnd().removeSuffix("</d:multistatus>")
+            server.enqueueMultistatus(cut)
+            assertEquals(failed(ProtocolIssue.UNREADABLE), davClient(server).objectEtags(CALENDAR))
+            server.enqueueMultistatus(TestXml.load("sync-initial.xml").trimEnd().removeSuffix("</d:multistatus>"))
+            assertEquals(failed(ProtocolIssue.UNREADABLE), davClient(server).syncCollection(CALENDAR, null))
+        }
+    }
+
+    @Test
+    fun `an answer with a DOCTYPE is refused`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                """<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><d:multistatus xmlns:d="DAV:"><d:sync-token>t</d:sync-token></d:multistatus>""",
+            )
+            assertEquals(failed(ProtocolIssue.UNREADABLE), davClient(server).syncCollection(CALENDAR, null))
+        }
+    }
+
+    @Test
+    fun `an answer over the limits is too large`() = runBlocking {
+        TestServer().use { server ->
+            val items = "<d:x/>".repeat(6_000)
+            server.enqueueMultistatus(
+                """<d:multistatus xmlns:d="DAV:"><d:response><d:href>${CALENDAR}x.ics</d:href><d:propstat><d:prop>$items</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>""",
+            )
+            assertEquals(failed(ProtocolIssue.TOO_LARGE), davClient(server).objectEtags(CALENDAR))
+        }
+    }
+
+    @Test
+    fun `a response with several hrefs is every one of them`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                """<d:multistatus xmlns:d="DAV:"><d:response><d:href>${CALENDAR}a.ics</d:href><d:href>${CALENDAR}b.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response><d:sync-token>${sync}9</d:sync-token></d:multistatus>""",
+            )
+            assertEquals(listOf(CALENDAR + "a.ics", CALENDAR + "b.ics"), davClient(server).syncCollection(CALENDAR, null).okValue().deleted)
+        }
+    }
+
+    @Test
+    fun `a href with a dot segment in an answer fails the call`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                """<d:multistatus xmlns:d="DAV:"><d:response><d:href>${CALENDAR}%2E%2E/x.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response><d:sync-token>${sync}9</d:sync-token></d:multistatus>""",
+            )
+            assertEquals(failed(ProtocolIssue.INVALID_HREF), davClient(server).syncCollection(CALENDAR, null))
         }
     }
 
@@ -184,7 +273,7 @@ class DavSyncTest {
             429 to RemoteFailure.Throttled(null),
             500 to RemoteFailure.ServerError(500),
             503 to RemoteFailure.ServerError(503),
-            507 to RemoteFailure.InsufficientStorage,
+
         )
         for ((code, failure) in cases) {
             TestServer().use { server ->
@@ -241,92 +330,8 @@ class DavSyncTest {
         }
     }
 
-    // ---- multiget ----
-
     private val standupText = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Test//EN\r\nBEGIN:VEVENT\r\n" +
         "UID:standup-1@example.org\r\nSUMMARY:Stand-up & coffee <daily> Gr\u00fc\u00dfe\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    private val lunchText = "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:lunch-1@example.org\nSUMMARY:Lunch\nEND:VEVENT\nEND:VCALENDAR\n"
-
-    @Test
-    fun `multiget returns the raw data as UTF-8 bytes, one entry per href in request order`() = runBlocking {
-        TestServer().use { server ->
-            server.enqueueXml("multiget.xml")
-            val wanted = listOf(CALENDAR + "lunch with bob.ics", CALENDAR + "secret.ics", CALENDAR + "standup.ics", CALENDAR + "never-answered.ics")
-
-            val objects = davClient(server).multiget(CALENDAR, wanted).okValue()
-
-            assertEquals(listOf(lunch.href, CALENDAR + "secret.ics", standup.href, CALENDAR + "never-answered.ics"), objects.map { it.href })
-            assertEquals(lunch.etag, objects[0].etag)
-            assertContentEquals(lunchText.toByteArray(Charsets.UTF_8), objects[0].ics)
-            // A 404 inside multiget and a missing answer both mean "not there": ics is null.
-            assertNull(objects[1].ics)
-            assertNull(objects[3].ics)
-            assertEquals(standup.etag, objects[2].etag)
-            // CRLF written as character references survives the XML parser, the entities are resolved.
-            assertContentEquals(standupText.toByteArray(Charsets.UTF_8), objects[2].ics)
-
-            val request = server.takeRequest()
-            assertEquals("REPORT", request.method)
-            assertEquals("1", request.headers["Depth"])
-            assertTrue(request.bodyText.contains("calendar-multiget"))
-            assertTrue(request.bodyText.contains("calendar-data"))
-            assertTrue(request.bodyText.contains("<d:href>${CALENDAR}lunch%20with%20bob.ics</d:href>"), request.bodyText)
-        }
-    }
-
-    @Test
-    fun `fetched objects compare by content and print no content`() {
-        val a = FetchedObject("/x.ics", "\"e\"", "SUMMARY:$SECRET".toByteArray())
-        val b = FetchedObject("/x.ics", "\"e\"", "SUMMARY:$SECRET".toByteArray())
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
-        assertFalse(a == FetchedObject("/x.ics", "\"e\"", "other".toByteArray()))
-        assertFalse(a == FetchedObject("/x.ics", "\"e\"", null))
-        assertEquals(FetchedObject("/x.ics", null, null), FetchedObject("/x.ics", null, null))
-        assertFalse(a.toString().contains(SECRET))
-        assertTrue(a.toString().contains("bytes"))
-    }
-
-    @Test
-    fun `more than 50 hrefs go out in batches of 50 and duplicates are asked once`() = runBlocking {
-        TestServer().use { server ->
-            repeat(3) { server.enqueueMultistatus(EMPTY_MULTISTATUS) }
-            val hrefs = List(120) { CALENDAR + "event-$it.ics" } + listOf(CALENDAR + "event-0.ics", "https://cloud.example.org", CALENDAR + "event-1.ics")
-
-            val objects = davClient(server).multiget(CALENDAR, hrefs).okValue()
-
-            assertEquals(121, objects.size) // 120 unique events plus the bare host, which normalizes to "/"
-            assertTrue(objects.all { it.ics == null })
-            val counts = List(3) { Regex("<d:href>").findAll(server.takeRequest().bodyText).count() }
-            assertEquals(listOf(50, 50, 21), counts)
-        }
-    }
-
-    @Test
-    fun `an empty multiget asks nothing`() = runBlocking {
-        TestServer().use { server ->
-            assertEquals(emptyList(), davClient(server).multiget(CALENDAR, emptyList()).okValue())
-            assertEquals(0, server.requestCount)
-        }
-    }
-
-    @Test
-    fun `a failing batch fails the whole call`() = runBlocking {
-        TestServer().use { server ->
-            server.enqueueMultistatus(EMPTY_MULTISTATUS)
-            server.enqueue(500, "")
-            val result = davClient(server).multiget(CALENDAR, List(60) { CALENDAR + "e$it.ics" })
-            assertEquals(DavResult.Failed(RemoteFailure.ServerError(500)), result)
-        }
-    }
-
-    @Test
-    fun `a successful answer without calendar data is a missing field and not a deletion`() = runBlocking {
-        TestServer().use { server ->
-            server.enqueueXml("multiget-no-data.xml")
-            assertEquals(failed(ProtocolIssue.MISSING_FIELD), davClient(server).multiget(CALENDAR, listOf(standup.href)))
-        }
-    }
 
     // ---- GET ----
 
@@ -433,6 +438,45 @@ class DavSyncTest {
                 val request = server.takeRequest()
                 assertEquals(TEST_USER_AGENT, request.headers["User-Agent"])
                 assertTrue(request.headers["Authorization"]!!.startsWith("Basic "))
+            }
+        }
+    }
+
+    @Test
+    fun `a top level 507 on a REPORT means answer too large and is treated like a truncated answer`() = runBlocking {
+        TestServer().use { server ->
+            val client = davClient(server)
+            server.enqueue(507, "")
+            assertEquals(failed(ProtocolIssue.TRUNCATED), client.syncCollection(CALENDAR, null))
+            server.enqueue(507, "")
+            assertEquals(failed(ProtocolIssue.TRUNCATED), client.objectEtags(CALENDAR))
+        }
+    }
+
+    @Test
+    fun `503 keeps Retry-After, a huge value is capped, 408 is transient`() = runBlocking {
+        TestServer().use { server ->
+            val client = davClient(server)
+            server.enqueue(503, "", "Retry-After" to "120")
+            assertEquals(DavResult.Failed(RemoteFailure.ServerError(503, 120)), client.syncCollection(CALENDAR, null))
+            server.enqueue(503, "", "Retry-After" to "99999999")
+            assertEquals(DavResult.Failed(RemoteFailure.ServerError(503, 3600)), client.objectEtags(CALENDAR))
+            server.enqueue(429, "", "Retry-After" to "99999999")
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(3600)), client.calendars(CALENDAR))
+            server.enqueue(408, "")
+            server.enqueue(408, "") // OkHttp itself repeats a request once after a 408
+            assertEquals(DavResult.Failed(RemoteFailure.ServerError(408)), client.syncCollection(CALENDAR, null))
+        }
+    }
+
+    @Test
+    fun `supported-report in the body of any error answer to a REPORT means unsupported`() = runBlocking {
+        for (code in listOf(400, 403, 404, 409, 415, 500, 503)) {
+            TestServer().use { server ->
+                server.enqueue(code, TestXml.load("error-supported-report.xml"))
+                assertEquals(failed(ProtocolIssue.UNSUPPORTED_REPORT), davClient(server).syncCollection(CALENDAR, null), "status $code")
+                server.enqueue(code, TestXml.load("error-supported-report.xml"))
+                assertEquals(failed(ProtocolIssue.UNSUPPORTED_REPORT), davClient(server).objectEtags(CALENDAR), "status $code")
             }
         }
     }

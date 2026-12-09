@@ -92,6 +92,7 @@ class FailureClassifierTest {
             429 to RemoteFailure.Throttled(null),
             500 to RemoteFailure.ServerError(500),
             502 to RemoteFailure.ServerError(502),
+            408 to RemoteFailure.ServerError(408),
             503 to RemoteFailure.ServerError(503),
             504 to RemoteFailure.ServerError(504),
             507 to RemoteFailure.InsufficientStorage,
@@ -107,7 +108,7 @@ class FailureClassifierTest {
         assertEquals(RemoteFailure.Throttled(7), FailureClassifier.classifyStatus(429, " 7 "))
         assertEquals(RemoteFailure.Throttled(null), FailureClassifier.classifyStatus(429, "Wed, 21 Oct 2026 07:28:00 GMT"))
         assertEquals(RemoteFailure.Throttled(null), FailureClassifier.classifyStatus(429, "-5"))
-        assertEquals(RemoteFailure.ServerError(503), FailureClassifier.classifyStatus(503, "30"))
+        assertEquals(RemoteFailure.ServerError(503, 30), FailureClassifier.classifyStatus(503, "30"))
         assertNull(FailureClassifier.parseRetryAfterSeconds(null))
     }
 
@@ -122,5 +123,20 @@ class FailureClassifierTest {
     @Test
     fun `cancellation is rethrown and never classified`() {
         assertFailsWith<CancellationException> { FailureClassifier.classify(CancellationException("job cancelled")) }
+    }
+
+    @Test
+    fun `a 503 keeps Retry-After and every Retry-After is capped at one hour`() {
+        assertEquals(RemoteFailure.ServerError(503, 120), FailureClassifier.classifyStatus(503, "120"))
+        assertEquals(RemoteFailure.ServerError(503, 3600), FailureClassifier.classifyStatus(503, "999999999999"))
+        assertEquals(RemoteFailure.Throttled(3600), FailureClassifier.classifyStatus(429, "86400"))
+        assertEquals(RemoteFailure.ServerError(500, null), FailureClassifier.classifyStatus(500, "tomorrow"))
+        assertEquals(3600L, FailureClassifier.parseRetryAfterSeconds("3601"))
+        assertEquals(3600L, FailureClassifier.parseRetryAfterSeconds("3600"))
+    }
+
+    @Test
+    fun `408 is transient like a 5xx and not a permanent rejection`() {
+        assertEquals(RemoteFailure.ServerError(408, 5), FailureClassifier.classifyStatus(408, "5"))
     }
 }

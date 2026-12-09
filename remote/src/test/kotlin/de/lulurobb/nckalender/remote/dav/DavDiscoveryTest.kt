@@ -82,7 +82,7 @@ class DavDiscoveryTest {
 
             assertEquals(
                 PrincipalInfo(
-                    homeHref = "/remote.php/dav/calendars/alice",
+                    homeHref = "/remote.php/dav/calendars/alice/",
                     displayName = "Alice Example",
                     defaultCalendarHref = "/remote.php/dav/calendars/alice/personal/",
                     userAddresses = listOf("mailto:alice@example.org", "mailto:alice.work@example.org"),
@@ -386,6 +386,147 @@ class DavDiscoveryTest {
             server.enqueueXml("calendars-home.xml")
             val result = davClient(server).calendars(home)
             assertFalse(result.toString().contains(SECRET))
+        }
+    }
+
+    // ---- review round: plausibility, principals, hrefs, toString ----
+
+    private fun homeWith(vararg children: String) =
+        """<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:oc="${de.lulurobb.nckalender.remote.xml.DavNs.OC}">
+<d:response><d:href>$home</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+${children.joinToString("\n")}
+</d:multistatus>"""
+
+    private fun calendarEntry(name: String, extra: String = "") =
+        """<d:response><d:href>$home$name</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>Secret name $SECRET</d:displayname>$extra</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"""
+
+    @Test
+    fun `a child without a readable resourcetype makes the list implausible`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                homeWith(
+                    calendarEntry("personal/"),
+                    """<d:response><d:href>${home}mystery/</d:href><d:propstat><d:prop><d:displayname>x</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>""",
+                ),
+            )
+            val listing = davClient(server).calendars(home).okValue()
+            assertEquals(1, listing.calendars.size)
+            assertTrue(listing.hasUnreadableEntry)
+            assertFalse(listing.isPlausible)
+        }
+    }
+
+    @Test
+    fun `a child with a 4xx status is unreadable, a child that is gone (404) is ignored`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                homeWith(
+                    calendarEntry("personal/"),
+                    """<d:response><d:href>${home}denied/</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>""",
+                ),
+            )
+            assertFalse(davClient(server).calendars(home).okValue().isPlausible)
+            server.enqueueMultistatus(
+                homeWith(
+                    calendarEntry("personal/"),
+                    """<d:response><d:href>${home}gone/</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>""",
+                ),
+            )
+            val listing = davClient(server).calendars(home).okValue()
+            assertTrue(listing.isPlausible)
+            assertEquals(1, listing.calendars.size)
+        }
+    }
+
+    @Test
+    fun `calendar hrefs are collection hrefs with a trailing slash`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                homeWith(
+                    """<d:response><d:href>${home}personal</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>""",
+                ),
+            )
+            assertEquals(listOf(home + "personal/"), davClient(server).calendars(home).okValue().calendars.map { it.href })
+        }
+    }
+
+    @Test
+    fun `the owner principal is compared in whatever form the server wrote it`() = runBlocking {
+        TestServer().use { server ->
+            val owner = { href: String -> "<oc:owner-principal>$href</oc:owner-principal>" }
+            server.enqueueMultistatus(
+                homeWith(
+                    calendarEntry("a/", owner("principals/users/alice")),
+                    calendarEntry("b/", owner("/remote.php/dav/principals/users/alice/")),
+                    calendarEntry("c/", "<oc:owner-principal><d:href>/nextcloud/remote.php/dav/principals/users/alice</d:href></oc:owner-principal>"),
+                    calendarEntry("d/", owner("principals/users/bob")),
+                    calendarEntry("e/"),
+                ),
+            )
+            val own = "/remote.php/dav/principals/users/alice/"
+            val calendars = davClient(server).calendars(home).okValue().calendars
+            assertEquals(listOf(true, true, true, false, false), calendars.map { it.isOwnedBy(own) })
+            assertNull(calendars[4].ownerPrincipal)
+        }
+    }
+
+    @Test
+    fun `without a privilege set and without a read-only flag a calendar is read only`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(
+                homeWith(
+                    calendarEntry("nothing/"),
+                    calendarEntry("flag-false/", "<oc:read-only>0</oc:read-only>"),
+                    calendarEntry("flag-true/", "<oc:read-only>1</oc:read-only>"),
+                    calendarEntry("empty-set/", "<d:current-user-privilege-set/>"),
+                ),
+            )
+            val rights = davClient(server).calendars(home).okValue().calendars.map { it.rights }
+            assertEquals(listOf(RemoteRights.NONE, RemoteRights.ALL, RemoteRights.NONE, RemoteRights.NONE), rights)
+        }
+    }
+
+    @Test
+    fun `an href with a dot segment fails the call, in the request and in the answer`() = runBlocking {
+        TestServer().use { server ->
+            assertEquals(failed(ProtocolIssue.INVALID_HREF), davClient(server).calendars("/remote.php/dav/../calendars/alice/"))
+            assertEquals(failed(ProtocolIssue.INVALID_HREF), davClient(server).principal("/a/%2E%2E/b"))
+            assertEquals(0, server.requestCount)
+            server.enqueueMultistatus(
+                homeWith(
+                    """<d:response><d:href>${home}%2e%2e/bob/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>""",
+                ),
+            )
+            assertEquals(failed(ProtocolIssue.INVALID_HREF), davClient(server).calendars(home))
+        }
+    }
+
+    @Test
+    fun `an answer cut off before the root end tag is a failure, not a short list`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(homeWith(calendarEntry("personal/")).removeSuffix("</d:multistatus>"))
+            assertEquals(failed(ProtocolIssue.UNREADABLE), davClient(server).calendars(home))
+        }
+    }
+
+    @Test
+    fun `text output of discovery results holds no names, addresses or hrefs`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueXml("principal-info.xml")
+            val info = davClient(server).principal("/remote.php/dav/principals/users/alice/").okValue()
+            assertFalse(info.toString().contains("alice"))
+            assertFalse(info.toString().contains("Example"))
+
+            server.enqueueMultistatus(homeWith(calendarEntry("personal/", "<oc:owner-principal>principals/users/alice</oc:owner-principal>")))
+            val listing = davClient(server).calendars(home).okValue()
+            for (text in listOf(listing.toString(), listing.calendars.single().toString())) {
+                assertFalse(text.contains(SECRET), text)
+                assertFalse(text.contains("personal"), text)
+                assertFalse(text.contains("alice"), text)
+            }
+            assertEquals("HrefEtag", HrefEtag("/a/secret.ics", "\"x\"").toString())
+            assertFalse(SyncDelta(listOf(HrefEtag("/a/secret.ics", "\"x\"")), listOf("/a/gone.ics"), "token-$SECRET").toString().contains("secret"))
+            assertFalse(SyncDelta(emptyList(), emptyList(), "token-$SECRET").toString().contains(SECRET))
         }
     }
 }

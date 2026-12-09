@@ -1,8 +1,0 @@
-<?xml version="1.0"?>
-<d:multistatus xmlns:d="DAV:">
- <d:response>
-  <d:href>/remote.php/dav/calendars/alice/personal/cancelled.ics</d:href>
-  <d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
- </d:response>
- <d:sync-token>{{SYNC}}46</d:sync-token>
-</d:multistatus>

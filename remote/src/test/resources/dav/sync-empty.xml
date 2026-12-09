@@ -1,4 +1,4 @@
 <?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">
- <d:sync-token>{{SYNC}}45</d:sync-token>
+ <d:sync-token>http://sabre.io/ns/sync/45</d:sync-token>
 </d:multistatus>

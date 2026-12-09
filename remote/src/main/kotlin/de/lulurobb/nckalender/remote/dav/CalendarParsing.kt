@@ -57,7 +57,8 @@ internal object CalendarParsing {
         return response.property(DavNs.NC, "deleted-at")?.trimmedText == null
     }
 
-    fun calendar(response: DavResponse): RemoteCalendar {
+    /** [href] is the canonical collection href of [response] (the caller has checked it). */
+    fun calendar(response: DavResponse, href: String): RemoteCalendar {
         val flag = readOnlyFlag(response)
         val components = response.property(DavNs.CALDAV, "supported-calendar-component-set")
             ?.children(DavNs.CALDAV, "comp")
@@ -65,7 +66,7 @@ internal object CalendarParsing {
             ?.toSet()
             .orEmpty()
         return RemoteCalendar(
-            href = HrefNormalizer.normalize(response.href),
+            href = HrefNormalizer.asCollection(href),
             displayName = response.property(DavNs.DAV, "displayname")?.trimmedText,
             ctag = response.property(DavNs.CS, "getctag")?.trimmedText,
             syncToken = response.property(DavNs.SABRE, "sync-token")?.trimmedText,
@@ -73,7 +74,7 @@ internal object CalendarParsing {
             colorRgb = colorRgb(response.property(DavNs.IC, "calendar-color")?.text),
             order = response.property(DavNs.IC, "calendar-order")?.text?.trim()?.toIntOrNull(),
             rights = rights(privileges(response), flag),
-            ownerPrincipal = response.property(DavNs.OC, "owner-principal")?.hrefOrText()?.let(HrefNormalizer::normalize),
+            ownerPrincipal = response.property(DavNs.OC, "owner-principal")?.hrefOrText()?.let(HrefNormalizer::normalizeOrNull),
             ownerDisplayName = response.property(DavNs.NC, "owner-displayname")?.trimmedText,
             readOnlyFlag = flag,
         )
