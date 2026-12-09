@@ -219,6 +219,48 @@ class SyncUploadTest {
         }
     }
 
+    @Test
+    fun `M4 a tombstone without ETag whose GET has no usable ETag header takes the ETag from the listing and deletes`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.server.failAfter("put", RemoteFailure.Unreachable)
+            s.run()
+            assertTrue(s.work.has("a.ics"), "the PUT took effect at the server")
+            assertNull(s.local("a.ics")!!.etag)
+            s.store.deleteLocally(id, s.clock.now())
+            s.server.getWithoutEtag += s.work.hrefOf("a.ics")
+            s.server.calls.clear()
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.SUCCESS, report.outcome)
+            assertFalse(s.work.has("a.ics"), "the object is deleted at the server")
+            assertNull(s.local("a.ics"))
+            assertEquals(1, s.server.callCount("delete"))
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag keeps the tombstone while the listing cannot be read`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.server.failAfter("put", RemoteFailure.Unreachable)
+            s.run()
+            s.store.deleteLocally(id, s.clock.now())
+            s.server.getWithoutEtag += s.work.hrefOf("a.ics")
+            s.server.failOn("objectEtags:${s.work.href}", RemoteFailure.ServerError(500))
+            s.server.calls.clear()
+
+            s.run()
+
+            assertTrue(s.work.has("a.ics"), "nothing was deleted at the server")
+            assertNotNull(s.local("a.ics"), "the tombstone is not dropped without a DELETE")
+            assertEquals(0, s.server.callCount("delete"))
+        }
+    }
+
     // ---- lost answers (M5) ----
 
     @Test

@@ -275,11 +275,23 @@ class QueueUploader(
             return dav.get(item.row.href).then(item) { fetched ->
                 val serverEtag = fetched?.etag
                 val server = fetched?.let { readServerText(it.ics, reader) }
-                if (fetched != null && serverEtag != null && server != null && server.uid == item.row.uid) {
-                    deleteWith(item, serverEtag)
-                } else {
-                    removeTombstone(item)
+                when {
+                    fetched != null && serverEtag != null && server != null && server.uid == item.row.uid -> deleteWith(item, serverEtag)
+                    // The object is there with our UID but the GET gave no usable ETag header (proxy suffix): never drop the tombstone
+                    // silently, the event would come back. Take the ETag from the listing; If-Match keeps this safe (412 if it changed).
+                    fetched != null && server != null && server.uid == item.row.uid -> deleteWithListedEtag(item)
+                    // Not at the server, or someone else's object under this address: nothing of ours to delete.
+                    else -> removeTombstone(item)
                 }
+            }
+        }
+
+        /** The tombstone's ETag from `objectEtags` of its calendar. Not found there: gone (or unreadable listing): the tombstone stays and is tried again. */
+        private suspend fun deleteWithListedEtag(item: Item): Next {
+            val calendar = calendars.selectCalendarById(item.row.calendar_id).executeAsOneOrNull() ?: return Next.Continue
+            return dav.objectEtags(calendar.href).then(item) { listed ->
+                val etag = listed.firstOrNull { it.href == item.row.href }?.etag
+                if (etag != null) deleteWith(item, etag) else Next.Continue
             }
         }
 

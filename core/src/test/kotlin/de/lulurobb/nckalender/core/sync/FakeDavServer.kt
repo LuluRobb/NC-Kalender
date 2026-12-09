@@ -62,6 +62,9 @@ class FakeDavServer : DavClient {
     /** Hrefs that multiget delivers without an ETag. */
     val multigetWithoutEtag = mutableSetOf<String>()
 
+    /** Hrefs that GET delivers without a usable ETag header (altered by a proxy). */
+    val getWithoutEtag = mutableSetOf<String>()
+
     /** Outcomes the next PUTs return without storing anything (for 409 and the like). */
     private val putOutcomes = ArrayDeque<PutOutcome>()
 
@@ -255,7 +258,7 @@ class FakeDavServer : DavClient {
         begin("get", href)?.let { return it }
         val calendar = owner(href) ?: return DavResult.Ok(null)
         val bytes = calendar.content(href) ?: return DavResult.Ok(null)
-        return DavResult.Ok(FetchedObject(href, calendar.etags().first { it.href == href }.etag, bytes))
+        return DavResult.Ok(FetchedObject(href, if (href in getWithoutEtag) null else calendar.etags().first { it.href == href }.etag, bytes))
     }
 
     override suspend fun put(href: String, ics: String, precondition: Precondition, suppressScheduling: Boolean): DavResult<PutOutcome> {
