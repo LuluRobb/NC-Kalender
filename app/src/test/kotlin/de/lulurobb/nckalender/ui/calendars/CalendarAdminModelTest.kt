@@ -176,7 +176,7 @@ class CalendarAdminModelTest {
 
     @Test
     fun `KA-03 the device colour works without the server, KA-08 pushing it drops the override`() = withModel { e ->
-        e.model.setLocalColor(CalendarId(1), CalendarPalette.COLORS[5])
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = false)
         assertTrue(e.model.current(CalendarId(1))!!.hasColorOverride)
         assertTrue(e.platform.calendarActions.isEmpty())
 
@@ -189,6 +189,97 @@ class CalendarAdminModelTest {
 
         e.model.pushColorToServer(CalendarId(3))
         assertEquals(1, e.platform.calendarActions.size, "shared calendars are never recoloured on the server")
+    }
+
+    @Test
+    fun `KA-03 with the switch on a pick goes to the server and leaves no device colour`() = withModel { e ->
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+
+        assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
+        val after = e.platform.calendars.value.first { it.id == CalendarId(1) }
+        assertNull(after.colorOverride)
+        assertEquals(CalendarPalette.COLORS[5] and 0xFFFFFF, after.serverColor!! and 0xFFFFFF)
+        assertEquals(CalendarPalette.COLORS[5] and 0xFFFFFF, after.color and 0xFFFFFF)
+        assertNull(e.model.pendingColor.value)
+        assertTrue(e.prompts.isEmpty())
+    }
+
+    @Test
+    fun `KA-03 with the switch off a pick only sets the device colour`() = withModel { e ->
+        val serverBefore = e.platform.calendars.value.first { it.id == CalendarId(1) }.serverColor
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = false)
+
+        assertTrue(e.platform.calendarActions.isEmpty())
+        val after = e.platform.calendars.value.first { it.id == CalendarId(1) }
+        assertEquals(CalendarPalette.COLORS[5], after.colorOverride)
+        assertEquals(serverBefore, after.serverColor)
+    }
+
+    @Test
+    fun `KA-06 offline a server pick stays on the device and the no connection prompt shows`() = withModel { e ->
+        e.platform.calendarActionResult = CalendarActionResult.OFFLINE
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+
+        assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
+        val after = e.platform.calendars.value.first { it.id == CalendarId(1) }
+        assertEquals(CalendarPalette.COLORS[5], after.colorOverride)
+        assertEquals(CalendarPalette.COLORS[5], e.model.current(CalendarId(1))!!.color)
+        assertEquals(listOf<CalendarPrompt>(CalendarPrompt.Failed(CalendarActionResult.OFFLINE)), e.prompts)
+        assertNull(e.model.pendingColor.value)
+        assertFalse(e.model.busy.value)
+    }
+
+    @Test
+    fun `while a colour is sent the pick shows at once and a later tap wins`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[5]), e.model.pendingColor.value)
+        assertNull(e.platform.calendars.value.first { it.id == CalendarId(1) }.colorOverride, "no device write before the call")
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[6], alsoOnServer = true)
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[7], alsoOnServer = true)
+        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[7]), e.model.pendingColor.value)
+        gate.complete(Unit)
+
+        assertEquals(listOf("serverColor:1", "serverColor:1"), e.platform.calendarActions)
+        val after = e.platform.calendars.value.first { it.id == CalendarId(1) }
+        assertEquals(CalendarPalette.COLORS[7] and 0xFFFFFF, after.serverColor!! and 0xFFFFFF)
+        assertNull(after.colorOverride)
+        assertNull(e.model.pendingColor.value)
+        assertFalse(e.model.busy.value)
+    }
+
+    @Test
+    fun `a failure with a newer tap waiting keeps the newest colour on the device`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+        e.platform.calendarActionResult = CalendarActionResult.FAILED
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[6], alsoOnServer = true)
+        gate.complete(Unit)
+
+        assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
+        assertEquals(CalendarPalette.COLORS[6], e.platform.calendars.value.first { it.id == CalendarId(1) }.colorOverride)
+        assertEquals(1, e.prompts.size)
+    }
+
+    @Test
+    fun `shared, system and subscription calendars never call the server for a colour`() = withModel { e ->
+        e.platform.calendars.value = e.platform.calendars.value + listOf(
+            testCalendar(4, "Geburtstage", readOnly = true),
+            testCalendar(5, "Ferien", CalendarKind.SUBSCRIPTION, readOnly = true),
+        )
+        for (id in listOf(3L, 4L, 5L)) {
+            e.model.pickColor(CalendarId(id), CalendarPalette.COLORS[5], alsoOnServer = true)
+            e.model.pushColorToServer(CalendarId(id))
+            assertEquals(CalendarPalette.COLORS[5], e.platform.calendars.value.first { it.id == CalendarId(id) }.colorOverride)
+        }
+        assertTrue(e.platform.calendarActions.isEmpty())
+        assertTrue(e.prompts.isEmpty())
     }
 
     @Test

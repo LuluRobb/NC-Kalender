@@ -24,7 +24,8 @@ import kotlinx.coroutines.launch
 /**
  * What the calendar settings screen shows for one calendar (KA-08, DESIGN 6.1).
  *
- * @property own an own calendar the user may manage: name field, "Farbe auch auf dem Server ändern", "Freigaben", delete.
+ * @property own an own calendar the user may manage: name field, the switch "Farbe auch auf dem Server ändern",
+ *   "Freigaben", delete.
  *   Shared and group calendars ([own] false) show the name as text with owner and rights, colour and visibility only.
  * @property system an own calendar without any write right (contact birthdays, app calendars such as Deck): colour and
  *   visibility only, nothing that needs the server (S2-3 review, S2-5 review m4).
@@ -69,6 +70,9 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     cacheUnavailable = info.kind == CalendarKind.SUBSCRIPTION && !info.syncEnabled,
 )
 
+/** A colour choice that is on its way to the server (see [CalendarAdminModel.pendingColor]). */
+data class PendingColor(val id: CalendarId, val color: Int)
+
 /** A question or message of the calendar management that needs a dialog. */
 sealed interface CalendarPrompt {
     /** An action did not happen (KA-06): offline, not allowed, gone or failed. */
@@ -101,6 +105,18 @@ class CalendarAdminModel(
     /** True while a server action runs. */
     val busy: StateFlow<Boolean> = busyFlag.asStateFlow()
 
+    private val pendingColorFlow = MutableStateFlow<PendingColor?>(null)
+
+    /**
+     * The colour the user picked last while it is still being sent to the server. The settings screen shows it as the
+     * selected circle at once, so the ring does not wait for the round trip (and does not jump back on a failure,
+     * where the colour stays on the device instead). Null when nothing is on its way.
+     */
+    val pendingColor: StateFlow<PendingColor?> = pendingColorFlow.asStateFlow()
+
+    /** The latest colour tapped while another server action ran; it is sent when that action is over (latest wins). */
+    private var queuedColor: PendingColor? = null
+
     /** Shows a prompt; replaced in tests. */
     internal var showPrompt: (CalendarPrompt) -> Unit = { controller.showDialog(calendarPromptDialog(it, this)) }
 
@@ -128,7 +144,60 @@ class CalendarAdminModel(
     /** ER-08: the switch "Bei Änderungen durch andere benachrichtigen" of a shared or group calendar; this device only. */
     fun setNotifyChanges(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
 
-    fun setLocalColor(id: CalendarId, color: Int) = platform.setCalendarColor(id, color)
+    /**
+     * KA-03, KA-08: a colour was picked in the calendar settings. With [alsoOnServer] on an own calendar the colour goes
+     * to the server (the platform drops the device colour on success). If that does not work (offline, refused) the
+     * colour is kept on the device as a fallback and the KA-06 prompt says why. Without [alsoOnServer], or on any
+     * other calendar (shared, system, subscription), only the device colour is set. The device colour is deliberately
+     * not written before the server call: the two writes would race.
+     */
+    fun pickColor(id: CalendarId, color: Int, alsoOnServer: Boolean) {
+        val current = current(id) ?: return
+        if (!alsoOnServer || !current.own) {
+            platform.setCalendarColor(id, color)
+            return
+        }
+        sendServerColor(PendingColor(id, color))
+    }
+
+    /** Sends [target] unless an action runs; then it is remembered and sent afterwards (a newer tap replaces it). */
+    private fun sendServerColor(target: PendingColor) {
+        pendingColorFlow.value = target
+        if (!busyFlag.compareAndSet(expect = false, update = true)) {
+            queuedColor = target
+            return
+        }
+        scope.launch {
+            val result = try {
+                platform.setCalendarServerColor(target.id, target.color and RGB)
+            } catch (e: CancellationException) {
+                busyFlag.value = false
+                pendingColorFlow.value = null
+                throw e
+            } catch (_: Exception) {
+                CalendarActionResult.FAILED
+            }
+            busyFlag.value = false
+            val next = queuedColor
+            queuedColor = null
+            if (result == CalendarActionResult.DONE) {
+                if (next != null) sendServerColor(next) else pendingColorFlow.value = null
+            } else {
+                // Fallback: keep the latest choice on this device, tell why the server did not get it.
+                val keep = next ?: target
+                platform.setCalendarColor(keep.id, keep.color)
+                pendingColorFlow.value = null
+                showPrompt(CalendarPrompt.Failed(result))
+            }
+        }
+    }
+
+    /** Sends a colour that was tapped while another action ran, once that action is over. */
+    private fun drainQueuedColor() {
+        val next = queuedColor ?: return
+        queuedColor = null
+        sendServerColor(next)
+    }
 
     fun resetLocalColor(id: CalendarId) = platform.setCalendarColor(id, null)
 
@@ -151,6 +220,7 @@ class CalendarAdminModel(
             }
             busyFlag.value = false
             if (result == CalendarActionResult.DONE) onDone() else showPrompt(CalendarPrompt.Failed(result))
+            drainQueuedColor()
         }
         return true
     }
@@ -176,11 +246,11 @@ class CalendarAdminModel(
         runAction({ platform.renameCalendar(id, clean) })
     }
 
-    /** KA-08: "Farbe auch auf dem Server ändern" with the colour shown now. */
+    /** KA-08: the switch "Farbe auch auf dem Server ändern" was turned on: sends the colour shown now. */
     fun pushColorToServer(id: CalendarId) {
         val current = current(id) ?: return
         if (!current.own) return
-        runAction({ platform.setCalendarServerColor(id, current.color and RGB) })
+        sendServerColor(PendingColor(id, current.color))
     }
 
     /** KA-05: "Kalender löschen" asks first, with the name and the changes that would be lost. */

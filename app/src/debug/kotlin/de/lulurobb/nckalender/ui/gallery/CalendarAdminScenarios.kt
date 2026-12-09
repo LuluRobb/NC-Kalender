@@ -35,7 +35,7 @@ import kotlinx.coroutines.CompletableDeferred
 internal object CalendarAdminScenarios {
 
     val all: List<Scenario> = listOf(
-        Scenario("calendar-settings-own", "Kalenderverwaltung", "Kalender-Einstellungen: eigener Kalender, Farbe nur auf dem Gerät") {
+        Scenario("calendar-settings-own", "Kalenderverwaltung", "Kalender-Einstellungen: eigener Kalender mit Gerätefarbe (Zurücksetzen, Schalter Farbe auf dem Server)") {
             AdminHost(prepare = { setCalendarColor(CalendarId(1), FakeData.calendarInfos[4].color) }) { _ ->
                 openCalendarSettings(CalendarId(1))
             }
