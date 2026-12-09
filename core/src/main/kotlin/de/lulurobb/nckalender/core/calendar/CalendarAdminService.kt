@@ -21,6 +21,8 @@ import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.CalendarRights
+import de.lulurobb.nckalender.model.colorChangeable
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.remote.dav.DavClient
@@ -41,14 +43,16 @@ import kotlinx.coroutines.withContext
  *   [MAX_CREATE_ATTEMPTS] tries). No local row is inserted before the server confirmed; afterwards the calendar list is read
  *   again (without counting missing calendars) so the new calendar appears. If that refresh fails, a sync is requested and
  *   the result is still [CalendarActionResult.DONE].
- * - **Rename / server colour** (`PROPPATCH`): the local row is updated after the server confirmed; a new server colour
- *   drops the colour override of this device (KA-03), so the calendar shows the colour it has everywhere.
+ * - **Rename / server colour** (`PROPPATCH`): the local row is updated after the server confirmed. The calendar colour is
+ *   always the server colour; a leftover colour of an older build is cleared (KA-03). The colour can also be set on the copy
+ *   of a shared calendar and on a subscription (per user on the server), see [setServerColor].
  * - **Delete** (`DELETE` of the collection): afterwards the calendar is removed locally in one transaction (objects,
  *   occurrences, queue rows, conflicts and reminder rows by cascade, files after commit) and the reminder planning is told.
  *   A 404 counts as deleted.
  *
- * Only calendars of kind [CalendarKind.OWN] that are not read only ([isManageable]) can be renamed, recoloured on the
- * server or deleted; others give [CalendarActionResult.NO_PERMISSION] without a request (shared and group calendars belong to someone else). Every server
+ * Only calendars of kind [CalendarKind.OWN] that are not read only ([isManageable]) can be renamed or deleted; others give
+ * [CalendarActionResult.NO_PERMISSION] without a request (shared and group calendars belong to someone else). The colour has
+ * its own rule ([colorChangeable]): it also works on a shared calendar and a subscription, not on a system calendar. Every server
  * call runs inside [gate], so no sync run reads the calendar list at the same time (7.1).
  *
  * Failure mapping (KA-06): device offline or `Unreachable` -> OFFLINE; 403 -> NO_PERMISSION; 404 on rename -> NOT_FOUND;
@@ -124,6 +128,14 @@ class CalendarAdminService(
         return row
     }
 
+    /** The calendar row [id] whose colour can be changed ([colorChangeable]), or a [Stop] (NOT_FOUND, NO_PERMISSION). */
+    private fun colorRow(id: CalendarId): Calendar {
+        val row = calendars.selectCalendarById(id.value).executeAsOneOrNull() ?: throw Stop(CalendarActionResult.NOT_FOUND)
+        val kind = CalendarKind.entries.firstOrNull { it.name == row.kind } ?: throw Stop(CalendarActionResult.NO_PERMISSION)
+        if (!colorChangeable(kind, CalendarRights(row.can_create, row.can_modify, row.can_delete))) throw Stop(CalendarActionResult.NO_PERMISSION)
+        return row
+    }
+
     /**
      * KA-04: creates a calendar named [displayName] (trimmed, control characters removed; blank is FAILED without a request)
      * with the colour [colorRgb] (0xRRGGBB) and makes it appear in the list.
@@ -172,9 +184,13 @@ class CalendarAdminService(
         }
     }
 
-    /** KA-08: sets the colour of an own calendar on the server ([colorRgb] 0xRRGGBB); a leftover device colour of an older build is cleared. */
+    /**
+     * KA-03, KA-08: sets the colour of a calendar on the server ([colorRgb] 0xRRGGBB) for [colorChangeable] calendars: an own
+     * calendar, the copy of a shared calendar (the colour is per user there) or a subscription (no caching header). A system
+     * calendar gives NO_PERMISSION without a request. A leftover device colour of an older build is cleared.
+     */
     suspend fun setServerColor(id: CalendarId, colorRgb: Int): CalendarActionResult = act {
-        val row = ownRow(id)
+        val row = colorRow(id)
         val dav = connect().second
         when (val result = dav.updateCalendar(row.href, null, colorRgb and 0xFFFFFF)) {
             is DavResult.Failed -> failureResult(result.failure)

@@ -249,7 +249,7 @@ class CalendarAdminServiceTest {
     }
 
     @Test
-    fun `KA-04 KA-05 shared calendars cannot be renamed, recoloured or deleted, unknown ones are not found`() = runTest {
+    fun `KA-04 KA-05 shared calendars cannot be renamed or deleted, unknown ones are not found`() = runTest {
         withSync { s ->
             val team = s.shared()
             s.run()
@@ -257,10 +257,60 @@ class CalendarAdminServiceTest {
             val teamId = s.calendarId(team)
 
             assertEquals(CalendarActionResult.NO_PERMISSION, a.service.rename(teamId, "Mine"))
-            assertEquals(CalendarActionResult.NO_PERMISSION, a.service.setServerColor(teamId, 1))
             assertEquals(CalendarActionResult.NO_PERMISSION, a.service.delete(teamId))
             assertEquals(CalendarActionResult.NOT_FOUND, a.service.delete(de.lulurobb.nckalender.model.CalendarId(9999)))
+            assertEquals(CalendarActionResult.NOT_FOUND, a.service.setServerColor(de.lulurobb.nckalender.model.CalendarId(9999), 1))
             assertTrue(s.server.calls.none { it.contains("Calendar") })
+        }
+    }
+
+    @Test
+    fun `KA-03 the colour of a shared calendar goes to the copy of the user and the owner colour is not touched`() = runTest {
+        withSync { s ->
+            val team = s.shared()
+            s.run()
+            val a = s.admin()
+            val teamId = s.calendarId(team)
+            val ownColor = s.work.color
+
+            assertEquals(CalendarActionResult.DONE, a.service.setServerColor(teamId, 0x7733AA))
+
+            assertEquals(listOf("updateCalendar:${team.href}"), s.server.calls.filter { it.startsWith("updateCalendar") })
+            assertEquals(0x7733AA, team.color)
+            assertEquals(ownColor, s.work.color)
+            assertEquals(0xFF7733AAL, s.row(team).server_color)
+        }
+    }
+
+    @Test
+    fun `KA-03 the colour of a subscription is set with the request of its own address`() = runTest {
+        withSync { s ->
+            val holidays = s.server.subscription("ferien", "Schulferien")
+            s.run()
+            val a = s.admin()
+
+            assertEquals(CalendarActionResult.DONE, a.service.setServerColor(s.calendarId(holidays), 0x2266BB))
+
+            assertEquals(listOf("updateCalendar:${holidays.href}"), s.server.calls.filter { it.startsWith("updateCalendar") })
+            assertEquals(0x2266BB, holidays.color)
+            assertEquals(0xFF2266BBL, s.row(holidays).server_color)
+        }
+    }
+
+    @Test
+    fun `KA-03 a system calendar gets no colour change and no request`() = runTest {
+        withSync { s ->
+            val birthdays = s.server.calendar("contact_birthdays", "Geburtstage")
+            birthdays.rights = de.lulurobb.nckalender.remote.dav.RemoteRights.NONE
+            s.run()
+            val a = s.admin()
+            val id = s.calendarId(birthdays)
+            assertEquals(CalendarKind.OWN.name, s.row(birthdays).kind)
+
+            assertEquals(CalendarActionResult.NO_PERMISSION, a.service.setServerColor(id, 0x112233))
+
+            assertTrue(s.server.calls.none { it.startsWith("updateCalendar") })
+            assertEquals(CalendarActionResult.NO_PERMISSION, a.service.rename(id, "Mine"))
         }
     }
 

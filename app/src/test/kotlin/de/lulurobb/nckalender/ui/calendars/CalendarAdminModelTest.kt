@@ -361,11 +361,8 @@ class CalendarAdminModelTest {
 
     @Test
     fun `a pick on a calendar without colour change does nothing`() = withModel { e ->
-        e.platform.calendars.value = e.platform.calendars.value + listOf(
-            testCalendar(4, "Geburtstage", readOnly = true),
-            testCalendar(5, "Ferien", CalendarKind.SUBSCRIPTION, readOnly = true),
-        )
-        for (id in listOf(3L, 4L, 5L, 99L)) {
+        e.platform.calendars.value = e.platform.calendars.value + testCalendar(4, "Geburtstage", readOnly = true)
+        for (id in listOf(4L, 99L)) {
             val before = e.platform.calendars.value
             e.model.pickColor(CalendarId(id), CalendarPalette.COLORS[5])
             assertEquals(before, e.platform.calendars.value)
@@ -378,13 +375,26 @@ class CalendarAdminModelTest {
     @Test
     fun `the settings state tells whether the colour can be changed`() = withModel { e ->
         assertTrue(e.model.current(CalendarId(1))!!.canChangeColor)
-        assertFalse(e.model.current(CalendarId(3))!!.canChangeColor, "shared")
+        assertTrue(e.model.current(CalendarId(3))!!.canChangeColor, "shared")
         e.platform.calendars.value = e.platform.calendars.value + listOf(
             testCalendar(4, "Geburtstage", readOnly = true),
             testCalendar(5, "Ferien", CalendarKind.SUBSCRIPTION, readOnly = true),
         )
         assertFalse(e.model.current(CalendarId(4))!!.canChangeColor, "system")
-        assertFalse(e.model.current(CalendarId(5))!!.canChangeColor, "subscription")
+        assertTrue(e.model.current(CalendarId(5))!!.canChangeColor, "subscription")
+    }
+
+    @Test
+    fun `a pick on a shared calendar or a subscription goes to the server like any other`() = withModel { e ->
+        e.platform.calendars.value = e.platform.calendars.value + testCalendar(5, "Ferien", CalendarKind.SUBSCRIPTION, readOnly = true)
+
+        e.model.pickColor(CalendarId(3), CalendarPalette.COLORS[5])
+        e.model.pickColor(CalendarId(5), CalendarPalette.COLORS[6])
+
+        assertEquals(listOf("serverColor:3", "serverColor:5"), e.platform.calendarActions)
+        assertEquals(rgb(CalendarPalette.COLORS[5]), rgb(e.calendar(3).color))
+        assertEquals(rgb(CalendarPalette.COLORS[6]), rgb(e.calendar(5).color))
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test

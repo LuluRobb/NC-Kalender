@@ -161,7 +161,10 @@ interface AppPlatform {
     /** Renames an own calendar on the server (KA-04). Default FAILED. */
     suspend fun renameCalendar(id: CalendarId, name: String): CalendarActionResult = CalendarActionResult.FAILED
 
-    /** Sets the colour of a calendar on the server (KA-03, KA-08); the shown colour is always the server colour. Default FAILED. */
+    /**
+     * Sets the colour of a calendar on the server (KA-03, KA-08); the shown colour is always the server colour. Works for an own
+     * calendar, a shared calendar (the colour is per user) and a subscription, not for a system calendar (NO_PERMISSION). Default FAILED.
+     */
     suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult = CalendarActionResult.FAILED
 
     /** Name and number of changes not uploaded yet, for the delete confirmation (KA-05); null if gone. Default null. */
