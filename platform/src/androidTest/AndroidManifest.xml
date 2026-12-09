@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        The library test APK runs as its own app (de.lulurobb.nckalender.platform.test). It declares what the app manifest
+        declares for the real app (10.4) and the services under test need: notifications, the exact alarm and the installer.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Stands in for the launcher activity of the app: a reminder opens the launcher activity (8.4). -->
+        <activity
+            android:name="de.lulurobb.nckalender.platform.testapp.TestLauncherActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

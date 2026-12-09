@@ -49,20 +49,22 @@ class WiringDeviceTest {
         val notifier = AndroidReminderNotifier(context, SystemTimeSource())
 
         notifier.showSummary(1)
-        val one = manager.activeNotifications.single { it.tag == AndroidReminderNotifier.SUMMARY_TAG }
+        val one = manager.awaitActive { a -> a.any { it.tag == AndroidReminderNotifier.SUMMARY_TAG } }
+            .single { it.tag == AndroidReminderNotifier.SUMMARY_TAG }
         assertEquals("1 weitere Erinnerung", one.notification.extras.getCharSequence("android.title")?.toString())
 
         notifier.showSummary(7)
-        val seven = manager.activeNotifications.filter { it.tag == AndroidReminderNotifier.SUMMARY_TAG }
+        val seven = manager.awaitActive { a -> a.any { it.tag == AndroidReminderNotifier.SUMMARY_TAG && it.title() == "7 weitere Erinnerungen" } }
+            .filter { it.tag == AndroidReminderNotifier.SUMMARY_TAG }
         assertEquals(1, seven.size)
         assertEquals("7 weitere Erinnerungen", seven[0].notification.extras.getCharSequence("android.title")?.toString())
         assertEquals(NotificationContract.CHANNEL_REMINDERS, seven[0].notification.channelId)
         assertTrue(seven[0].notification.contentIntent == null)
 
         notifier.cancelAll()
-        assertTrue(manager.activeNotifications.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG })
+        assertTrue(manager.awaitActive { a -> a.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG } }.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG })
         notifier.showSummary(0)
-        assertTrue(manager.activeNotifications.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG })
+        assertTrue(manager.awaitActive { a -> a.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG } }.none { it.tag == AndroidReminderNotifier.SUMMARY_TAG })
     }
 
     @Test
@@ -100,3 +102,6 @@ class WiringDeviceTest {
         assertTrue(second >= first)
     }
 }
+
+private fun android.service.notification.StatusBarNotification.title(): String? =
+    notification.extras.getCharSequence("android.title")?.toString()

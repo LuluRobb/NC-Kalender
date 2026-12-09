@@ -34,11 +34,16 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
     private val manager: AlarmManager = context.getSystemService(AlarmManager::class.java)
 
     override fun scheduleNext(at: Instant?) {
-        val pending = pendingIntent()
         if (at == null) {
-            manager.cancel(pending)
+            // Cancels the alarm and the pending intent itself: a lookup without creating one (isScheduled) then finds nothing.
+            // An intent that was never created is not created just to be cancelled.
+            existingPendingIntent()?.let {
+                manager.cancel(it)
+                it.cancel()
+            }
             return
         }
+        val pending = pendingIntent()
         val millis = at.toEpochMilli()
         when (AlarmMethod.choose(exactAllowed())) {
             AlarmMethod.EXACT_ALLOW_WHILE_IDLE -> try {
@@ -54,8 +59,10 @@ class AndroidAlarmScheduler(private val context: Context) : AlarmScheduler {
     override fun exactAllowed(): Boolean = manager.canScheduleExactAlarms()
 
     /** True when an alarm is registered with the system (device tests). */
-    internal fun isScheduled(): Boolean =
-        PendingIntent.getBroadcast(context, REQUEST_CODE, intent(), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null
+    internal fun isScheduled(): Boolean = existingPendingIntent() != null
+
+    private fun existingPendingIntent(): PendingIntent? =
+        PendingIntent.getBroadcast(context, REQUEST_CODE, intent(), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
 
     private fun intent(): Intent = Intent(context, ReminderAlarmReceiver::class.java).setAction(ReminderAlarmReceiver.ACTION_ALARM)
 

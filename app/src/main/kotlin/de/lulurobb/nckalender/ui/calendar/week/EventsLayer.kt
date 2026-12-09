@@ -207,7 +207,7 @@ internal fun EventsLayer(
     ) { measurables, constraints ->
         val g = geometry.contentGeometry()
         val placed = measurables.mapIndexed { index, measurable ->
-            val box = BlockBox.eventBox(g.eventRect(shown[index].event), densityPx, g.metrics.minBlockHeight)
+            val box = BlockBox.eventBoxInAxis(g.eventRect(shown[index].event), g.gridTop, densityPx, g.metrics.minBlockHeight)
             val width = box.width.roundToInt().coerceAtLeast(0)
             val height = box.height.roundToInt().coerceAtLeast(0)
             Triple(measurable.measure(Constraints.fixed(width, height)), box.left.roundToInt(), box.top.roundToInt())

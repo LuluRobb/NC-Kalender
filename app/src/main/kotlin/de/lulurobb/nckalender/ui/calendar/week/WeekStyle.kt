@@ -89,6 +89,16 @@ internal object BlockBox {
         return Rect2(left, lane.top, right, lane.top + height)
     }
 
+    /**
+     * The drawn box of a block in the time axis content, whose top is the top of the viewport ([gridTop] below the top of the
+     * page): [GridGeometry.blockRect] counts from the top of the page like the hit test, the layer inside the time axis
+     * starts [gridTop] lower, like the hour lines ([GridBackground] subtracts it as well).
+     */
+    fun eventBoxInAxis(lane: Rect2, gridTop: Float, densityPx: Float, minHeightPx: Float): Rect2 {
+        val box = eventBox(lane, densityPx, minHeightPx)
+        return Rect2(box.left, box.top - gridTop, box.right, box.bottom - gridTop)
+    }
+
     /** Insets of an all-day bar inside its span of columns: 1 dp at each side. */
     fun barBox(span: Rect2, densityPx: Float): Rect2 =
         Rect2(span.left + densityPx, span.top, max(span.left + densityPx, span.right - densityPx), span.bottom)

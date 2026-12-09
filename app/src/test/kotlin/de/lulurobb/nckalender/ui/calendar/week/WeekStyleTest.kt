@@ -1,6 +1,9 @@
 package de.lulurobb.nckalender.ui.calendar.week
 
+import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
+import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
 import de.lulurobb.nckalender.viewlogic.grid.Rect2
+import de.lulurobb.nckalender.viewlogic.grid.WeekGridLayout
 import org.junit.jupiter.api.Test
 import de.lulurobb.nckalender.model.EventTime
 import java.time.Instant
@@ -188,6 +191,20 @@ class WeekStyleTest {
     fun `the event box keeps the minimum height`() {
         val box = BlockBox.eventBox(Rect2(0f, 0f, 100f, 40f), densityPx = 2f, minHeightPx = 40f)
         assertEquals(40f, box.height)
+    }
+
+    @Test
+    fun `a block in the time axis starts on its hour line, not one header lower`() {
+        // The hit test counts from the top of the page, the layer of the blocks from the top of the time axis: 10:00 must lie
+        // on the 10:00 line of the background (yOfMinute - gridTop), or a tap on a block hits the time below it.
+        val g = GridGeometry(
+            WeekGridLayout(listOf(LocalDate.of(2026, 12, 9)), emptyList(), emptyList(), 0),
+            GridMetrics.fromDensity(2f), width = 400f, viewportHeight = 1000f, hourHeight = 120f, scrollY = 0f,
+        )
+        val box = BlockBox.eventBoxInAxis(g.blockRect(0, 600, 660), g.gridTop, densityPx = 2f, minHeightPx = 40f)
+        assertEquals(g.yOfMinute(600f) - g.gridTop, box.top)
+        assertEquals(1200f, box.top)
+        assertEquals(118f, box.height)
     }
 
     @Test

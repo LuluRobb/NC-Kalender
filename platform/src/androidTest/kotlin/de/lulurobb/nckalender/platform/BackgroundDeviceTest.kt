@@ -119,7 +119,7 @@ class BackgroundDeviceTest {
         notifier.show(due)
         notifier.show(due)
 
-        val shown = manager.activeNotifications.filter { it.id == id && it.tag == tag }
+        val shown = manager.awaitActive { a -> a.any { it.id == id && it.tag == tag } }.filter { it.id == id && it.tag == tag }
         assertEquals(1, shown.size)
         assertEquals("Besprechung", shown[0].notification.extras.getCharSequence("android.title")?.toString())
         assertEquals(NotificationContract.CHANNEL_REMINDERS, shown[0].notification.channelId)
@@ -127,7 +127,7 @@ class BackgroundDeviceTest {
 
         notifier.cancelAll()
 
-        assertTrue(manager.activeNotifications.none { it.id == id && it.tag == tag })
+        assertTrue(manager.awaitActive { a -> a.none { it.id == id && it.tag == tag } }.none { it.id == id && it.tag == tag })
     }
 
     // ---- WorkManager (7.9) ----
@@ -194,7 +194,8 @@ class BackgroundDeviceTest {
         val facts = PackageManagerApkInspector(context).installed()!!
 
         assertEquals(context.packageName, facts.packageName)
-        assertTrue(facts.versionCode >= 1)
+        // The library test APK has no version code of its own (0); the inspector must report what the system reports.
+        assertEquals(context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode, facts.versionCode)
         assertTrue(facts.signerDigests.isNotEmpty() && facts.signerDigests.all { it.length == 64 })
     }
 

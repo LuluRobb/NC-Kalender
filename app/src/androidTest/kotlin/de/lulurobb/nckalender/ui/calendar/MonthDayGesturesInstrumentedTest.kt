@@ -98,7 +98,11 @@ class MonthDayGesturesInstrumentedTest {
             ),
         )
         platform.occurrenceList.value = events
-        model = CalendarModel(platform, scope, time, initialMode = mode)
+        // On the main thread like in the app: the model starts its loaders in the constructor, and its collectors run on the
+        // main thread; built on the test thread, both touched the loader map at once (ConcurrentModificationException).
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            model = CalendarModel(platform, scope, time, initialMode = mode)
+        }
         rule.setContent {
             NcTheme(dark = false) {
                 Box(Modifier.fillMaxSize()) {

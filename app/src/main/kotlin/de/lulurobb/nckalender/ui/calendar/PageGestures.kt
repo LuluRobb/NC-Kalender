@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.ui.calendar
 
-import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Stable
@@ -143,7 +142,8 @@ class DayGestureController(
  * [PointerEventPass.Initial] pass, before the children, so a swipe or a long press can claim the touch while a vertical
  * move stays unconsumed for the list below. A [longPressMs] above 0 arms the timer of the long press (the machine gets
  * `LongPressTimeout` after that time without an event); 0 means no timer (the day view). A cancelled touch sends `Cancel`.
- * Times are `SystemClock.uptimeMillis()`, the clock of the pointer events. [dispatch] returns whether the event is claimed.
+ * Times are the `uptimeMillis` of the pointer events; the long press timer counts on that clock as well ([longPressWait]), never
+ * on a second one. [dispatch] returns whether the event is claimed.
  */
 internal fun Modifier.touchGestures(
     key: Any,
@@ -166,20 +166,21 @@ internal fun Modifier.touchGestures(
             val downTime = first.uptimeMillis
             var finished = false
             var timerArmed = longPressMs > 0L
+            var lastEventTime = downTime
             try {
                 dispatch(GestureInput.Down(first.position.toOffset2(), downTime))
                 while (true) {
                     val event = if (timerArmed) {
-                        val remaining = (downTime + longPressMs - SystemClock.uptimeMillis()).coerceAtLeast(1L)
-                        withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+                        withTimeoutOrNull(longPressWait(downTime, longPressMs, lastEventTime)) { awaitPointerEvent(PointerEventPass.Initial) }
                     } else {
                         awaitPointerEvent(PointerEventPass.Initial)
                     }
                     if (event == null) {
                         timerArmed = false
-                        dispatch(GestureInput.LongPressTimeout(maxOf(SystemClock.uptimeMillis(), downTime + longPressMs)))
+                        dispatch(GestureInput.LongPressTimeout(downTime + longPressMs))
                         continue
                     }
+                    lastEventTime = maxOf(lastEventTime, event.changes.maxOfOrNull { it.uptimeMillis } ?: lastEventTime)
                     val main = event.changes.firstOrNull { it.id == primary }
                     if (main == null) {
                         if (event.changes.none { it.pressed }) break
@@ -201,5 +202,14 @@ internal fun Modifier.touchGestures(
             }
         }
     }
+
+/**
+ * How long the adapter still waits for the next pointer event before the long press timer fires: the rest of [longPressMs]
+ * after [downTime], measured up to [lastEventTime], the time of the newest event. Everything is on the clock of the pointer
+ * events, not on `SystemClock`: on a device both are the same, but injected events (UI tests) carry their own clock, and a
+ * mix of both fired the timer at once, so every tap became a long press. At least 1 ms.
+ */
+internal fun longPressWait(downTime: Long, longPressMs: Long, lastEventTime: Long): Long =
+    (downTime + longPressMs - lastEventTime).coerceAtLeast(1L)
 
 private fun Offset.toOffset2() = Offset2(x, y)

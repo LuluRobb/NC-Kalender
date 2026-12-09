@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.runtime.withFrameMillis
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.calendar.CalendarModel
+import de.lulurobb.nckalender.ui.calendar.longPressWait
 import de.lulurobb.nckalender.viewlogic.gesture.GestureConfig
 import de.lulurobb.nckalender.viewlogic.gesture.GestureEffect
 import de.lulurobb.nckalender.viewlogic.gesture.GestureInput
@@ -137,7 +138,7 @@ class WeekGestureController(
  * time axis below (Main pass, it ignores consumed changes) scrolls with its fling. A second finger sends
  * `ExtraPointerDown` and then `PinchMove` until one finger lifts (`PinchEnd`); the rest of that touch is ignored. A cancelled
  * gesture sends `Cancel`. Auto-scroll runs as a frame loop while the machine asks for it (`Frame` after each scroll).
- * All times are `SystemClock.uptimeMillis()`, the clock of the pointer events.
+ * The times of the gesture inputs, and the long press timer, are on the clock of the pointer events ([longPressWait]).
  *
  * [geometry] must return a fresh geometry with the current scroll offset and hour height on every call.
  */
@@ -179,24 +180,24 @@ fun Modifier.timeGridGestures(
                     val downTime = first.uptimeMillis
                     var finished = false
                     var timerArmed = true
+                    var lastEventTime = downTime
                     var pinchPair: Pair<PointerId, PointerId>? = null
                     var afterPinch = false
                     try {
                         controller.dispatch(GestureInput.Down(first.position.toOffset2(), downTime), currentGeometry())
                         while (true) {
                             val event = if (timerArmed) {
-                                val remaining = (downTime + controller.longPressMs - SystemClock.uptimeMillis()).coerceAtLeast(1L)
-                                withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+                                withTimeoutOrNull(longPressWait(downTime, controller.longPressMs, lastEventTime)) { awaitPointerEvent(PointerEventPass.Initial) }
                             } else {
                                 awaitPointerEvent(PointerEventPass.Initial)
                             }
                             if (event == null) {
                                 timerArmed = false
-                                val at = maxOf(SystemClock.uptimeMillis(), downTime + controller.longPressMs)
-                                controller.dispatch(GestureInput.LongPressTimeout(at), currentGeometry())
+                                controller.dispatch(GestureInput.LongPressTimeout(downTime + controller.longPressMs), currentGeometry())
                                 continue
                             }
                             val changes = event.changes
+                            lastEventTime = maxOf(lastEventTime, changes.maxOfOrNull { it.uptimeMillis } ?: lastEventTime)
                             val allUp = changes.none { it.pressed }
 
                             val pair = pinchPair
