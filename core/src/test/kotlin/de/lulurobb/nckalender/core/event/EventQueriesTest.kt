@@ -8,6 +8,7 @@ import de.lulurobb.nckalender.core.occurrence.utc
 import de.lulurobb.nckalender.core.occurrence.vevent
 import de.lulurobb.nckalender.core.occurrence.withOcc
 import de.lulurobb.nckalender.core.store.ObjectDerived
+import de.lulurobb.nckalender.ical.recur.LibRecurExpander
 import de.lulurobb.nckalender.model.ComponentType
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
@@ -223,6 +224,82 @@ class EventQueriesTest {
 
             assertNull(occ.queries.detail(ref(id, "20260305T090000Z"))) // cancelled
             assertNull(occ.queries.detail(ref(id, "20260399T090000Z"))) // unknown key
+        }
+    }
+
+    @Test
+    fun `m1 the detail of an instance moved by a THISANDFUTURE override shows the texts of the override as the list does`() = runTest {
+        withOcc { occ ->
+            val id = occ.server(
+                calendarText(
+                    vevent("s", "DTSTART:20260302T090000Z", "DTEND:20260302T100000Z", "SUMMARY:Daily", "LOCATION:Room 1", "DESCRIPTION:Stand up", "RRULE:FREQ=DAILY;COUNT=6"),
+                    vevent("s", "RECURRENCE-ID;RANGE=THISANDFUTURE:20260304T090000Z", "DTSTART:20260304T110000Z", "DTEND:20260304T120000Z", "SUMMARY:Later"),
+                ),
+            )
+            val listed = occ.queries.occurrencesOnce(march.first, march.second).first { it.time == EventTime.Timed(utc("2026-03-06T11:00:00Z"), utc("2026-03-06T12:00:00Z"), "UTC") }
+            val detail = assertNotNull(occ.queries.detail(ref(id, "20260306T090000Z")))
+            assertEquals("Later", listed.title)
+            assertEquals(listed.title, detail.title)
+            assertEquals(listed.location, detail.location)
+            assertEquals("Room 1", detail.location)
+            assertEquals("Stand up", detail.description)
+        }
+    }
+
+    @Test
+    fun `a cancelled master has no detail even for a confirmed override`() = runTest {
+        withOcc { occ ->
+            val id = occ.server(
+                calendarText(
+                    vevent("s", "DTSTART:20260302T090000Z", "DTEND:20260302T100000Z", "SUMMARY:Daily", "RRULE:FREQ=DAILY;COUNT=3", "STATUS:CANCELLED"),
+                    vevent("s", "RECURRENCE-ID:20260303T090000Z", "DTSTART:20260303T110000Z", "DTEND:20260303T120000Z", "SUMMARY:Moved"),
+                ),
+            )
+            assertNull(occ.queries.detail(ref(id, "20260303T090000Z")))
+            assertTrue(occ.queries.occurrencesOnce(march.first, march.second).isEmpty())
+        }
+    }
+
+    @Test
+    fun `finding 3 the queries tell that rows of an object may be missing`() = runTest {
+        withOcc(expanderOf = { LibRecurExpander(it, maxOccurrences = 50) }) { occ ->
+            val cut = occ.server(eventText("s", "DTSTART:20250106T090000Z", "DTEND:20250106T100000Z", "SUMMARY:Weekly", "RRULE:FREQ=WEEKLY"))
+            val whole = occ.server(eventText("a", *meeting))
+            assertTrue(occ.queries.occurrencesIncomplete(cut))
+            assertFalse(occ.queries.occurrencesIncomplete(whole))
+            assertFalse(occ.queries.occurrencesIncomplete(ObjectId(999)))
+
+            val seen = mutableListOf<Boolean>()
+            val job = backgroundScope.launch(Dispatchers.Unconfined) { occ.queries.observeOccurrencesIncomplete(cut).collect { seen += it } }
+            occ.store.applyLocalEdit(cut, eventText("s", *meeting), ObjectDerived(), occ.clock.now())
+            assertEquals(listOf(true, false), seen)
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `finding 2 a failing extension does not kill the flow, the rows that are there are emitted`() = runTest {
+        withOcc { occ ->
+            occ.server(eventText("s", "DTSTART:20250106T090000Z", "DTEND:20250106T100000Z", "SUMMARY:Weekly", "RRULE:FREQ=WEEKLY"))
+            val far = utc("2031-06-01T00:00:00Z") to utc("2031-07-01T00:00:00Z")
+            occ.failContent = true
+
+            assertTrue(occ.queries.occurrences(far.first, far.second).first().isEmpty())
+            assertTrue(occ.queries.occurrencesOnce(far.first, far.second).isEmpty())
+            assertEquals(utc("2028-02-01T00:00:00Z"), occ.materializer.window()!!.to) // the step was rolled back
+
+            occ.failContent = false
+            assertEquals(5, occ.queries.occurrencesOnce(far.first, far.second).size)
+        }
+    }
+
+    @Test
+    fun `a range beyond the limit does not extend the window`() = runTest {
+        withOcc { occ ->
+            occ.server(eventText("s", "DTSTART:20250106T090000Z", "DTEND:20250106T100000Z", "SUMMARY:Weekly", "RRULE:FREQ=WEEKLY"))
+            val before = occ.materializer.window()
+            assertTrue(occ.queries.occurrencesOnce(utc("2090-01-01T00:00:00Z"), utc("2090-02-01T00:00:00Z")).isEmpty())
+            assertEquals(before, occ.materializer.window())
         }
     }
 

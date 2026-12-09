@@ -5,7 +5,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.UUID
@@ -18,7 +20,10 @@ import java.util.UUID
  * Files are written to a temporary name first and moved into place, so a crash never leaves a half file
  * under a name the database refers to.
  */
-internal class ObjectFiles(private val directory: File) {
+internal class ObjectFiles(
+    private val directory: File,
+    private val forceDirectory: (Path) -> Unit = ::forceDirectoryToDisk,
+) {
 
     /** Writes [text] as UTF-8 into a new file and returns its name (not the path). */
     fun write(text: String): String {
@@ -38,18 +43,25 @@ internal class ObjectFiles(private val directory: File) {
             temporary.delete()
             throw e
         }
-        syncDirectory()
+        try {
+            syncDirectory()
+        } catch (e: IOException) {
+            // A real I/O error: the name is not durable, so the caller must not rely on the file. Remove it again.
+            target.delete()
+            throw e
+        }
         return name
     }
 
     /**
-     * Writes the directory entry of the new file to disk, so the name survives a crash. Best effort: where the platform does
-     * not allow opening a directory (Windows), the call does nothing; Android and Linux support it.
+     * Writes the directory entry of the new file to disk, so the name survives a crash. Only the case "this platform does
+     * not allow opening a directory" is ignored (Windows answers with an access denied error, some systems with an
+     * unsupported operation); Android and Linux support it. Every other I/O error is thrown.
      */
     private fun syncDirectory() {
         try {
-            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
-        } catch (_: IOException) {
+            forceDirectory(directory.toPath())
+        } catch (_: AccessDeniedException) {
             // Not supported here: the file itself was synced before the rename.
         } catch (_: UnsupportedOperationException) {
             // Same.
@@ -77,4 +89,9 @@ internal class ObjectFiles(private val directory: File) {
         const val EXTENSION = ".ics"
         const val TEMP_SUFFIX = ".tmp"
     }
+}
+
+/** Opens the directory and forces its entries to disk. Throws on platforms that do not allow opening a directory. */
+private fun forceDirectoryToDisk(directory: Path) {
+    FileChannel.open(directory, StandardOpenOption.READ).use { it.force(true) }
 }

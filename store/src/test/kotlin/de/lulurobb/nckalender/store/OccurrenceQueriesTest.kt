@@ -187,7 +187,7 @@ class OccurrenceQueriesTest {
     }
 
     @Test
-    fun `the real range query searches occurrence through the composite index`() = withDb { t ->
+    fun `the real range query uses the start index for the first branch and the end index for the second`() = withDb { t ->
         val plan = StringBuilder()
         t.driver.executeQuery(
             identifier = null,
@@ -198,11 +198,19 @@ class OccurrenceQueriesTest {
             },
             parameters = 0,
         )
-        val occurrenceLine = plan.lines().firstOrNull { it.contains("occurrence") && !it.contains("calendar_object") }
-        assertTrue(
-            occurrenceLine != null && occurrenceLine.contains("SEARCH") && occurrenceLine.contains("occurrence_start_end"),
-            "plan: $plan",
-        )
+        // Both branches search the occurrence table through an index range; none of them scans it.
+        assertTrue(Regex("SEARCH \\w+ USING (COVERING )?INDEX occurrence_start_end\\b").containsMatchIn(plan), "plan: $plan")
+        assertTrue(Regex("SEARCH \\w+ USING (COVERING )?INDEX occurrence_end\\b").containsMatchIn(plan), "plan: $plan")
+        assertTrue(plan.lines().none { Regex("SCAN (o|occurrence)\\b").containsMatchIn(it) }, "plan: $plan")
+    }
+
+    @Test
+    fun `an occurrence that started long before from and is still running is found through the end branch`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        t.event(cal, "long-running", 0, 15 * HOUR)
+        t.event(cal, "ended-before", 0, 9 * HOUR)
+        t.event(cal, "starts-at-from-too", from, 12 * HOUR)
+        assertEquals(listOf("long-running", "starts-at-from-too"), t.titles())
     }
 
     @Test

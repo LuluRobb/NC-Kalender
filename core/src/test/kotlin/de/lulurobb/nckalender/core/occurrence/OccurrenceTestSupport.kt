@@ -7,6 +7,7 @@ import de.lulurobb.nckalender.core.event.EventQueries
 import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.ObjectDerived
 import de.lulurobb.nckalender.ical.event.EventReader
+import de.lulurobb.nckalender.ical.recur.RecurrenceExpander
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
 import de.lulurobb.nckalender.model.CalendarId
@@ -44,6 +45,7 @@ fun weeklyCount(start: LocalDate, endExclusive: LocalDate): Long = (ChronoUnit.D
 class OccEnv(
     zone: ZoneId = ZoneOffset.UTC,
     largeObjectBytes: Int = LocalStore.LARGE_OBJECT_BYTES,
+    expanderOf: ((TimeZoneResolver) -> RecurrenceExpander)? = null,
 ) : AutoCloseable {
     private lateinit var wired: OccurrenceMaterializer
 
@@ -52,7 +54,10 @@ class OccEnv(
     val store: LocalStore get() = env.store
     val clock get() = env.clock
     val resolver = TimeZoneResolver(WindowsZoneMapper.NONE)
-    val reader = EventReader(resolver)
+    val reader = if (expanderOf == null) EventReader(resolver) else EventReader(resolver, expanderOf(resolver))
+
+    /** Makes the content source of the materializer fail (a broken file), for the tests of a failing extension. */
+    @Volatile var failContent = false
     val materializer: OccurrenceMaterializer
     val queries: EventQueries
     val calendar: CalendarId
@@ -61,7 +66,10 @@ class OccEnv(
 
     init {
         env.clock.setZone(zone)
-        materializer = OccurrenceMaterializer(env.db, env.clock, reader, resolver) { env.store.objectContent(it) }
+        materializer = OccurrenceMaterializer(env.db, env.clock, reader, resolver) {
+            if (failContent) error("content source failed")
+            env.store.objectContent(it)
+        }
         wired = materializer
         queries = EventQueries(env.store, materializer, reader, env.clock)
         calendar = CalendarId(env.db.addCalendar())
@@ -98,8 +106,15 @@ class OccEnv(
 
     fun rowCount(): Long = env.count("occurrence")
 
+    /** The marker `occurrences_incomplete` of an object. */
+    fun incomplete(id: ObjectId): Boolean = db.calendarObjectQueries.selectOccurrencesIncomplete(id.value).executeAsOne()
+
     override fun close() = env.close()
 }
 
-inline fun <T> withOcc(zone: ZoneId = ZoneOffset.UTC, largeObjectBytes: Int = LocalStore.LARGE_OBJECT_BYTES, block: (OccEnv) -> T): T =
-    OccEnv(zone, largeObjectBytes).use(block)
+inline fun <T> withOcc(
+    zone: ZoneId = ZoneOffset.UTC,
+    largeObjectBytes: Int = LocalStore.LARGE_OBJECT_BYTES,
+    noinline expanderOf: ((TimeZoneResolver) -> RecurrenceExpander)? = null,
+    block: (OccEnv) -> T,
+): T = OccEnv(zone, largeObjectBytes, expanderOf).use(block)

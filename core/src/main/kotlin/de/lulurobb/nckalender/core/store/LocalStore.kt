@@ -400,24 +400,39 @@ class LocalStore(
         }
 
     /**
-     * An upload (PUT) was confirmed by the server (7.5 step 3.3): in one transaction the object becomes CLEAN with the new
-     * [etag] and its queue row is removed, but only while the object still has the [sentVersion] that was uploaded, is
-     * PENDING and not a tombstone. An edit made during the upload has a higher version and keeps its own queue row; the
-     * confirmed upload is then simply not applied (the next run sends the newer text). Use this instead of combining the
-     * guarded "mark clean" with an unguarded removal of the queue row.
+     * An upload (PUT) was confirmed by the server (7.5 step 3.3). In one transaction:
      *
-     * @return true if applied.
+     * - the object does not exist any more: nothing is written, [UploadConfirmation.GONE];
+     * - the object is in CONFLICT (the conflict dialog decides the ETag) or CLEAN (the user took the server version or the
+     *   write access was revoked meanwhile, which sets the ETag back on purpose: the next download must replace the text
+     *   and not skip it as an echo): nothing is written, [UploadConfirmation.NOT_APPLIED];
+     * - otherwise (PENDING, also a tombstone, or REJECTED) the new [etag] is **always** stored: an edit made during the
+     *   upload, a tombstone or a rejection must not keep the old ETag, because the next PUT or DELETE would get a 412 and a
+     *   false conflict against the user's own edits;
+     * - and only while the object still has the [sentVersion] that was uploaded, is PENDING and not a tombstone, it
+     *   becomes CLEAN and its queue row is removed ([UploadConfirmation.APPLIED]). An edit made during the upload has a
+     *   higher version and keeps its own queue row; a tombstone keeps its DELETE row, which now runs with this ETag.
+     *
+     * Use this instead of combining the guarded "mark clean" with an unguarded removal of the queue row.
      */
-    fun confirmUpload(id: ObjectId, sentVersion: Long, etag: String): Boolean =
+    fun confirmUpload(id: ObjectId, sentVersion: Long, etag: String): UploadConfirmation =
         database.transactionWithResult {
             val row = objects.selectObjectById(id.value).executeAsOneOrNull()
-            val applies = row != null && !row.deleted && row.local_version == sentVersion && row.state.toObjectState() == ObjectState.PENDING
-            if (applies) {
+            if (row == null) {
+                UploadConfirmation.GONE
+            } else if (row.state.toObjectState().let { it == ObjectState.CONFLICT || it == ObjectState.CLEAN }) {
+                UploadConfirmation.NOT_APPLIED
+            } else {
                 objects.setObjectEtag(etag, id.value)
-                objects.markObjectCleanIfVersion(id.value, sentVersion)
-                queue.deleteOpOfObject(id.value)
+                val applies = !row.deleted && row.local_version == sentVersion && row.state.toObjectState() == ObjectState.PENDING
+                if (applies) {
+                    objects.markObjectCleanIfVersion(id.value, sentVersion)
+                    queue.deleteOpOfObject(id.value)
+                    UploadConfirmation.APPLIED
+                } else {
+                    UploadConfirmation.NOT_APPLIED
+                }
             }
-            applies
         }
 
     /**
@@ -441,7 +456,12 @@ class LocalStore(
      * flight no longer applies), and the queue row and the conflict row (with its server text file) are removed, all in
      * one transaction. The local text stays until the download replaces it; the caller makes sure that a download follows
      * (`force_full_sync`). Only for objects that have an ETag; an object without one has nothing to go back to
-     * ([removeObject]). The listener is not called (the text is unchanged).
+     * ([removeObject]).
+     *
+     * The listener is called with the current text, because the reset can make a tombstone visible again and the
+     * occurrences must then be right at once (a forced download replaces the text later, which writes them again). The
+     * sync must use this method and never the raw `resetObjectToServer` query. If the text cannot be read (a missing
+     * file) the listener is skipped and the rows stay as they are.
      *
      * @return false if there is no such object.
      */
@@ -454,6 +474,12 @@ class LocalStore(
                 queue.deleteOpOfObject(id.value)
                 conflicts.deleteConflict(id.value)
                 conflictFile?.let { old -> afterCommit { files.delete(old) } }
+                val text = try {
+                    readContent(id)?.content
+                } catch (_: ObjectContentUnavailableException) {
+                    null
+                }
+                if (text != null) listener.objectWritten(id, text)
             }
             exists
         }
@@ -614,28 +640,15 @@ class LocalStore(
      * Deletes files in the objects folder that no object or conflict refers to (left by a crash between writing a
      * file and committing). Meant for the app start. Files younger than [ORPHAN_MIN_AGE] (by the modification time
      * against [time]) are never touched: they may belong to a transaction that is still running, and temporary
-     * files are written there first. The references are read from the `ics_file` column of every object; for conflicts the
-     * store has no query that leaves out the server text, so the (inline, at most 1 MB) text of an open conflict row
-     * is read together with its `server_ics_file`. Returns the number of deleted files.
+     * files are written there first. The references come from one query (`selectReferencedFileNames`: `ics_file` of the
+     * objects and `server_ics_file` of the conflicts), which is consistent without a transaction. Returns the number of
+     * deleted files.
      */
     fun removeOrphanedFiles(): Int {
         val cutoff = time.now().minus(ORPHAN_MIN_AGE).toEpochMilli()
         val candidates = files.entries().filter { (_, modified) -> modified < cutoff }.map { it.first }
         if (candidates.isEmpty()) return 0
-        // One transaction, so a concurrent write cannot move a reference between the two reads (the lookups are per object
-        // because :store has no query for "all file names of objects and conflicts").
-        val referenced = database.transactionWithResult {
-            val names = HashSet<String>()
-            for (calendar in database.calendarQueries.selectAllCalendars().executeAsList()) {
-                for (info in objects.selectObjectSyncInfo(calendar.id).executeAsList()) {
-                    objects.selectObjectById(info.id).executeAsOneOrNull()?.ics_file?.let(names::add)
-                }
-            }
-            for (open in conflicts.selectConflicts().executeAsList()) {
-                conflicts.selectConflict(open.object_id).executeAsOneOrNull()?.server_ics_file?.let(names::add)
-            }
-            names
-        }
+        val referenced = objects.selectReferencedFileNames().executeAsList().toHashSet()
         val orphans = candidates.filter { it !in referenced }
         orphans.forEach(files::delete)
         return orphans.size

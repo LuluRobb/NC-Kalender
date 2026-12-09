@@ -14,16 +14,19 @@ import de.lulurobb.nckalender.ical.text.IcsComponent
 import de.lulurobb.nckalender.ical.text.IcsParser
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.ComponentType
+import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.store.db.NcDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
@@ -39,6 +42,8 @@ import java.time.ZoneId
  *   description, location, reminders, recurrence). Edit and delete rights come from the calendar (TE-14) and are
  *   revoked for an invitation (14.1 Nr. 7). The detail does not depend on the occurrence row: an occurrence far outside the
  *   window can be opened, too.
+ *
+ * [occurrencesIncomplete] tells the detail screen that rows of the object may be missing (the expander's limits, 5.3).
  *
  * Methods that block are `suspend` and switch to the IO dispatcher of the store.
  */
@@ -57,16 +62,46 @@ class EventQueries(
      */
     fun occurrences(from: Instant, to: Instant): Flow<List<Occurrence>> =
         flow {
-            withContext(store.ioDispatcher) { materializer.ensureCovered(from, to) }
+            cover(from, to)
             emitAll(store.observeOccurrences(from, to))
         }
 
     /** The same as [occurrences], read once. */
-    suspend fun occurrencesOnce(from: Instant, to: Instant): List<Occurrence> =
-        withContext(store.ioDispatcher) {
-            materializer.ensureCovered(from, to)
-            store.occurrences(from, to)
+    suspend fun occurrencesOnce(from: Instant, to: Instant): List<Occurrence> {
+        cover(from, to)
+        return withContext(store.ioDispatcher) { store.occurrences(from, to) }
+    }
+
+    /**
+     * Extends the window for the range (step by step, each step its own transaction; a cancelled collector stops after the
+     * current step). A failure of the extension (not a cancellation) never kills the view: the rows that are there are
+     * shown, the objects that could not be expanded are marked incomplete (see [occurrencesIncomplete]).
+     */
+    private suspend fun cover(from: Instant, to: Instant) {
+        try {
+            withContext(store.ioDispatcher) { materializer.ensureCovered(from, to) { isActive } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The current rows are emitted.
         }
+    }
+
+    /**
+     * True if rows of this object may be missing in the materialized window (the expander reported a truncated, timed out
+     * or invalid expansion, or the object could not be expanded): the detail screen shows a hint. False for an unknown object.
+     * [EventDetail] has no field for it, so it is read here.
+     */
+    suspend fun occurrencesIncomplete(objectId: ObjectId): Boolean =
+        withContext(store.ioDispatcher) {
+            database.calendarObjectQueries.selectOccurrencesIncomplete(objectId.value).executeAsOneOrNull() ?: false
+        }
+
+    /** The same as [occurrencesIncomplete] as a flow: emits now and again when the marker changes. */
+    fun observeOccurrencesIncomplete(objectId: ObjectId): Flow<Boolean> =
+        database.calendarObjectQueries.selectOccurrencesIncomplete(objectId.value).asFlow().mapToOneOrNull(store.ioDispatcher)
+            .map { it ?: false }
+            .distinctUntilChanged()
 
     /**
      * The detail of one occurrence, or null if it does not exist (object gone or deleted, unknown key, cancelled, not an
@@ -96,38 +131,35 @@ class EventQueries(
         val zone: ZoneId,
     )
 
-    private fun snapshot(ref: OccurrenceRef): Snapshot? =
-        store.transaction {
-            val obj = store.storedObject(ref.objectId)
-            val calendar = obj?.let { store.calendar(it.calendarId) }
-            val text = if (obj == null || obj.deleted || obj.component != ComponentType.VEVENT) {
-                null
-            } else {
-                try {
-                    store.objectContent(ref.objectId)
-                } catch (_: ObjectContentUnavailableException) {
-                    null
-                }
-            }
-            if (obj == null || calendar == null || text == null) {
-                null
-            } else {
-                val addresses = database.accountQueries.selectAccount().executeAsOneOrNull()?.user_addresses.orEmpty()
-                    .lines().map { it.trim() }.filter { it.isNotEmpty() }
-                Snapshot(calendar, obj.state, text, addresses, materializer.window()?.zone ?: time.zone())
-            }
+    /**
+     * Plain reads, no transaction: a detail read must not take the write lock on every related write (m11). A write between
+     * two reads can only give a mixed snapshot for one emission; the next change re-emits.
+     */
+    private fun snapshot(ref: OccurrenceRef): Snapshot? {
+        val obj = store.storedObject(ref.objectId) ?: return null
+        val calendar = store.calendar(obj.calendarId) ?: return null
+        if (obj.deleted || obj.component != ComponentType.VEVENT) return null
+        val text: String? = try {
+            store.objectContent(ref.objectId)
+        } catch (_: ObjectContentUnavailableException) {
+            null
         }
+        if (text == null) return null
+        val addresses = database.accountQueries.selectAccount().executeAsOneOrNull()?.user_addresses.orEmpty()
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return Snapshot(calendar, obj.state, text, addresses, materializer.window()?.zone ?: time.zone())
+    }
 
     private fun load(ref: OccurrenceRef): EventDetail? {
-        val snapshot = snapshot(ref) ?: return null
         return try {
+            val snapshot = snapshot(ref) ?: return null
             val document = IcsParser.parse(snapshot.text)
             val parsed = reader.parse(document, snapshot.zone) ?: return null
             if (reader.isCancelled(parsed.master)) return null
             val spec = reader.occurrence(parsed, ref.recurrenceKey, snapshot.zone) ?: return null
             if (reader.isCancelled(spec.source)) return null
             var content = reader.content(parsed, spec.source, spec.time, snapshot.zone, snapshot.addresses)
-            if (spec.isOverride) content = inheritMissing(content, spec.source, parsed.master)
+            if (spec.source !== parsed.master) content = inheritMissing(content, spec.source, parsed.master)
             content.toDetail(
                 ref = ref,
                 calendarId = snapshot.calendar.id,
@@ -143,8 +175,9 @@ class EventQueries(
     }
 
     /**
-     * An override that has no SUMMARY, LOCATION or DESCRIPTION of its own shows the one of the master, as the list does
-     * (the materializer stores NULL for such a field, and the query then takes the object's text).
+     * A component other than the master (an override, a range override that moved the instance, a standalone override) that
+     * has no SUMMARY, LOCATION or DESCRIPTION of its own shows the one of the master, as the list does (the materializer
+     * stores NULL for such a field, and the query then takes the object's text).
      */
     private fun inheritMissing(content: EventContent, override: IcsComponent, master: IcsComponent): EventContent =
         content.copy(

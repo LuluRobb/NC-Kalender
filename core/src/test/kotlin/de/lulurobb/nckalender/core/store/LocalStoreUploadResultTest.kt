@@ -35,7 +35,8 @@ class LocalStoreUploadResultTest {
         assertEquals(ObjectState.CLEAN, row.state)
         assertNull(env.store.queuedOp(id))
         // The upload that was in flight reports back with the old version: nothing is applied.
-        assertFalse(env.store.confirmUpload(id, sent, "\"late\""))
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(id, sent, "\"late\""))
+        // The object is CLEAN again: the late ETag is not taken over (it would make the next download skip the object as an echo).
         assertEquals("\"server\"", env.store.storedObject(id)!!.etag)
     }
 
@@ -54,7 +55,7 @@ class LocalStoreUploadResultTest {
         val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("Mine"), derived, T0)
         val sent = env.store.storedObject(id)!!.localVersion
 
-        assertTrue(env.store.confirmUpload(id, sent, "\"e1\""))
+        assertEquals(UploadConfirmation.APPLIED, env.store.confirmUpload(id, sent, "\"e1\""))
 
         val row = env.store.storedObject(id)!!
         assertEquals(ObjectState.CLEAN, row.state)
@@ -64,37 +65,79 @@ class LocalStoreUploadResultTest {
     }
 
     @Test
-    fun `7-5 an edit made during the upload keeps its queue row and stays pending`() = withEnv { env ->
+    fun `7-5 an edit made during the upload keeps its queue row, stays pending and takes the new ETag`() = withEnv { env ->
         val cal = CalendarId(env.db.addCalendar())
         val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("First"), derived, T0)
         val sent = env.store.storedObject(id)!!.localVersion
         // The user edits while the PUT of the first version is running.
         env.store.applyLocalEdit(id, sampleIcs("Second"), derived, T0.plusSeconds(5))
 
-        assertFalse(env.store.confirmUpload(id, sent, "\"e1\""))
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(id, sent, "\"e1\""))
 
         val row = env.store.storedObject(id)!!
         assertEquals(ObjectState.PENDING, row.state)
-        assertNull(row.etag)
+        // The next PUT must carry this ETag, otherwise the server answers 412 and the user's own edit becomes a conflict.
+        assertEquals("\"e1\"", row.etag)
         assertEquals(sent + 1, row.localVersion)
         assertEquals(QueueOp.PUT, env.store.queuedOp(id))
         assertEquals(sampleIcs("Second"), env.store.objectContent(id))
     }
 
     @Test
-    fun `a confirmed upload does not touch conflicts, rejections or tombstones`() = withEnv { env ->
+    fun `7-5 an edit during the upload replaces an ETag that was already there`() = withEnv { env ->
+        val cal = CalendarId(env.db.addCalendar())
+        val id = env.store.insertServerObject(cal, href, "uid-1", ComponentType.VEVENT, "\"e0\"", sampleIcs("Server"), derived, T0)
+        env.store.applyLocalEdit(id, sampleIcs("First"), derived, T0.plusSeconds(1))
+        val sent = env.store.storedObject(id)!!.localVersion
+        env.store.applyLocalEdit(id, sampleIcs("Second"), derived, T0.plusSeconds(2))
+
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(id, sent, "\"e1\""))
+
+        assertEquals("\"e1\"", env.store.storedObject(id)!!.etag)
+        assertEquals(ObjectState.PENDING, env.store.storedObject(id)!!.state)
+        assertEquals(QueueOp.PUT, env.store.queuedOp(id))
+    }
+
+    @Test
+    fun `7-5 a tombstone made during the upload keeps its DELETE row and takes the new ETag`() = withEnv { env ->
+        val cal = CalendarId(env.db.addCalendar())
+        val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("Mine"), derived, T0)
+        val sent = env.store.storedObject(id)!!.localVersion
+        env.db.calendarObjectQueries.setObjectEverSent(id.value)
+        // The user deletes the object while the PUT is running: never confirmed but ever sent, so a tombstone.
+        assertEquals(DeleteOutcome.TOMBSTONED, env.store.deleteLocally(id, T0.plusSeconds(1)))
+
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(id, sent, "\"e1\""))
+
+        val row = env.store.storedObject(id)!!
+        assertTrue(row.deleted)
+        assertEquals(ObjectState.PENDING, row.state)
+        assertEquals("\"e1\"", row.etag) // the DELETE runs with this ETag
+        assertEquals(QueueOp.DELETE, env.store.queuedOp(id))
+    }
+
+    @Test
+    fun `a confirmed upload does not touch conflicts and the object is reported gone when it is missing`() = withEnv { env ->
         val cal = CalendarId(env.db.addCalendar())
         val conflict = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("C"), derived, T0)
         env.db.calendarObjectQueries.setObjectState("CONFLICT", conflict.value)
-        val rejected = env.store.insertLocalObject(cal, "$href.2", "uid-2", sampleIcs("R"), derived, T0)
+
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(conflict, 1, "\"e\""))
+        assertEquals(ObjectState.CONFLICT, env.store.storedObject(conflict)!!.state)
+        assertNull(env.store.storedObject(conflict)!!.etag)
+        assertNotNull(env.store.queuedOp(conflict))
+        assertEquals(UploadConfirmation.GONE, env.store.confirmUpload(ObjectId(999), 1, "\"e\""))
+    }
+
+    @Test
+    fun `a rejected object takes the ETag of a late confirmation but stays rejected`() = withEnv { env ->
+        val cal = CalendarId(env.db.addCalendar())
+        val rejected = env.store.insertLocalObject(cal, href, "uid-2", sampleIcs("R"), derived, T0)
         env.db.calendarObjectQueries.setObjectState("REJECTED", rejected.value)
 
-        assertFalse(env.store.confirmUpload(conflict, 1, "\"e\""))
-        assertFalse(env.store.confirmUpload(rejected, 1, "\"e\""))
-        assertEquals(ObjectState.CONFLICT, env.store.storedObject(conflict)!!.state)
+        assertEquals(UploadConfirmation.NOT_APPLIED, env.store.confirmUpload(rejected, 1, "\"e\""))
         assertEquals(ObjectState.REJECTED, env.store.storedObject(rejected)!!.state)
-        assertNotNull(env.store.queuedOp(conflict))
-        assertFalse(env.store.confirmUpload(ObjectId(999), 1, "\"e\""))
+        assertNotNull(env.store.queuedOp(rejected))
     }
 
     @Test
@@ -166,5 +209,22 @@ class LocalStoreUploadResultTest {
         assertEquals(1, env.store.removeOrphanedFiles())
         assertEquals(sampleIcs("Big", filler = 300), env.store.objectContent(id))
         assertEquals(1, env.objectFiles().size)
+    }
+
+    @Test
+    fun `orphan removal keeps the server text file of an open conflict`() = withEnv(largeObjectBytes = 100) { env ->
+        val cal = CalendarId(env.db.addCalendar())
+        val id = env.store.insertLocalObject(cal, href, "uid-1", sampleIcs("Mine"), derived, T0)
+        assertTrue(env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, sampleIcs("Theirs", filler = 300), "\"s\"", T0))
+        env.objectsDir.resolve("orphan.ics").writeText("x")
+        env.clock.set(T0.plusSeconds(3600))
+        env.objectsDir.listFiles()!!.forEach { it.setLastModified(T0.toEpochMilli()) }
+        assertEquals(3, env.objectFiles().size) // the text of the object (over 100 bytes), the server text, the orphan
+
+        assertEquals(1, env.store.removeOrphanedFiles())
+
+        assertEquals(2, env.objectFiles().size)
+        assertEquals(sampleIcs("Theirs", filler = 300), env.store.conflictServerContent(id))
+        assertEquals(sampleIcs("Mine"), env.store.objectContent(id))
     }
 }

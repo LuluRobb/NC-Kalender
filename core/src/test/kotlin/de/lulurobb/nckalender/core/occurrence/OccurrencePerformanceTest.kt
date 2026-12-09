@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.core.occurrence
 
-import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.test.Test
@@ -8,7 +7,8 @@ import kotlin.test.assertTrue
 
 /**
  * Figures for the plan's size estimate (5.3: about 3,000 objects, 100 series). The limits are generous so that the test does not
- * fail on a slow machine; the measured values are written to `build/materializer-perf.txt` for the report.
+ * fail on a slow machine; the measured values go to the test output for the report (no file, so the test does not depend on
+ * the working directory).
  */
 class OccurrencePerformanceTest {
 
@@ -29,7 +29,8 @@ class OccurrencePerformanceTest {
             }
         }
         // 200 series: weekly, daily with an end, and endless daily ones.
-        repeat(200) { i ->
+        val seriesCount = 200
+        repeat(seriesCount) { i ->
             val rule = when (i % 3) {
                 0 -> "FREQ=WEEKLY;BYDAY=MO,WE"
                 1 -> "FREQ=DAILY;COUNT=400"
@@ -53,12 +54,13 @@ class OccurrencePerformanceTest {
         val rebuilt = occ.materializer.onTimeZoneChanged().size
         val zoneMs = ms(zoneStart)
 
-        File("build").mkdirs()
-        File("build/materializer-perf.txt").writeText(
-            "objects=2000 rows=$rows write_ms=$writeMs month_rows=${month.size} month_query_ms=$queryMs " +
-                "extend_to_2034_ms=$extendMs zone_change_rebuilt=$rebuilt zone_change_ms=$zoneMs\n",
+        println(
+            "materializer-perf objects=2000 rows=$rows write_ms=$writeMs month_rows=${month.size} month_query_ms=$queryMs " +
+                "extend_to_2034_ms=$extendMs zone_change_rebuilt=$rebuilt zone_change_ms=$zoneMs",
         )
-        assertTrue(month.size > 1000, "month rows: ${month.size}")
+        // Every endless daily series (one in three) has a row on each of the 30 days of June 2026.
+        val endlessDaily = (0 until seriesCount).count { it % 3 == 2 }
+        assertTrue(month.size >= endlessDaily * 30, "month rows: ${month.size}")
         assertTrue(writeMs < 120_000, "write took $writeMs ms")
         assertTrue(queryMs < 5_000, "query took $queryMs ms")
         assertTrue(extendMs < 120_000, "extension took $extendMs ms")

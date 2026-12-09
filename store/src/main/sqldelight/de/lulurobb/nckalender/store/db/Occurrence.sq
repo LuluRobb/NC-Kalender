@@ -7,8 +7,8 @@ CREATE TABLE occurrence (
   start_utc INTEGER NOT NULL,            -- all-day and floating: computed in expansion_window.zone_id
   end_utc INTEGER NOT NULL,              -- exclusive
   all_day INTEGER AS kotlin.Boolean NOT NULL,
-  start_day INTEGER NOT NULL,            -- epoch day of the first day shown
-  end_day INTEGER NOT NULL,              -- epoch day of the last day shown (inclusive, >= start_day)
+  start_day INTEGER NOT NULL,            -- epoch day of the start: all-day = the date, timed = the day in the event's own zone (zone_id; device/window zone if floating)
+  end_day INTEGER NOT NULL,              -- the same for the last day (inclusive, >= start_day); views use start_utc/end_utc, not these
   zone_dependent INTEGER AS kotlin.Boolean NOT NULL, -- all-day or floating: recomputed after a zone change
   zone_id TEXT,                          -- NULL = floating or all-day; else the resolved zone of the occurrence (Europe/London, UTC)
   summary TEXT,                          -- only for overrides; NULL = inherit calendar_object.summary, '' = explicitly empty
@@ -17,7 +17,8 @@ CREATE TABLE occurrence (
   PRIMARY KEY (object_id, recurrence_key),
   CHECK (end_utc >= start_utc AND end_day >= start_day)
 );
--- Serves selectInRange (range on start_utc, end_utc checked from the index).
+-- Serve selectInRange: the first branch (start inside the range) uses occurrence_start_end, the second (started before,
+-- still running at from) uses occurrence_end.
 CREATE INDEX occurrence_start_end ON occurrence(start_utc, end_utc);
 CREATE INDEX occurrence_end ON occurrence(end_utc);
 
@@ -32,6 +33,8 @@ CREATE TABLE expansion_window (
 -- Title and location: an override row stores NULL for "inherit from the object" and an empty string for "explicitly
 -- empty" (COALESCE would otherwise fall back to the object value).
 -- A zero-length occurrence at from is inside, one at to is outside. Parameters in this order: from, to.
+-- Two branches so that both can use an index range: (1) starts in [from, to), (2) started before from and ends after
+-- from (and starts before to). The branches cannot overlap, so UNION ALL. ORDER BY names result columns (compound select).
 selectInRange:
 SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
        COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
@@ -39,9 +42,18 @@ SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.a
 FROM occurrence o
 JOIN calendar c ON c.id = o.calendar_id
 JOIN calendar_object obj ON obj.id = o.object_id
-WHERE (o.end_utc > :from OR o.start_utc >= :from) AND o.start_utc < :to
+WHERE o.start_utc >= :from AND o.start_utc < :to
   AND c.hidden = 0 AND obj.deleted = 0
-ORDER BY o.all_day DESC, o.start_utc, o.end_utc DESC, o.object_id, o.recurrence_key;
+UNION ALL
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+FROM occurrence o
+JOIN calendar c ON c.id = o.calendar_id
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.start_utc < :from AND o.end_utc > :from AND o.start_utc < :to
+  AND c.hidden = 0 AND obj.deleted = 0
+ORDER BY all_day DESC, start_utc, end_utc DESC, object_id, recurrence_key;
 
 -- One occurrence for the detail view and the notification (title and location via COALESCE).
 selectOccurrence:

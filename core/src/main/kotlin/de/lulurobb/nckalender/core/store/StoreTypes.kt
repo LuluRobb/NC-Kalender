@@ -123,6 +123,23 @@ class ObjectSnapshot(val content: String, val localVersion: Long) {
     override fun toString(): String = "ObjectSnapshot(localVersion=$localVersion)"
 }
 
+/** What [LocalStore.confirmUpload] did with the result of a PUT (7.5 step 3.3). */
+enum class UploadConfirmation {
+    /** The object is CLEAN now, its ETag is the new one and its queue row is gone. */
+    APPLIED,
+
+    /**
+     * The object exists but the result does not apply to its current state (edited during the upload, tombstone,
+     * rejected, conflict, or already back on the server's side). The new ETag was stored if a local change still waits
+     * (PENDING or REJECTED), so the next PUT or DELETE goes out with it; state and queue row are untouched (the newer change
+     * or the DELETE waits and runs next). For a CONFLICT or a CLEAN object nothing was written.
+     */
+    NOT_APPLIED,
+
+    /** The object is gone (only possible if its calendar was removed meanwhile): the engine deletes the server copy with the ETag (M4). */
+    GONE,
+}
+
 /** What [LocalStore.deleteLocally] did (7.6). */
 enum class DeleteOutcome {
     /** No such object. */

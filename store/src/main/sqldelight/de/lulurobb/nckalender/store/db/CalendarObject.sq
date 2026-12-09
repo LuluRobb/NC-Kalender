@@ -21,7 +21,8 @@ CREATE TABLE calendar_object (
   is_recurring INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
   is_invitation INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- ORGANIZER is someone else and an ATTENDEE is the user (14.1 Nr. 7)
   first_start_utc INTEGER,
-  last_end_utc INTEGER,                  -- NULL = endless series
+  last_end_utc INTEGER,                  -- NULL = endless series (or not known: more occurrences than the expander's cap)
+  occurrences_incomplete INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- 1 = the expander reported truncated, timedOut or invalidRule for this object: rows may be missing (5.3)
   suppress_scheduling INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- imported invitations: send x-nc-scheduling: false
   updated_at INTEGER NOT NULL,
   UNIQUE (calendar_id, href)
@@ -69,6 +70,14 @@ SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0;
 selectRecurringEventObjectIds:
 SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0 AND is_recurring = 1;
 
+-- The same including tombstones, with the calendar id (one read per window step instead of one per object). A tombstone
+-- can become visible again (resetToServer), so its rows are kept up to date like the others (5.3).
+selectEventObjectRefs:
+SELECT id, calendar_id FROM calendar_object WHERE component = 'VEVENT';
+
+selectRecurringEventObjectRefs:
+SELECT id, calendar_id FROM calendar_object WHERE component = 'VEVENT' AND is_recurring = 1;
+
 -- Replaces the content with a server version (download inside a transaction that re-read the state, TAKE_SERVER):
 -- state CLEAN, local_version kept. For the result of an upload use replaceObjectFromServerIfVersion.
 replaceObjectFromServer:
@@ -105,13 +114,33 @@ SET ics = :ics, ics_file = :icsFile,
     updated_at = :updatedAt
 WHERE id = :id;
 
--- Recomputes only the derived columns of an unchanged raw text (parser upgrade, repair).
+-- Recomputes only the derived columns of an unchanged raw text (parser upgrade, repair). For VEVENT objects.
 updateObjectDerived:
 UPDATE calendar_object
 SET component = :component, summary = :summary, location = :location, description = :description,
     is_recurring = :isRecurring, is_invitation = :isInvitation,
-    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc,
+    occurrences_incomplete = :occurrencesIncomplete
 WHERE id = :id;
+
+-- The same for objects that are not a VEVENT (VTODO, VJOURNAL, other): the event specific columns stay as they are.
+updateObjectTextColumns:
+UPDATE calendar_object
+SET component = :component, summary = :summary, location = :location, description = :description,
+    occurrences_incomplete = 0
+WHERE id = :id;
+
+-- Sets or clears the marker together with a rebuild that does not touch the other derived columns (unreadable text).
+setObjectOccurrencesIncomplete:
+UPDATE calendar_object SET occurrences_incomplete = :incomplete WHERE id = :id;
+
+-- A window step found that the expander could not deliver everything for this object (truncated, timed out, invalid rule).
+markObjectOccurrencesIncomplete:
+UPDATE calendar_object SET occurrences_incomplete = 1 WHERE id = :id AND occurrences_incomplete = 0;
+
+-- For the detail screen: rows of this object may be missing. NULL result = no such object.
+selectOccurrencesIncomplete:
+SELECT occurrences_incomplete FROM calendar_object WHERE id = :id;
 
 -- Local delete of an object the server may know (7.6): tombstone, hidden in the UI, DELETE waits in the queue.
 -- A CONFLICT stays blocked.
@@ -167,6 +196,13 @@ WHERE id = :id AND local_version = :localVersion AND deleted = 0 AND state = 'PE
 
 deleteObject:
 DELETE FROM calendar_object WHERE id = :id;
+
+-- All file names that objects and open conflicts refer to (the orphan removal of the objects folder, 5.2). One statement,
+-- so the answer is consistent without a transaction. Does not read the texts.
+selectReferencedFileNames:
+SELECT ics_file AS name FROM calendar_object WHERE ics_file IS NOT NULL
+UNION
+SELECT server_ics_file FROM conflict WHERE server_ics_file IS NOT NULL;
 
 -- 5.5: objects that are not in sync with the server (pending, conflict, rejected). For the logout warning (7.11).
 unsyncedCount:

@@ -35,9 +35,9 @@ class OccurrenceMaterializerTest {
     }
 
     @Test
-    fun `5-3 the window starts at midnight of the device zone`() = withOcc(BERLIN) { occ ->
+    fun `5-3 the window bounds are UTC month starts whatever the device zone is, the zone is kept for all-day and floating rows`() = withOcc(BERLIN) { occ ->
         occ.server(eventText("a", *meeting))
-        assertEquals(ExpansionWindow(utc("2024-12-31T23:00:00Z"), utc("2028-01-31T23:00:00Z"), BERLIN), occ.materializer.window())
+        assertEquals(ExpansionWindow(utc("2025-01-01T00:00:00Z"), utc("2028-02-01T00:00:00Z"), BERLIN), occ.materializer.window())
     }
 
     // ---- what is stored ----
@@ -346,14 +346,31 @@ class OccurrenceMaterializerTest {
     }
 
     @Test
-    fun `a hostile range is clamped to the years 1970 to 2100`() = withOcc { occ ->
+    fun `a hostile range is clamped to ten years back and ahead and the clamped range counts as covered`() = withOcc { occ ->
         val id = occ.server(weekly())
+        assertEquals(MaterializationLimit(utc("2016-01-01T00:00:00Z"), utc("2036-02-01T00:00:00Z")), occ.materializer.limit())
+        assertEquals(10L, OccurrenceMaterializer.LIMIT_YEARS)
+
         assertTrue(occ.materializer.ensureCovered(Instant.MIN, Instant.MAX))
+
         val window = occ.materializer.window()!!
-        assertEquals(utc("1970-01-01T00:00:00Z"), window.from)
-        assertEquals(utc("2100-01-01T00:00:00Z"), window.to)
+        assertEquals(utc("2016-01-01T00:00:00Z"), window.from)
+        assertEquals(utc("2036-02-01T00:00:00Z"), window.to)
         assertFalse(occ.materializer.ensureCovered(Instant.MIN, Instant.MAX))
-        assertTrue(occ.rows(id).last().start_utc < utc("2100-01-01T00:00:00Z").toEpochMilli())
+        assertEquals(window, occ.materializer.window())
+        assertTrue(occ.rows(id).last().start_utc < utc("2036-02-01T00:00:00Z").toEpochMilli())
+        assertEquals(weeklyCount(LocalDate.of(2025, 1, 6), LocalDate.of(2036, 2, 1)), occ.rows(id).size.toLong())
+    }
+
+    @Test
+    fun `a range completely outside the limit changes nothing`() = withOcc { occ ->
+        occ.server(weekly())
+        val window = occ.materializer.window()
+        val rows = occ.rowCount()
+        assertFalse(occ.materializer.ensureCovered(utc("2090-01-01T00:00:00Z"), utc("2090-02-01T00:00:00Z")))
+        assertFalse(occ.materializer.ensureCovered(utc("1990-01-01T00:00:00Z"), utc("1990-02-01T00:00:00Z")))
+        assertEquals(window, occ.materializer.window())
+        assertEquals(rows, occ.rowCount())
     }
 
     @Test
@@ -414,7 +431,7 @@ class OccurrenceMaterializerTest {
         assertEquals(utc("2026-03-10T13:00:00Z").toEpochMilli(), occ.rows(floating).single().start_utc) // 09:00 EDT
         assertEquals(zonedBefore, occ.rows(zoned))
         assertEquals(NEW_YORK, occ.materializer.window()!!.zone)
-        assertEquals(utc("2025-01-01T05:00:00Z"), occ.materializer.window()!!.from)
+        assertEquals(utc("2025-01-01T00:00:00Z"), occ.materializer.window()!!.from) // the bounds do not move with the zone
         assertEquals(3, occ.rows(series).size)
 
         // The views see the same day, in the new zone.
