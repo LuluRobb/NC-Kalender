@@ -1,0 +1,303 @@
+package de.lulurobb.nckalender.state
+
+import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.ui.common.UiMessage
+import de.lulurobb.nckalender.ui.common.undoToken
+import de.lulurobb.nckalender.ui.components.discardChangesDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.time.YearMonth
+
+/**
+ * Everything the root of the UI needs to draw one frame (9.1, 9.2). The route is derived, never stored
+ * ([route], [computeRoute]); the rest is the small amount of navigation state that lives only in the UI.
+ */
+data class AppUiState(
+    val account: AccountView?,
+    val setup: SetupView,
+    /** Screens above the main view (detail, form, recurrence, import, licenses). */
+    val stack: List<InAppScreen> = emptyList(),
+    val tab: MainTab = MainTab.CALENDAR,
+    val settingsPage: SettingsPage? = null,
+    /** The permission page of the first run is open (ER-07). */
+    val firstRunPermissionsOpen: Boolean = false,
+    val calendarMode: CalendarMode,
+    val drawerOpen: Boolean = false,
+    val dialog: AppDialog? = null,
+    val sheet: AppSheet? = null,
+    /** An event or draft is selected in the calendar view (GE-02, GE-03). */
+    val selectionActive: Boolean = false,
+    /** The form on top of the stack has unsaved changes. */
+    val formDirty: Boolean = false,
+) {
+    /** The screen to show now. */
+    val route: AppRoute
+        get() = computeRoute(account, setup, firstRunPermissionsOpen, stack, tab, settingsPage)
+
+    /** What system back does now (AN-18). */
+    val back: BackAction
+        get() = backAction(backState())
+
+    /** True while an own handler exists for back, so the single `BackHandler` is enabled (9.2). */
+    val backEnabled: Boolean
+        get() = back != BackAction.None
+
+    private fun backState(): BackState {
+        val current = route
+        if (current is AppRoute.Setup) {
+            val cancels = current.step == SetupStep.WAITING ||
+                (current.step == SetupStep.SERVER_ENTRY && account != null)
+            return BackState(dialogOpen = dialog != null, sheetOpen = sheet != null, cancelsLogin = cancels)
+        }
+        return BackState(
+            dialogOpen = dialog != null,
+            sheetOpen = sheet != null,
+            drawerOpen = drawerOpen,
+            selectionActive = selectionActive,
+            screenOpen = stack.isNotEmpty(),
+            formDirty = formDirty,
+            formOnTop = stack.lastOrNull() is InAppScreen.Form,
+            dayViewDate = (calendarMode as? CalendarMode.Day)?.date,
+            tab = tab,
+            settingsPage = settingsPage,
+        )
+    }
+}
+
+/**
+ * App-level state holder of the main activity (9.1): navigation state, overlays (dialog, sheet, drawer), the
+ * snackbar slot ([messages]) and the back dispatch. The screens' models are added by the UI packages. The
+ * route follows the platform ([AppPlatform.account], [AppPlatform.setup]) and the hand-kept navigation state
+ * through [computeRoute]. All calls come from the main thread.
+ *
+ * - Selection: the calendar view registers a [SelectionHandler] while something is selected; tabs, drawer,
+ *   screens and back end it first (9.2).
+ * - First run: when a first-time setup finishes ([SetupView.Done] after a flow that was not a re-login), the
+ *   permission page opens ([AppUiState.firstRunPermissionsOpen]) until [finishPermissions].
+ * - Log out: when the account disappears, all navigation state and overlays are reset.
+ */
+class AppController(
+    val platform: AppPlatform,
+    private val scope: CoroutineScope,
+    private val time: TimeSource = TimeSource(),
+    val messages: AppMessages = AppMessages(),
+) {
+    private val mutableState = MutableStateFlow(
+        AppUiState(
+            account = platform.account.value,
+            setup = platform.setup.value,
+            calendarMode = initialMode(),
+        ),
+    )
+
+    /** The state for the root composable. */
+    val state: StateFlow<AppUiState> = mutableState.asStateFlow()
+
+    private var selection: SelectionHandler? = null
+    private var reloginFlow: Boolean = relogin(platform.setup.value) ?: false
+
+    init {
+        scope.launch {
+            platform.account.collect { account -> onAccount(account) }
+        }
+        scope.launch {
+            platform.setup.collect { setup -> onSetup(setup) }
+        }
+    }
+
+    private fun initialMode(): CalendarMode {
+        val settings = platform.settings.value
+        return CalendarMode.initial(settings.lastView, time.today(), settings.weekStart)
+    }
+
+    private fun relogin(setup: SetupView): Boolean? = when (setup) {
+        is SetupView.EnterServer -> setup.relogin
+        is SetupView.WaitingForBrowser -> setup.relogin
+        else -> null
+    }
+
+    private inline fun mutate(change: AppUiState.() -> AppUiState) {
+        mutableState.value = mutableState.value.change()
+    }
+
+    private fun onAccount(account: AccountView?) {
+        val previous = mutableState.value.account
+        if (account == null && previous != null) {
+            selection = null
+            mutate {
+                copy(
+                    account = null,
+                    stack = emptyList(),
+                    tab = MainTab.CALENDAR,
+                    settingsPage = null,
+                    firstRunPermissionsOpen = false,
+                    drawerOpen = false,
+                    dialog = null,
+                    sheet = null,
+                    selectionActive = false,
+                    formDirty = false,
+                )
+            }
+        } else {
+            mutate { copy(account = account) }
+        }
+    }
+
+    private fun onSetup(setup: SetupView) {
+        relogin(setup)?.let { reloginFlow = it }
+        val previous = mutableState.value.setup
+        val firstRunFinished = setup == SetupView.Done && previous != SetupView.Done && !reloginFlow
+        mutate { copy(setup = setup, firstRunPermissionsOpen = firstRunPermissionsOpen || firstRunFinished) }
+    }
+
+    // ---- Navigation from the screens ----
+
+    /** A tab of the navigation bar. Search does nothing in the MVP (AN-16). A tap always goes to the tab's root. */
+    fun selectTab(tab: MainTab) {
+        if (tab == MainTab.SEARCH) return
+        endSelection()
+        mutate { copy(tab = tab, settingsPage = null, drawerOpen = false) }
+    }
+
+    /** A sub page of the settings (ES-01). */
+    fun openSettingsPage(page: SettingsPage) {
+        if (mutableState.value.tab != MainTab.SETTINGS) return
+        mutate { copy(settingsPage = page) }
+    }
+
+    fun openDetail(ref: OccurrenceRef) = push(InAppScreen.Detail(ref))
+
+    fun openForm(session: FormSessionId) = push(InAppScreen.Form(session))
+
+    fun openRecurrence() = push(InAppScreen.Recurrence)
+
+    fun openImport(source: ImportSource) = push(InAppScreen.Import(source))
+
+    fun openLicenses() = push(InAppScreen.Licenses)
+
+    fun openLicense(id: String) = push(InAppScreen.LicenseDetail(id))
+
+    private fun push(screen: InAppScreen) {
+        if (mutableState.value.route is AppRoute.Setup) return
+        endSelection()
+        mutate { copy(stack = stack + screen, drawerOpen = false, formDirty = formDirty && screen !is InAppScreen.Form) }
+    }
+
+    /** Removes the top screen without asking (after saving, or after "Verwerfen"). */
+    fun popScreen() {
+        val current = mutableState.value
+        if (current.stack.isEmpty()) return
+        val top = current.stack.last()
+        mutate { copy(stack = stack.dropLast(1), formDirty = if (top is InAppScreen.Form) false else formDirty) }
+    }
+
+    /** The menu icon of the main view opens the drawer (KA-07); it ends a selection first. */
+    fun openDrawer() {
+        endSelection()
+        mutate { copy(drawerOpen = true) }
+    }
+
+    fun closeDrawer() = mutate { copy(drawerOpen = false) }
+
+    /** The calendar view changes its mode (switcher, paging, "Heute", day view). */
+    fun setCalendarMode(mode: CalendarMode) = mutate { copy(calendarMode = mode) }
+
+    /** "Weiter zum Kalender" on the permission page of the first run. */
+    fun finishPermissions() = mutate { copy(firstRunPermissionsOpen = false) }
+
+    /** The form on top reports whether it has unsaved changes (back then asks "Änderungen verwerfen?"). */
+    fun setFormDirty(dirty: Boolean) = mutate { copy(formDirty = dirty) }
+
+    // ---- Overlays ----
+
+    fun showDialog(dialog: AppDialog) = mutate { copy(dialog = dialog) }
+
+    /** Closes the dialog without its cancel effect. */
+    fun closeDialog() = mutate { copy(dialog = null) }
+
+    /** Back or tap outside: closes the dialog and runs its cancel effect (AN-18 rule 1). */
+    fun cancelDialog() {
+        val dialog = mutableState.value.dialog ?: return
+        mutate { copy(dialog = null) }
+        dialog.onCancel()
+    }
+
+    fun showSheet(sheet: AppSheet) = mutate { copy(sheet = sheet) }
+
+    /** Closes the sheet and runs its close effect (back, scrim, drag at the handle, AN-18 rule 2, DA-05). */
+    fun closeSheet() {
+        val sheet = mutableState.value.sheet ?: return
+        mutate { copy(sheet = null) }
+        sheet.onClose()
+    }
+
+    // ---- Selection ----
+
+    /** The calendar view registers its selection while an event or draft is selected, null when it ends. */
+    fun registerSelection(handler: SelectionHandler?) {
+        selection = handler
+        mutate { copy(selectionActive = handler != null) }
+    }
+
+    /** Ends a selection through its handler (guard of tabs, drawer, plus button, view switch). True if there was one. */
+    fun endSelection(): Boolean {
+        val handler = selection ?: return false
+        handler.endSelection()
+        return true
+    }
+
+    /** `ON_STOP` of the activity (9.2). */
+    fun onAppStopped() {
+        selection?.onAppStopped()
+    }
+
+    /** `ON_START` of the activity (9.2). */
+    fun onAppStarted() {
+        selection?.onAppStarted()
+    }
+
+    // ---- Snackbar action ----
+
+    /**
+     * A tap on the action of a snackbar ("Rückgängig", GE-03, 14.1 Nr. 6): removes the message, undoes the change and
+     * posts the result ("Änderung zurückgenommen" or the reason why it is not possible any more).
+     */
+    fun onMessageAction(message: UiMessage) {
+        messages.dismiss(message)
+        val token = message.undoToken ?: return
+        scope.launch {
+            messages.post(platform.undo(token).toMessage(ChangeKind.UNDO))
+        }
+    }
+
+    // ---- Back ----
+
+    /**
+     * System back (AN-18). Performs the first matching rule of [backAction]. Returns false when there is no own
+     * handler (rule 9): the activity then sends the app to the background.
+     */
+    fun onBack(): Boolean {
+        val current = mutableState.value
+        return when (val action = current.back) {
+            BackAction.CloseDialog -> { cancelDialog(); true }
+            BackAction.CloseSheet -> { closeSheet(); true }
+            BackAction.CloseDrawer -> { closeDrawer(); true }
+            BackAction.EndSelection -> { endSelection(); true }
+            BackAction.CancelLogin -> { platform.cancelLogin(); true }
+            BackAction.AskDiscardChanges -> { showDialog(discardChangesDialog(onDiscard = ::popScreen)); true }
+            BackAction.PopScreen -> { popScreen(); true }
+            is BackAction.LeaveDayView -> {
+                setCalendarMode(CalendarMode.Month(YearMonth.from(action.date), action.date))
+                true
+            }
+            BackAction.SettingsToRoot -> { mutate { copy(settingsPage = null) }; true }
+            BackAction.TabToCalendar -> { mutate { copy(tab = MainTab.CALENDAR, settingsPage = null) }; true }
+            BackAction.None -> false
+        }
+    }
+}

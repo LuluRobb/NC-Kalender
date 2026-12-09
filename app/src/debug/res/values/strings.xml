@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Label of the debug gallery launcher entry. -->
+    <string name="gallery_label">NC Kalender Galerie</string>
+</resources>

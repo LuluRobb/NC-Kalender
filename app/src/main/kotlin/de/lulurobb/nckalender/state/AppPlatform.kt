@@ -1,0 +1,132 @@
+package de.lulurobb.nckalender.state
+
+import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.ObjectId
+import de.lulurobb.nckalender.model.Occurrence
+import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.event.ChangeResult
+import de.lulurobb.nckalender.model.event.ConflictChoice
+import de.lulurobb.nckalender.model.event.ConflictView
+import de.lulurobb.nckalender.model.event.EventDetail
+import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.SeriesScope
+import de.lulurobb.nckalender.model.event.UndoToken
+import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.importing.ImportResult
+import de.lulurobb.nckalender.model.settings.AppSettings
+import de.lulurobb.nckalender.model.sync.Notice
+import de.lulurobb.nckalender.model.sync.SyncOverview
+import de.lulurobb.nckalender.model.sync.SyncReport
+import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.model.system.PermissionState
+import de.lulurobb.nckalender.model.update.UpdateState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+import java.time.LocalDateTime
+
+/**
+ * The interface between the UI and the logic layers (9.1). It uses only types of `:model` and Kotlin/Java
+ * standard types, so `:app` is built and tested against [FakeAppPlatform] while the real implementation
+ * (`NcPlatformAdapter`, wiring package) comes later and covers all methods. State is exposed as [StateFlow]s,
+ * queries as [Flow]s, actions as functions; `suspend` functions return a result and never throw for expected
+ * outcomes.
+ */
+interface AppPlatform {
+    val account: StateFlow<AccountView?>
+    val setup: StateFlow<SetupView>
+    val settings: StateFlow<AppSettings>
+    val calendars: StateFlow<List<CalendarInfo>>
+    val syncOverview: StateFlow<SyncOverview>
+    val lastSyncReport: StateFlow<SyncReport?>
+    val notices: StateFlow<List<Notice>>
+    val permissions: StateFlow<PermissionState>
+    val update: StateFlow<UpdateState>
+    val versionName: String
+
+    // ---- Views and detail ----
+
+    /** The occurrences that overlap [from, to) (visible period plus neighbours, 9.6). */
+    fun occurrences(from: Instant, to: Instant): Flow<List<Occurrence>>
+
+    fun eventDetail(ref: OccurrenceRef): Flow<EventDetail?>
+
+    fun conflicts(): Flow<List<ConflictView>>
+
+    fun rejectedEvents(): Flow<List<EventDetail>>
+
+    // ---- Events (results and undo, 14.1 Nr. 6) ----
+
+    /** Defaults for a new event (TE-15, ER-02); [start] and [end] null = from the clock and the default duration. */
+    suspend fun newEventFields(start: LocalDateTime?, end: LocalDateTime?, allDay: Boolean): EventFields
+
+    suspend fun fieldsForEdit(ref: OccurrenceRef, scope: SeriesScope): EventFields?
+
+    /** The scopes the series question offers (WH-05); [dayShift] true when a gesture moved the event to another day. */
+    suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope>
+
+    suspend fun createEvent(fields: EventFields): ChangeResult
+
+    suspend fun updateEvent(ref: OccurrenceRef, scope: SeriesScope, fields: EventFields): ChangeResult
+
+    suspend fun moveEvent(ref: OccurrenceRef, scope: SeriesScope, newTime: EventTime): ChangeResult
+
+    suspend fun deleteEvent(ref: OccurrenceRef, scope: SeriesScope): ChangeResult
+
+    suspend fun undo(token: UndoToken): ChangeResult
+
+    suspend fun resolveConflict(objectId: ObjectId, choice: ConflictChoice)
+
+    suspend fun retryRejected(objectId: ObjectId)
+
+    suspend fun takeServerVersion(objectId: ObjectId)
+
+    // ---- Calendars ----
+
+    fun setCalendarHidden(id: CalendarId, hidden: Boolean)
+
+    /** [color] null removes the colour override of this device (KA-03). */
+    fun setCalendarColor(id: CalendarId, color: Int?)
+
+    // ---- Import (IM-02 to IM-05) ----
+
+    suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview
+
+    suspend fun retargetImport(sessionId: Long, calendarId: CalendarId): ImportPreview
+
+    suspend fun commitImport(sessionId: Long, calendarId: CalendarId): ImportResult
+
+    // ---- Sync and notices ----
+
+    fun requestSync(trigger: SyncTrigger)
+
+    fun markNoticeShown(id: Long)
+
+    fun acknowledgeNotice(id: Long)
+
+    // ---- Setup, account, settings, permissions, update ----
+
+    fun submitServer(address: String)
+
+    fun cancelLogin()
+
+    fun startRelogin()
+
+    /** Number of changes that were not uploaded yet, for the warning of the log out dialog (KO-06). */
+    suspend fun pendingChangesForLogout(): Int
+
+    suspend fun logout()
+
+    /** Applies [transform] to the current settings and stores the result. */
+    fun updateSettings(transform: (AppSettings) -> AppSettings)
+
+    fun refreshPermissions()
+
+    fun checkForUpdate()
+
+    fun startUpdate()
+}

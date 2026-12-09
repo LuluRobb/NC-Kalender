@@ -1,0 +1,375 @@
+package de.lulurobb.nckalender.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.theme.NcMotion
+import de.lulurobb.nckalender.ui.theme.NcShapes
+import de.lulurobb.nckalender.ui.theme.NcTheme
+import de.lulurobb.nckalender.viewlogic.color.ColorMath
+import androidx.compose.ui.graphics.toArgb
+
+/**
+ * The Android switch of DESIGN 4: 52 x 32. Off: track `fill-2` with a 2 px `outline` ring and a 16 dp `outline`
+ * knob. On: track `accent-fill`, white 24 dp knob. The knob moves in 200 ms (`ease-out`).
+ */
+@Composable
+fun NcSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = NcTheme.colors
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(NcMotion.DUR_2, easing = NcMotion.easeOut),
+        label = "switch",
+    )
+    val knobSize = (16 + 8 * progress).dp
+    val knobStart = (8 + 16 * progress).dp
+    val knobTop = (8 - 4 * progress).dp
+    val track = if (checked) colors.accentFill else colors.fill2
+    Box(
+        modifier = modifier
+            .size(width = NcTheme.dimens.switchWidth, height = NcTheme.dimens.touchTarget)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        interactionSource = null,
+                        indication = null,
+                        onValueChange = onCheckedChange,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(NcTheme.dimens.switchWidth, NcTheme.dimens.switchHeight)
+                .clip(NcShapes.capsule)
+                .background(track)
+                .then(if (checked) Modifier else Modifier.border(2.dp, colors.outline, NcShapes.capsule)),
+        ) {
+            Box(
+                Modifier
+                    .offset(knobStart, knobTop)
+                    .size(knobSize)
+                    .background(if (checked) Color.White else colors.outline, NcShapes.circle),
+            )
+        }
+    }
+}
+
+/** The radio button: ring 20 with 2 px `label-2`; selected ring `accent` with a dot of 10 (DESIGN 4). */
+@Composable
+fun NcRadio(selected: Boolean, modifier: Modifier = Modifier) {
+    val colors = NcTheme.colors
+    Box(
+        modifier = modifier
+            .size(NcTheme.dimens.radioRing)
+            .border(2.dp, if (selected) colors.accent else colors.label2, NcShapes.circle),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Box(Modifier.size(10.dp).background(colors.accent, NcShapes.circle))
+    }
+}
+
+/**
+ * The segmented switcher (Arbeitswoche | Woche | Monat, AN-01): 36 high capsule with a 1 px `outline`, 1 px
+ * dividers, selected segment `accent-soft` with accent text 600, no check mark. [selectedIndex] null selects
+ * none (the day view). It fills the width it gets; the bar adds the 16 dp margins (see [NcSwitcherRow]).
+ */
+@Composable
+fun NcSegmentedSwitch(
+    options: List<String>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NcTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(NcTheme.dimens.segmentHeight)
+            .clip(NcShapes.capsule)
+            .border(1.dp, colors.outline, NcShapes.capsule),
+    ) {
+        options.forEachIndexed { index, label ->
+            if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outline))
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (selected) colors.accentSoft else Color.Transparent)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(index) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = if (selected) NcTheme.type.button else NcTheme.type.bodySmallMedium,
+                    color = if (selected) colors.accent else colors.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** The switcher row of the top bar: 52 high, 16 at the sides, 4 above and 12 below the 36 dp switcher. */
+@Composable
+fun NcSwitcherRow(
+    options: List<String>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(NcTheme.dimens.switcherRow)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+    ) {
+        NcSegmentedSwitch(options, selectedIndex, onSelect)
+    }
+}
+
+/**
+ * A selection chip: 32 high, radius 8, 14/500. Off: 1 px `outline`. On: `accent-soft` with accent text and a
+ * check mark of 18 dp in front (DESIGN 4).
+ */
+@Composable
+fun NcChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = NcTheme.colors
+    ChipFrame(
+        selected = selected,
+        selectedContainer = colors.accentSoft,
+        selectedContent = colors.accent,
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+/**
+ * A calendar chip of the form (TE-01): off with a 12 dp dot in the calendar colour, on filled with the calendar
+ * colour and the readable text colour for it ([ColorMath.inkFor], DA-06).
+ */
+@Composable
+fun NcCalendarChip(
+    text: String,
+    calendarColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    ChipFrame(
+        selected = selected,
+        selectedContainer = calendarColor,
+        selectedContent = Color(ColorMath.inkFor(calendarColor.toArgb())),
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        dot = calendarColor,
+    )
+}
+
+@Composable
+private fun ChipFrame(
+    selected: Boolean,
+    selectedContainer: Color,
+    selectedContent: Color,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    dot: Color? = null,
+) {
+    val colors = NcTheme.colors
+    Row(
+        modifier = modifier
+            .height(NcTheme.dimens.chip)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .clip(NcShapes.chip)
+            .then(
+                if (selected) {
+                    Modifier.background(selectedContainer)
+                } else {
+                    Modifier.border(1.dp, colors.outline, NcShapes.chip)
+                },
+            )
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(start = if (selected) 8.dp else 16.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            NcIcon(NcIcons.CheckBold, contentDescription = null, tint = selectedContent, size = 18.dp)
+        } else if (dot != null) {
+            Box(Modifier.size(12.dp).background(dot, NcShapes.circle))
+        }
+        Text(
+            text,
+            style = NcTheme.type.bodySmallMedium,
+            color = if (selected) selectedContent else colors.label,
+            maxLines = 1,
+        )
+    }
+}
+
+/** An input chip with a remove cross (reminder, attendee): 1 px `outline`, x on the right (DESIGN 4). */
+@Composable
+fun NcInputChip(
+    text: String,
+    onRemove: () -> Unit,
+    removeDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NcTheme.colors
+    Row(
+        modifier = modifier
+            .height(NcTheme.dimens.chip)
+            .clip(NcShapes.chip)
+            .border(1.dp, colors.outline, NcShapes.chip)
+            .padding(start = 16.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = NcTheme.type.bodySmallMedium, color = colors.label, maxLines = 1)
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(NcShapes.circle)
+                .clickable(role = Role.Button, onClickLabel = removeDescription, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            NcIcon(NcIcons.Close, contentDescription = removeDescription, tint = colors.label2, size = 18.dp)
+        }
+    }
+}
+
+/** The "+ Erinnerung" chip: accent text on a 1 px `outline` (DESIGN 4, 5.9). */
+@Composable
+fun NcAddChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = NcTheme.colors
+    Row(
+        modifier = modifier
+            .height(NcTheme.dimens.chip)
+            .clip(NcShapes.chip)
+            .border(1.dp, colors.outline, NcShapes.chip)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 8.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NcIcon(NcIcons.Add, contentDescription = null, tint = colors.accent, size = 18.dp)
+        Text(text, style = NcTheme.type.bodySmallMedium, color = colors.accent, maxLines = 1)
+    }
+}
+
+/** A horizontally scrollable chip row with 16 dp at both ends and 8 dp between the chips (`chiprow`). */
+@Composable
+fun NcChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = NcTheme.dimens.pageMargin),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+    }
+}
+
+/**
+ * A date or time pill of the form: 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 5.9).
+ * [enabled] false dims it to 38 %.
+ */
+@Composable
+fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(
+        modifier = modifier
+            .height(NcTheme.dimens.pill)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .clip(NcShapes.chip)
+            .background(NcTheme.colors.fill2)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = NcTheme.type.bodyStrong,
+            color = NcTheme.colors.label,
+            maxLines = 1,
+        )
+    }
+}
+
+/** A round avatar with initials in `accent` on `accent-soft` (drawer head, people rows), 40 dp by default. */
+@Composable
+fun NcAvatar(initials: String, modifier: Modifier = Modifier, size: Dp = NcTheme.dimens.avatar) {
+    Box(
+        modifier = modifier.size(size).background(NcTheme.colors.accentSoft, NcShapes.circle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            initials,
+            style = NcTheme.type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            color = NcTheme.colors.accent,
+            maxLines = 1,
+        )
+    }
+}

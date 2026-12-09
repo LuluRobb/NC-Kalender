@@ -1,0 +1,251 @@
+package de.lulurobb.nckalender.ui.components
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.theme.NcShapes
+import de.lulurobb.nckalender.ui.theme.NcTheme
+
+/** The navigation icon of a top bar: menu (main view) or back arrow or close cross (sub screens). */
+data class NavAction(@DrawableRes val icon: Int, val description: String, val onClick: () -> Unit)
+
+/** Where the title of a top bar stands. */
+enum class TopBarTitleAlign {
+    /** Centred, 18/600: the main view. */
+    Center,
+
+    /** Left, 22/500: edit screens (full screen dialogs). */
+    Start,
+}
+
+/**
+ * The docked top bar (DESIGN 4, 5.2, 5.7): full width, 56 high plus the status bar area, [BarSurface] material,
+ * no line (the content of sub screens runs under it; [separator] adds the 1 px `sep` of the main view). The
+ * [navigation] icon button sits 16 dp from the left edge, [actions] on the right. [title] null leaves the bar
+ * without a title (view screens show a large title in the content). [titleSecondary] is the quiet part after
+ * the title ("KW 50", AN-17), shown in `label-2`. [below] holds the switcher row and the sync hint of the main
+ * view. [withStatusBar] false leaves out the status bar inset (only for stacked bars in the gallery).
+ */
+@Composable
+fun NcTopBar(
+    title: String?,
+    modifier: Modifier = Modifier,
+    navigation: NavAction? = null,
+    titleSecondary: String? = null,
+    titleAlign: TopBarTitleAlign = TopBarTitleAlign.Center,
+    separator: Boolean = false,
+    withStatusBar: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
+    below: @Composable ColumnScope.() -> Unit = {},
+) {
+    val colors = NcTheme.colors
+    BarSurface(modifier.fillMaxWidth()) {
+        Column(if (withStatusBar) Modifier.statusBarsPadding() else Modifier) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(NcTheme.dimens.topBar)
+                    .padding(start = 4.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (navigation != null) {
+                    NcIconButton(navigation.icon, navigation.description, navigation.onClick, tint = colors.label)
+                }
+                if (title != null) {
+                    val start = titleAlign == TopBarTitleAlign.Start
+                    val text = remember(title, titleSecondary, colors.label2) {
+                        buildAnnotatedString {
+                            append(title)
+                            if (titleSecondary != null) {
+                                append(" ")
+                                withStyle(SpanStyle(color = colors.label2, fontWeight = FontWeight.SemiBold)) {
+                                    append("\u00B7 ")
+                                    append(titleSecondary)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text,
+                        style = if (start) NcTheme.type.title else NcTheme.type.titleSmall,
+                        color = colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (start) TextAlign.Start else TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (start) (if (navigation == null) 12.dp else 4.dp) else 0.dp),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                actions()
+            }
+            below()
+            if (separator) NcSeparator()
+        }
+    }
+}
+
+/** A text button in a bar: 48 high, 16 at the sides (the "Heute" button of the main view, AN-17). */
+@Composable
+fun NcBarTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = NcTheme.colors.accent) {
+    NcTextButton(text, onClick, modifier, color = color, height = NcTheme.dimens.touchTarget, horizontalPadding = 16.dp)
+}
+
+/** One destination of the navigation bar. */
+data class NavItem(@DrawableRes val icon: Int, val label: String)
+
+/**
+ * The docked navigation bar (DESIGN 4, AN-16): [BarSurface] material, 72 high with a 1 px `sep` on top, followed
+ * by the system gesture area (the bar extends under it). Three equal destinations: an indicator of 56 x 32
+ * (radius 16) with the 24 dp icon, the label (12/500) below. Active: indicator `accent-soft`, icon `accent`,
+ * label `label` 600. Inactive: icon and label `label-2`. The press layer shows on the indicator only.
+ */
+@Composable
+fun NcNavigationBar(
+    items: List<NavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BarSurface(modifier.fillMaxWidth()) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(NcTheme.dimens.navBar)) {
+                Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+                    items.forEachIndexed { index, item ->
+                        NavBarItem(item, selected = index == selectedIndex, onClick = { onSelect(index) }, modifier = Modifier.weight(1f))
+                    }
+                }
+                NcSeparator()
+            }
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
+    }
+}
+
+@Composable
+private fun NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = NcTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(top = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            Modifier
+                .size(NcTheme.dimens.navIndicatorWidth, NcTheme.dimens.navIndicatorHeight)
+                .background(
+                    when {
+                        selected -> colors.accentSoft
+                        pressed -> colors.press
+                        else -> Color.Transparent
+                    },
+                    NcShapes.fab,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            NcIcon(item.icon, contentDescription = null, tint = if (selected) colors.accent else colors.label2)
+        }
+        Text(
+            item.label,
+            style = if (selected) NcTheme.type.labelStrong else NcTheme.type.label,
+            color = if (selected) colors.label else colors.label2,
+            maxLines = 1,
+        )
+    }
+}
+
+/** How a sync hint is coloured: neutral (offline, waiting) or warning (conflict, login rejected, SY-09). */
+enum class SyncHintTone { Neutral, Warning }
+
+/**
+ * The sync hint block of the main view (SY-09, DESIGN 5.2): full width, 32 high, text centred 12/600 with a 16 dp
+ * icon. Neutral: `fill-3` and `label-2`. Warning: `warning` with white text. Sits below the switcher row,
+ * inside the top bar material.
+ */
+@Composable
+fun NcSyncHint(
+    text: String,
+    @DrawableRes icon: Int,
+    tone: SyncHintTone,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NcTheme.colors
+    val container = if (tone == SyncHintTone.Warning) colors.warning else colors.fill3
+    val content = if (tone == SyncHintTone.Warning) Color.White else colors.label2
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(NcTheme.dimens.syncHint)
+            .background(container)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NcIcon(icon, contentDescription = null, tint = content, size = 16.dp)
+        Text(text, style = NcTheme.type.labelStrong, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The footer bar (DESIGN 5.7): docked at the bottom, [BarSurface] material, 1 px `sep` on top, 12 above and
+ * below, 16 at the sides, plus the system gesture area. Holds one wide button ("Termin löschen").
+ */
+@Composable
+fun NcFooterBar(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    BarSurface(modifier.fillMaxWidth()) {
+        Column {
+            NcSeparator()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
+    }
+}
