@@ -15,6 +15,9 @@ plugins {
 // Release signing. Each value comes from an NCK_* environment variable (CI) or from
 // keystore.properties in the repo root (local builds, never committed). Without any value the
 // release APK stays unsigned. No key is created or stored by the project.
+// keystore.properties is a Java properties file: a backslash starts an escape sequence, so paths
+// in storeFile and devStoreFile must use forward slashes (C:/keys/release.jks, never C:\keys\...).
+// A relative path is resolved against the repo root.
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.isFile) file.inputStream().use { load(it) }
