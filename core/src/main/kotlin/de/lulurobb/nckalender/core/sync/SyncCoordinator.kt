@@ -9,16 +9,21 @@ import de.lulurobb.nckalender.model.sync.SyncReport
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
@@ -48,8 +53,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class SyncCoordinator(
     private val engine: SyncEngine,
-    store: LocalStore,
-    connectivity: ConnectivityMonitor,
+    private val store: LocalStore,
+    private val connectivity: ConnectivityMonitor,
     private val time: TimeSource,
     private val scope: CoroutineScope,
 ) : SyncControl {
@@ -66,11 +71,14 @@ class SyncCoordinator(
     /** The report of the last finished run, null before the first one. */
     val lastReport: StateFlow<SyncReport?> = report
 
-    /** What the sync hint and the sync details show (SY-09, SY-10). */
-    val overview: StateFlow<SyncOverview> =
+    /**
+     * What the sync hint and the sync details show (SY-09, SY-10). A cold flow: it starts with the real state (no placeholder
+     * zeros) and ends quietly if the database goes away under it (a logout or a wipe closes it, m16).
+     */
+    val overview: Flow<SyncOverview> =
         combine(store.observeSyncOverview(), running, connectivity.online) { stored, active, online ->
             stored.copy(running = active, offline = stored.offline || !online)
-        }.stateIn(scope, SharingStarted.Eagerly, EMPTY_OVERVIEW)
+        }.catch { }.distinctUntilChanged()
 
     /** Posts [trigger] and starts a runner in the background. Returns at once; the result shows in [lastReport] and [overview]. */
     fun request(trigger: SyncTrigger) {
@@ -82,12 +90,14 @@ class SyncCoordinator(
     /**
      * Posts [trigger] and returns when no request is left: the report of the last run that was made, or [lastReport] if a
      * runner that was already active served the request. A blocked coordinator or a run stopped by [stopAndBlock] gives a
-     * FAILED report without a problem.
+     * FAILED report without a problem, never an older report (m4). If the caller is cancelled, the trigger is posted again
+     * (M2).
      */
     suspend fun runUntilIdle(trigger: SyncTrigger): SyncReport {
         if (blocked.get()) return stopped(trigger)
         post(trigger)
-        return drain() ?: report.value ?: stopped(trigger)
+        val drained = drain()
+        return drained.report ?: if (drained.stopped) stopped(trigger) else report.value ?: stopped(trigger)
     }
 
     override suspend fun stopAndBlock() {
@@ -111,27 +121,58 @@ class SyncCoordinator(
 
     // ---- internals ----
 
+    private class Drained(val report: SyncReport?, val stopped: Boolean)
+
     private fun post(trigger: SyncTrigger) {
         pending.updateAndGet { old -> if (old == null || rank(trigger) < rank(old)) trigger else old }
     }
 
-    /** Runs while triggers are waiting. Returns the last report, null if no run was made or the last one was stopped. */
-    private suspend fun drain(): SyncReport? =
+    /**
+     * Runs while triggers are waiting; [running] stays true for the whole loop, so the overview does not flicker between two
+     * runs. A trigger that was taken but whose run was cancelled together with the caller is posted again, and a new runner
+     * starts unless the coordinator is blocked.
+     */
+    private suspend fun drain(): Drained =
         mutex.withLock {
-            var last: SyncReport? = null
-            while (!blocked.get()) {
-                val trigger = pending.getAndSet(null) ?: break
-                last = runOnce(trigger)
-                if (last == null) break
+            running.value = true
+            try {
+                var last: SyncReport? = null
+                var stopped = false
+                while (true) {
+                    if (blocked.get()) {
+                        stopped = true
+                        break
+                    }
+                    val trigger = pending.getAndSet(null) ?: break
+                    val result = try {
+                        runOnce(trigger)
+                    } catch (e: CancellationException) {
+                        post(trigger)
+                        if (!blocked.get()) scope.launch { drain() }
+                        throw e
+                    }
+                    if (result == null) {
+                        stopped = true
+                        break
+                    }
+                    last = result
+                }
+                Drained(last, stopped)
+            } finally {
+                running.value = false
             }
-            last
         }
 
     private suspend fun runOnce(trigger: SyncTrigger): SyncReport? {
-        running.value = true
-        val deferred = scope.async { engine.run(SyncRequest(trigger)) }
+        // Created lazily and published before it starts, so stopAndBlock either sees it or the flag check below catches it (m3).
+        val deferred = scope.async(start = CoroutineStart.LAZY) { engine.run(SyncRequest(trigger)) }
         current = deferred
         try {
+            if (blocked.get()) {
+                deferred.cancel()
+                return null
+            }
+            deferred.start()
             val result = deferred.await()
             report.value = result
             return result
@@ -140,9 +181,9 @@ class SyncCoordinator(
             currentCoroutineContext().ensureActive()
             return null
         } finally {
-            if (deferred.isActive) deferred.cancel()
+            // The run must be over before the mutex is released (m5).
+            withContext(NonCancellable) { deferred.cancelAndJoin() }
             current = null
-            running.value = false
         }
     }
 
@@ -168,19 +209,4 @@ class SyncCoordinator(
             SyncTrigger.NETWORK -> 4
             SyncTrigger.PERIODIC -> 5
         }
-
-    private companion object {
-        val EMPTY_OVERVIEW = SyncOverview(
-            running = false,
-            offline = false,
-            pendingCount = 0,
-            conflictCount = 0,
-            rejectedCount = 0,
-            authInvalid = false,
-            problem = null,
-            lastSuccessAt = null,
-            oldestPendingAt = null,
-            lastUploadFailed = false,
-        )
-    }
 }

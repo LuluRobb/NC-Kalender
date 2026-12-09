@@ -146,7 +146,7 @@ class SyncEngineCalendarsTest {
             assertTrue(s.exists(home), "one run is not enough")
             assertEquals(1L, s.missingCount(home))
             assertEquals(2, s.store.occurrences(march.first, march.second).size)
-
+            s.clock.advance(Duration.ofHours(25))
             s.run()
             assertFalse(s.exists(home))
             assertEquals(1, s.objectCount())
@@ -186,6 +186,7 @@ class SyncEngineCalendarsTest {
             s.server.hidden += home.href
 
             s.run()
+            s.clock.advance(Duration.ofHours(25))
             s.run()
 
             assertFalse(s.exists(home))
@@ -200,7 +201,7 @@ class SyncEngineCalendarsTest {
     private fun SyncEnv.env() = occ.env
 
     @Test
-    fun `7-5 a calendar that answers 404 counts like a missing one`() = runTest {
+    fun `7-5 a calendar that answers 404 is retried and never counted as missing (m1)`() = runTest {
         withSync { s ->
             val home = s.server.calendar("home")
             home.put("h.ics", event("h", "Home", "20260311"))
@@ -209,8 +210,8 @@ class SyncEngineCalendarsTest {
             home.put("h2.ics", event("h2", "Home two", "20260312"))
             val report = s.run()
             assertEquals(SyncOutcome.PARTIAL, report.outcome)
-            // The list showed it again in the same run (missing_count 0), then the 404 counted once.
-            assertEquals(1L, s.missingCount(home))
+            // The list showed it again in the same run: it is not missing, the 404 is a calendar level problem.
+            assertEquals(0L, s.missingCount(home))
             assertNull(s.local("h2.ics", home))
         }
     }
@@ -235,8 +236,9 @@ class SyncEngineCalendarsTest {
             assertEquals(NoticeKind.WRITE_REVOKED.name, notice.kind)
             assertEquals("Work", notice.calendar_name)
             assertEquals(2L, notice.count)
-            assertEquals(0L, s.env().count("pending_op"))
-            assertNull(s.store.storedObject(fresh), "a never confirmed new object is removed")
+            assertEquals(1L, s.env().count("pending_op"))
+            assertEquals(ObjectState.REJECTED, s.state("new.ics"), "a never confirmed new object is kept as rejected (M1)")
+            assertNotNull(s.store.storedObject(fresh))
             assertEquals(ObjectState.CLEAN, s.state("a.ics"))
             // The full comparison of the same run fetched the server version again.
             assertEquals("Server alpha", s.store.storedObject(edited)!!.derived.summary)

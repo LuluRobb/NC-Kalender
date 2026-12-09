@@ -30,8 +30,23 @@ object SyncPolicy {
     /** 7.5 step 2 (M7): a calendar missing from this many plausible lists in a row is removed. */
     const val MISSING_RUNS_TO_REMOVE: Long = 2
 
+    /** 7.5 step 3.7 (M6): a waiting change that failed this many times with a server error (500, 502, 504) becomes REJECTED. */
+    const val MAX_UPLOAD_ATTEMPTS: Int = 5
+
     /** 7.5 step 4.4: objects per multiget request. */
     const val DOWNLOAD_BATCH: Int = 50
+
+    /** A calendar whose download failed is left alone by background runs for this long; a manual run tries it at once (M4). */
+    val CALENDAR_BACKOFF: Duration = Duration.ofHours(6)
+
+    /** A server that answered "report not supported" is not asked again for this long (m12). */
+    val UNSUPPORTED_REPORT_MEMORY: Duration = Duration.ofDays(7)
+
+    /** A calendar that is missing from plausible lists is removed only if this much time lies between the first and the later observation (m14). */
+    val MISSING_MIN_SPAN: Duration = Duration.ofHours(24)
+
+    /** An object that fails to download in this many runs in a row (too large, bad encoding) stops holding back the token (M5). */
+    const val PERMANENT_FAILURE_RUNS: Int = 3
 }
 
 /**
@@ -77,6 +92,8 @@ class UploadContext(
  * @property problem a problem that ended only the upload phase (STORAGE_FULL, a failing object, 7.8); the download still runs and the run is PARTIAL.
  * @property lastUploadFailed the last upload attempt failed (SY-09), shown in the sync hint.
  * @property abort a run level failure (offline, 401, certificate, 429, 503): the whole run ends, no download.
+ * @property changed objects that were removed or whose text changed during the upload (the reminder planning is told).
+ * @property calendarsReset calendars where waiting changes were given up because write access is gone.
  */
 class UploadResult(
     val uploaded: Int = 0,
@@ -85,6 +102,8 @@ class UploadResult(
     val problem: SyncProblem? = null,
     val lastUploadFailed: Boolean = false,
     val abort: RemoteFailure? = null,
+    val changed: Set<ObjectId> = emptySet(),
+    val calendarsReset: Int = 0,
 ) {
     override fun toString(): String = "UploadResult(uploaded=$uploaded, abort=${abort != null})"
 }
@@ -112,7 +131,8 @@ internal class RunState {
     var uploaded = 0
     var newConflicts = 0
     var newRejected = 0
-    var lastUploadFailed = false
+    /** Null: no upload was attempted in this run, the earlier value stays (m8). */
+    var lastUploadFailed: Boolean? = null
 
     /** Something did not work for one calendar, one object or the upload phase, but the run went on. */
     var partial = false
@@ -121,6 +141,9 @@ internal class RunState {
     var problem: SyncProblem? = null
     var calendarsRemoved = 0
     var calendarsReset = 0
+
+    /** The database may be closed (wipe): nothing may be reported to the reminder planning (B1). */
+    var skipReminders = false
 
     fun partial(problem: SyncProblem?) {
         partial = true
@@ -151,7 +174,34 @@ internal fun RemoteFailure.toProblem(): SyncProblem? =
 internal fun RemoteFailure.endsRun(): Boolean =
     when (this) {
         RemoteFailure.Unreachable, RemoteFailure.Certificate, RemoteFailure.AuthInvalid, is RemoteFailure.Throttled,
-        is RemoteFailure.ServerError, RemoteFailure.InsufficientStorage,
+        RemoteFailure.InsufficientStorage,
         -> true
+        // 500, 502, 504 and the like concern one calendar (M4); 503 (maintenance) and 429 end the run.
+        is RemoteFailure.ServerError -> status == 503
         RemoteFailure.Forbidden, RemoteFailure.NotFound, RemoteFailure.InvalidSyncToken, is RemoteFailure.Rejected, is RemoteFailure.Protocol -> false
     }
+
+/**
+ * Remembers the app version of the last sync run, so that a new version forces one full comparison of every calendar (M5):
+ * a parser fix can then pick up objects that were unreadable before. `:platform` implements it with the preferences; the
+ * default [InMemorySyncVersionStore] only knows the current process (every start counts as an update there).
+ */
+interface SyncVersionStore {
+    /** The version the last run saw, null if none. */
+    fun lastSeen(): String?
+
+    /** Stores the version. */
+    fun remember(version: String)
+}
+
+/** Keeps the version in memory only. For tests and until `:platform` has a real store. */
+class InMemorySyncVersionStore(initial: String? = null) : SyncVersionStore {
+    @Volatile
+    private var stored: String? = initial
+
+    override fun lastSeen(): String? = stored
+
+    override fun remember(version: String) {
+        stored = version
+    }
+}

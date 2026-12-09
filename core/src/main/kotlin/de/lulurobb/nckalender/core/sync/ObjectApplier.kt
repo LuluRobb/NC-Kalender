@@ -30,6 +30,9 @@ internal class ApplyTally {
 
     /** Downloaded objects that are no iCalendar text at all; they are not stored. */
     var unreadable = 0
+
+    /** `href` and ETag of each unreadable object, to tell the user once per version (M5). */
+    val unreadableKeys = ArrayList<String>()
 }
 
 /**
@@ -57,15 +60,15 @@ internal class ObjectApplier(
     private val objects get() = store.database.calendarObjectQueries
 
     fun applyFetched(calendarId: CalendarId, fetched: FetchedObject, tally: ApplyTally) {
-        val document = try {
-            IcsParser.parse(fetched.ics)
-        } catch (_: Exception) {
+        val server = readServerText(fetched.ics, reader)
+        if (server == null) {
             tally.unreadable++
+            tally.unreadableKeys.add(fetched.href + "\u0000" + fetched.etag)
             return
         }
-        val text = IcsWriter.write(document)
-        val uid = reader.uids(document).firstOrNull().orEmpty()
-        val component = componentOf(document)
+        val text = server.text
+        val uid = server.uid
+        val component = server.component
         val etag = fetched.etag
         val now = time.now()
         store.transaction<Unit> {
@@ -107,8 +110,15 @@ internal class ObjectApplier(
         }
         when {
             state == ObjectState.CLEAN -> replace(ReplaceGuard.CleanOnly)
-            state == ObjectState.PENDING && row.deleted -> conflict()
-            state == ObjectState.PENDING -> if (sameContent()) replace(ReplaceGuard.LocalVersion(row.local_version)) else conflict()
+            // M6: a tombstone is a delete the user wants; a touched server version never undoes it, whatever the content.
+            row.deleted -> conflict()
+            state == ObjectState.PENDING ->
+                when {
+                    sameContent() -> replace(ReplaceGuard.LocalVersion(row.local_version))
+                    // m18: our own earlier upload (lost answer), changed at the server since: take its ETag, our version counts.
+                    row.etag == null && row.ever_sent && row.uid == uid -> objects.setObjectEtag(etag, row.id)
+                    else -> conflict()
+                }
             state == ObjectState.CONFLICT || state == ObjectState.REJECTED ->
                 if (sameContent()) replace(ReplaceGuard.Unconditional) else conflict()
         }
@@ -128,7 +138,12 @@ internal class ObjectApplier(
                         row.etag != null -> deletedConflict(id, row.local_version, now, tally)
                         // Never confirmed by the server: nothing to say about its deletion.
                     }
-                ObjectState.REJECTED -> if (row.etag != null) deletedConflict(id, row.local_version, now, tally)
+                ObjectState.REJECTED ->
+                    when {
+                        // M6: a rejected delete is simply done when the server agrees.
+                        row.deleted -> remove(id, tally)
+                        row.etag != null -> deletedConflict(id, row.local_version, now, tally)
+                    }
                 ObjectState.CONFLICT -> {
                     val known = store.conflict(id)
                     if (known?.localOp == QueueOp.DELETE) remove(id, tally) else store.saveConflict(id, ConflictKind.DELETED_ON_SERVER, null, null, now)
@@ -152,3 +167,15 @@ internal class ObjectApplier(
             null
         }
 }
+
+/** A server version read from bytes: the text the store keeps (what the `:ical` writer produces), its UID and main component. */
+internal class ServerText(val text: String, val uid: String, val component: ComponentType)
+
+/** Parses downloaded [bytes]; null if they are no iCalendar text at all. Never throws for content problems. */
+internal fun readServerText(bytes: ByteArray, reader: EventReader): ServerText? =
+    try {
+        val document = IcsParser.parse(bytes)
+        ServerText(IcsWriter.write(document), reader.uids(document).firstOrNull().orEmpty(), componentOf(document))
+    } catch (_: Exception) {
+        null
+    }

@@ -1,9 +1,13 @@
 package de.lulurobb.nckalender.core.sync
 
 import de.lulurobb.nckalender.core.store.LocalStore
+import de.lulurobb.nckalender.core.store.ObjectState
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.ObjectId
+import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.remote.dav.DavClient
+import de.lulurobb.nckalender.remote.dav.FetchedObject
 import de.lulurobb.nckalender.remote.dav.HrefEtag
 import de.lulurobb.nckalender.remote.dav.MultigetEntry
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
@@ -13,6 +17,7 @@ import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.store.db.Calendar
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Step 4 of the sync run (7.5, SY-01, SY-02): the download of one calendar.
@@ -23,13 +28,21 @@ import java.time.Instant
  * - **sync-collection** with the stored token; a calendar that was never synced and holds nothing locally asks with no token
  *   (everything arrives as changed);
  * - **full comparison** (`calendar-query` with ETags): the calendar has no sync-token support, an invalid token (the token
- *   is cleared first), `force_full_sync`, the safety net after 14 days, or the last sync is older than 30 days (the server may
- *   have cleaned up the token). The token stored afterwards is the one the calendar list showed before the comparison, so a
- *   change made meanwhile is fetched again next time (idempotent).
+ *   is cleared first), a truncated or too large answer (m11), `force_full_sync`, the safety net after 14 days, or the last
+ *   sync is older than 30 days (the server may have cleaned up the token). The token stored afterwards is the one the
+ *   calendar list showed before the comparison, so a change made meanwhile is fetched again next time (idempotent).
  *
- * The token, the `ctag` and the sync times are written only when every change of the calendar was applied: a truncated or
- * failed answer, an object the server did not answer for (`Unknown`) and an object that failed alone ([MultigetEntry.Failed])
- * leave them as they were, so the next run asks for the same range again. Only [MultigetEntry.NotFound] deletes locally.
+ * The token, the `ctag` and the sync times are written only when every change of the calendar was applied: a failed answer,
+ * an object the server did not answer for (`Unknown`) and an object that failed alone ([MultigetEntry.Failed]) leave them as
+ * they were, so the next run asks for the same range again. Only [MultigetEntry.NotFound] deletes locally.
+ *
+ * **Objects that cannot be read (M5).** An object that is no iCalendar text, or that failed to download in
+ * [SyncPolicy.PERMANENT_FAILURE_RUNS] runs in a row, is not held back any longer: the token advances, the run is PARTIAL and a
+ * notice per calendar tells the user the number (once per address and ETag, per process).
+ *
+ * **Server trouble per calendar (m12).** A server that answers "report not supported" is not asked again for 7 days.
+ *
+ * One batch of up to 50 objects is applied in one database transaction (m15); the state guards still read inside it.
  */
 internal class CalendarDownloader(
     private val store: LocalStore,
@@ -41,19 +54,29 @@ internal class CalendarDownloader(
 
     private enum class Mode { FULL, INITIAL, INCREMENTAL }
 
+    /** Calendars whose server said "report not supported", until when that is remembered. */
+    private val unsupportedUntil = ConcurrentHashMap<Long, Instant>()
+
+    /** Consecutive failed downloads per calendar, address and ETag. */
+    private val failedRuns = ConcurrentHashMap<String, Int>()
+
+    /** Unreadable objects the user was told about (address and ETag, per calendar). */
+    private val toldUnreadable = ConcurrentHashMap.newKeySet<String>()
+
     /** @throws RunAbort for any failed call; the caller decides if it ends the run or only this calendar. */
     suspend fun download(dav: DavClient, local: Calendar, remote: RemoteCalendar, state: RunState) {
         var row = local
-        if (remote.supportsSyncCollection != row.supports_sync_collection) {
+        val now = time.now()
+        val remembered = unsupportedUntil[row.id]?.isAfter(now) == true
+        val supports = remote.supportsSyncCollection && !remembered
+        if (!remembered && remote.supportsSyncCollection != row.supports_sync_collection) {
             if (remote.supportsSyncCollection) calendars.updateCalendarSupportsSyncCollection(true, row.id) else calendars.updateCalendarSyncTokenUnsupported(row.id)
             row = calendars.selectCalendarById(row.id).executeAsOneOrNull() ?: return
         }
-        val now = time.now()
         val fullFresh = row.last_full_sync_at.youngerThan(now, SyncPolicy.FULL_COMPARISON_EVERY)
         val syncFresh = row.last_synced_at.youngerThan(now, SyncPolicy.TOKEN_MAX_AGE)
         if (remote.ctag != null && remote.ctag == row.ctag && row.sync_token != null && !row.force_full_sync && fullFresh && syncFresh) return
 
-        val supports = remote.supportsSyncCollection
         val knowsObjects = objects.selectObjectSyncInfo(row.id).executeAsList().any { it.etag != null }
         val mode = when {
             row.force_full_sync || !supports -> Mode.FULL
@@ -62,7 +85,7 @@ internal class CalendarDownloader(
             else -> Mode.INCREMENTAL
         }
         when (mode) {
-            Mode.FULL -> fullComparison(dav, row, remote, state)
+            Mode.FULL -> fullComparison(dav, row, remote, state, storeToken = supports)
             Mode.INITIAL -> withToken(dav, row, remote, null, state)
             Mode.INCREMENTAL -> withToken(dav, row, remote, row.sync_token, state)
         }
@@ -89,9 +112,13 @@ internal class CalendarDownloader(
                         fullComparison(dav, row, remote, state)
                     }
                     failure is RemoteFailure.Protocol && failure.issue == ProtocolIssue.UNSUPPORTED_REPORT -> {
+                        unsupportedUntil[row.id] = time.now().plus(SyncPolicy.UNSUPPORTED_REPORT_MEMORY)
                         calendars.updateCalendarSyncTokenUnsupported(row.id)
                         fullComparison(dav, row, remote, state, storeToken = false)
                     }
+                    // m11: an answer that is cut short or too large cannot be applied; the list of ETags can still be compared.
+                    failure is RemoteFailure.Protocol && (failure.issue == ProtocolIssue.TRUNCATED || failure.issue == ProtocolIssue.TOO_LARGE) ->
+                        fullComparison(dav, row, remote, state)
                     else -> throw RunAbort(failure)
                 }
             }
@@ -104,7 +131,10 @@ internal class CalendarDownloader(
             is DavResult.Failed -> throw RunAbort(result.failure)
         }
         val present = etags.mapTo(HashSet()) { it.href }
-        val gone = objects.selectObjectSyncInfo(row.id).executeAsList().filter { it.etag != null && it.href !in present }.map { it.href }
+        // A CLEAN object without an ETag (reset to the server, or downloaded without one) that is not listed is gone as well (m2).
+        val gone = objects.selectObjectSyncInfo(row.id).executeAsList()
+            .filter { (it.etag != null || (it.state == ObjectState.CLEAN.name && !it.deleted)) && it.href !in present }
+            .map { it.href }
         if (applyChanges(dav, row, etags, gone, state)) {
             val token = if (storeToken && remote.supportsSyncCollection) remote.syncToken else null
             calendars.updateCalendarFullSyncResult(remote.ctag, token, time.now().toEpochMilli(), row.id)
@@ -113,12 +143,22 @@ internal class CalendarDownloader(
 
     /**
      * Applies changed and deleted addresses of one calendar (7.5 steps 4.4, 4.5). An address whose ETag is the one we already
-     * hold is skipped (echo of an own upload). Returns true if everything was applied and the token may advance.
+     * hold is skipped (echo of an own upload), and so is one whose conflict already holds exactly this server version (m10).
+     * Returns true if everything was applied and the token may advance.
      */
     private suspend fun applyChanges(dav: DavClient, row: Calendar, changed: List<HrefEtag>, deleted: List<String>, state: RunState): Boolean {
         val calendarId = CalendarId(row.id)
-        val known = objects.selectObjectSyncInfo(row.id).executeAsList().associate { it.href to it.etag }
-        val toFetch = changed.filter { known[it.href] != it.etag }.map { it.href }.distinct()
+        val known = objects.selectObjectSyncInfo(row.id).executeAsList().associateBy { it.href }
+        val toFetch = changed.filter { listed ->
+            val info = known[listed.href]
+            when {
+                info == null -> true
+                info.etag == listed.etag -> false
+                info.state == ObjectState.CONFLICT.name && store.conflict(ObjectId(info.id))?.serverEtag == listed.etag -> false
+                else -> true
+            }
+        }.map { it.href }.distinct()
+        val listedEtag = changed.associate { it.href to it.etag }
         val tally = ApplyTally()
         var complete = true
         try {
@@ -127,18 +167,35 @@ internal class CalendarDownloader(
                     is DavResult.Ok -> result.value
                     is DavResult.Failed -> throw RunAbort(result.failure)
                 }
-                for (entry in entries) {
-                    when (entry) {
-                        is MultigetEntry.Found -> applier.applyFetched(calendarId, entry.value, tally)
-                        is MultigetEntry.NotFound -> applier.applyDeleted(calendarId, entry.href, tally)
-                        is MultigetEntry.Unknown -> {
-                            complete = false
-                            state.partial(null)
-                        }
-                        is MultigetEntry.Failed -> {
-                            if (entry.failure.endsRun()) throw RunAbort(entry.failure)
-                            complete = false
-                            state.partial(entry.failure.toProblem())
+                store.transaction<Unit> {
+                    for (entry in entries) {
+                        when (entry) {
+                            is MultigetEntry.Found -> {
+                                // m2: an object without an ETag takes the one of the list, so it is not fetched again and again.
+                                val value = entry.value
+                                val fetched = if (value.etag == null) FetchedObject(value.href, listedEtag[value.href], value.ics) else value
+                                applier.applyFetched(calendarId, fetched, tally)
+                                failedRuns.remove(failureKey(row.id, entry.href, listedEtag[entry.href]))
+                            }
+                            is MultigetEntry.NotFound -> applier.applyDeleted(calendarId, entry.href, tally)
+                            is MultigetEntry.Unknown -> {
+                                complete = false
+                                state.partial(null)
+                            }
+                            is MultigetEntry.Failed -> {
+                                if (entry.failure.endsRun()) throw RunAbort(entry.failure)
+                                val key = failureKey(row.id, entry.href, listedEtag[entry.href])
+                                val runs = failedRuns.merge(key, 1, Int::plus) ?: 1
+                                if (runs >= SyncPolicy.PERMANENT_FAILURE_RUNS) {
+                                    // M5: it will not get better; stop holding the token and treat it as unreadable.
+                                    failedRuns.remove(key)
+                                    tally.unreadable++
+                                    tally.unreadableKeys.add(entry.href + "\u0000" + listedEtag[entry.href])
+                                } else {
+                                    complete = false
+                                    state.partial(entry.failure.toProblem())
+                                }
+                            }
                         }
                     }
                 }
@@ -149,8 +206,20 @@ internal class CalendarDownloader(
             state.newConflicts += tally.newConflicts
             state.changed.addAll(tally.changed)
         }
+        if (tally.unreadable > 0) reportUnreadable(row, tally, state)
         return complete
     }
+
+    /** M5: the run is PARTIAL and, once per address and ETag, a notice with the number tells the user (reuses OBJECT_REJECTED without a title). */
+    private fun reportUnreadable(row: Calendar, tally: ApplyTally, state: RunState) {
+        state.partial(null)
+        val fresh = tally.unreadableKeys.filter { toldUnreadable.add("${row.id}\u0000$it") }
+        if (fresh.isNotEmpty()) {
+            store.database.noticeQueries.insertNotice(NoticeKind.OBJECT_REJECTED.name, row.display_name, null, fresh.size.toLong(), time.now().toEpochMilli())
+        }
+    }
+
+    private fun failureKey(calendarId: Long, href: String, etag: String?): String = "$calendarId\u0000$href\u0000$etag"
 
     private fun Long?.youngerThan(now: Instant, limit: Duration): Boolean =
         this != null && Duration.between(Instant.ofEpochMilli(this), now) < limit

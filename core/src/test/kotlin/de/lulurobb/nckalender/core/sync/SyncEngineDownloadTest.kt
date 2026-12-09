@@ -4,6 +4,7 @@ import de.lulurobb.nckalender.core.store.ConflictKind
 import de.lulurobb.nckalender.core.store.ObjectDerived
 import de.lulurobb.nckalender.core.store.ObjectState
 import de.lulurobb.nckalender.core.store.QueueOp
+import de.lulurobb.nckalender.core.store.UploadConfirmation
 import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.remote.http.RemoteFailure
@@ -109,7 +110,7 @@ class SyncEngineDownloadTest {
             val ics = event("e", "Echo", "20260314")
             val id = s.store.insertLocalObject(s.calendarId(), s.work.hrefOf("e.ics"), "e", ics, ObjectDerived(), s.clock.now())
             val etag = s.work.put("e.ics", ics).etag
-            assertTrue(s.store.confirmUpload(id, 1, etag))
+            assertEquals(UploadConfirmation.APPLIED, s.store.confirmUpload(id, 1, etag))
             val before = s.server.multigetBatches.size
 
             val report = s.run()
@@ -314,13 +315,13 @@ class SyncEngineDownloadTest {
             val token = s.row().sync_token
             s.work.put("x.ics", event("x", "Extra", "20260315"))
 
-            s.server.failOn("syncCollection", RemoteFailure.Protocol("truncated"))
+            s.server.failOn("syncCollection", RemoteFailure.Protocol("unreadable"))
             val truncated = s.run()
             assertEquals(SyncOutcome.PARTIAL, truncated.outcome)
             assertEquals(SyncProblem.PROTOCOL, truncated.problem)
             assertEquals(token, s.row().sync_token)
             assertNull(s.local("x.ics"))
-
+            s.clock.advance(Duration.ofHours(7))
             s.server.failOn("syncCollection", RemoteFailure.ServerError(503))
             s.clock.advance(Duration.ofMinutes(5))
             val maintenance = s.run()
@@ -467,7 +468,7 @@ class SyncEngineDownloadTest {
 
             val report = s.run()
 
-            assertEquals(SyncOutcome.SUCCESS, report.outcome)
+            assertEquals(SyncOutcome.PARTIAL, report.outcome)
             assertEquals(1, report.downloaded)
             assertNull(s.local("bad.ics"))
             assertEquals(s.work.token, s.row().sync_token)

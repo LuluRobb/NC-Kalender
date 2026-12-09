@@ -214,7 +214,7 @@ class SyncEngineRunTest {
             s.server.failOn("calendars", RemoteFailure.AuthInvalid, times = 3)
             s.auth.outcome = AuthRejectionOutcome.ALREADY_HANDLED
             val handled = s.run()
-            assertEquals(SyncOutcome.AUTH_INVALID, handled.outcome)
+            assertEquals(SyncOutcome.FAILED, handled.outcome)
             assertNull(handled.problem)
             assertNull(s.syncState()?.last_attempt_at)
 

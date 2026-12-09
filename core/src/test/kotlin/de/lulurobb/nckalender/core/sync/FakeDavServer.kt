@@ -43,6 +43,9 @@ class FakeDavServer : DavClient {
     var listingServerError = false
     var listingUnreadable = false
 
+    /** The listing claims full rights while the rights call tells the truth (stale privileges, 7.5 step 3.7). */
+    var listingStaleRights = false
+
     /** Calendars that exist but are left out of the listing. */
     val hidden = mutableSetOf<String>()
 
@@ -50,11 +53,35 @@ class FakeDavServer : DavClient {
     val multigetUnknown = mutableSetOf<String>()
     val multigetFailed = mutableSetOf<String>()
 
+    /** Hrefs that multiget delivers without an ETag. */
+    val multigetWithoutEtag = mutableSetOf<String>()
+
+    /** Outcomes the next PUTs return without storing anything (for 409 and the like). */
+    private val putOutcomes = ArrayDeque<PutOutcome>()
+
+    /** PUT stores the object but answers without a usable ETag (7.5 step 3.3, `Stored(null)`). */
+    var putReturnsNoEtag = false
+
+    /** For every PUT: the address, whether `x-nc-scheduling: false` was requested. */
+    val puts = CopyOnWriteArrayList<Pair<String, Boolean>>()
+
+    /** Failures that are returned after the call took effect at the server (a lost answer). */
+    private val lostAnswers = mutableMapOf<String, ArrayDeque<RemoteFailure>>()
+
     fun calendar(name: String, display: String = name.replaceFirstChar { it.uppercase() }): FakeCalendar =
         calendarList.getOrPut(HOME + name + "/") { FakeCalendar(HOME + name + "/", display) }
 
     fun failOn(call: String, failure: RemoteFailure, times: Int = 1) {
         repeat(times) { failures.getOrPut(call) { ArrayDeque() }.addLast(failure) }
+    }
+
+    fun scriptPut(outcome: PutOutcome) {
+        putOutcomes.addLast(outcome)
+    }
+
+    /** The next [call] takes effect at the server and then fails (the answer is lost). */
+    fun failAfter(call: String, failure: RemoteFailure) {
+        lostAnswers.getOrPut(call) { ArrayDeque() }.addLast(failure)
     }
 
     fun callCount(name: String): Int = calls.count { it == name || it.startsWith("$name:") }
@@ -72,6 +99,9 @@ class FakeDavServer : DavClient {
         var rights: RemoteRights = RemoteRights.ALL
         var ownerPrincipal: String? = null
         var color: Int? = 0x3366CC
+
+        /** What the listing claims instead of [rights] (a missing privilege set reads as no rights); null = the truth. */
+        var listedRights: RemoteRights? = null
         private var revision = 1L
         private var oldestValid = 0L
         private val stored = LinkedHashMap<String, Stored>()
@@ -130,10 +160,10 @@ class FakeDavServer : DavClient {
             return DavResult.Ok(SyncDelta(changed, gone, this.token))
         }
 
-        fun remote(): RemoteCalendar =
+        fun remote(shown: RemoteRights = rights): RemoteCalendar =
             RemoteCalendar(
                 href = href, displayName = displayName, ctag = ctag.toString(), syncToken = if (supportsSync) token else null,
-                components = setOf("VEVENT"), colorRgb = color, order = null, rights = rights, ownerPrincipal = ownerPrincipal,
+                components = setOf("VEVENT"), colorRgb = color, order = null, rights = shown, ownerPrincipal = ownerPrincipal,
                 ownerDisplayName = null, readOnlyFlag = null,
             )
 
@@ -163,7 +193,7 @@ class FakeDavServer : DavClient {
 
     override suspend fun calendars(homeHref: String): DavResult<CalendarListing> {
         begin("calendars")?.let { return it }
-        val visible = calendarList.values.filter { it.href !in hidden }.map { it.remote() }
+        val visible = calendarList.values.filter { it.href !in hidden }.map { it.remote(if (listingStaleRights) RemoteRights.ALL else it.listedRights ?: it.rights) }
         return DavResult.Ok(CalendarListing(visible, homeIncluded, listingServerError, listingUnreadable))
     }
 
@@ -194,7 +224,7 @@ class FakeDavServer : DavClient {
                     href in multigetUnknown -> MultigetEntry.Unknown(href)
                     href in multigetFailed -> MultigetEntry.Failed(href, RemoteFailure.Protocol("encoding"))
                     bytes == null -> MultigetEntry.NotFound(href)
-                    else -> MultigetEntry.Found(FetchedObject(href, calendar.etags().first { it.href == href }.etag, bytes))
+                    else -> MultigetEntry.Found(FetchedObject(href, if (href in multigetWithoutEtag) null else calendar.etags().first { it.href == href }.etag, bytes))
                 }
             },
         )
@@ -209,14 +239,20 @@ class FakeDavServer : DavClient {
 
     override suspend fun put(href: String, ics: String, precondition: Precondition, suppressScheduling: Boolean): DavResult<PutOutcome> {
         begin("put", href)?.let { return it }
+        puts += href to suppressScheduling
+        putOutcomes.removeFirstOrNull()?.let { return DavResult.Ok(it) }
         val calendar = owner(href) ?: return DavResult.Failed(RemoteFailure.NotFound)
-        return DavResult.Ok(calendar.putFromClient(href, ics, precondition))
+        val outcome = calendar.putFromClient(href, ics, precondition)
+        lostAnswers["put"]?.removeFirstOrNull()?.let { return DavResult.Failed(it) }
+        return DavResult.Ok(if (putReturnsNoEtag && outcome is PutOutcome.Stored) PutOutcome.Stored(null) else outcome)
     }
 
     override suspend fun delete(href: String, etag: String): DavResult<DeleteOutcome> {
         begin("delete", href)?.let { return it }
         val calendar = owner(href) ?: return DavResult.Failed(RemoteFailure.NotFound)
-        return DavResult.Ok(calendar.deleteFromClient(href, etag))
+        val outcome = calendar.deleteFromClient(href, etag)
+        lostAnswers["delete"]?.removeFirstOrNull()?.let { return DavResult.Failed(it) }
+        return DavResult.Ok(outcome)
     }
 
     companion object {

@@ -7,17 +7,19 @@ import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarKind
-import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.sync.NoticeKind
+import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
 import de.lulurobb.nckalender.remote.dav.RemoteRights
 import de.lulurobb.nckalender.remote.http.DavResult
+import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.store.db.Calendar
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Step 2 of the sync run (7.5, 7.3, KA-01, TE-14): the principal data once a day, the calendar list with the rights, the
@@ -25,6 +27,14 @@ import java.time.Instant
  *
  * Local values of a calendar (hidden, own colour, the sync bookkeeping) survive the update of the server properties (KA-02,
  * KA-03); a calendar that shows up again gets `missing_count = 0`.
+ *
+ * **Rights are trusted carefully (M1).** A list that is not plausible never changes the rights of a calendar it names. On a
+ * plausible list, a loss of rights is first confirmed with a rights request of the calendar itself (a missing privilege set
+ * reads as "no rights" and must not destroy waiting changes); only a confirmed loss is applied and gives up waiting changes.
+ *
+ * **Calendars disappear slowly (M7, m14).** A calendar missing from a plausible list counts one missing run; it is removed when
+ * it was missing twice and at least 24 hours lie between the first observation (kept in memory per process; a restart only
+ * delays the removal) and now. A list from which more than half of the calendars (at least two) vanish at once is not trusted.
  */
 internal class CalendarListSync(
     private val store: LocalStore,
@@ -36,12 +46,15 @@ internal class CalendarListSync(
     private val notices get() = store.database.noticeQueries
     private val syncState get() = store.database.syncStateQueries
 
+    /** When a calendar was first seen missing from a trustworthy list, by calendar id. */
+    private val firstMissing = ConcurrentHashMap<Long, Instant>()
+
     /**
      * Refreshes the principal data (home, default calendar, addresses) when it is due: never checked, older than a day, or a
-     * manual run (7.3 step 2). A failure that does not end the run (a 404 or a 403 on the principal) keeps the stored data.
-     * Returns the account as it is afterwards.
+     * manual run (7.3 step 2). A failure that does not end the run keeps the stored data and is recorded as the problem of a
+     * partial run (m9). Returns the account as it is afterwards.
      */
-    suspend fun refreshPrincipalIfDue(dav: DavClient, account: AccountRecord, trigger: SyncTrigger): AccountRecord {
+    suspend fun refreshPrincipalIfDue(dav: DavClient, account: AccountRecord, trigger: SyncTrigger, state: RunState): AccountRecord {
         val now = time.now()
         val last = syncState.selectSyncState().executeAsOneOrNull()?.last_principal_check_at?.let(Instant::ofEpochMilli)
         val due = trigger == SyncTrigger.MANUAL || last == null || Duration.between(last, now) >= SyncPolicy.PRINCIPAL_EVERY
@@ -50,6 +63,7 @@ internal class CalendarListSync(
             is DavResult.Ok -> result.value
             is DavResult.Failed -> {
                 if (result.failure.endsRun()) throw RunAbort(result.failure)
+                state.partial(result.failure.toProblem() ?: SyncProblem.PROTOCOL)
                 return account
             }
         }
@@ -61,28 +75,51 @@ internal class CalendarListSync(
     }
 
     /**
-     * Reads the calendar list and applies it. Returns the remote calendars by href, for the download step.
-     * A list that is not plausible (7.3 step 6) still updates the calendars it names, but nothing is counted as missing or removed.
+     * Reads the calendar list and applies it. Returns the remote calendars by href, for the download step. A 404 on the home
+     * is a protocol problem (the stored address is wrong), not "nothing there".
      */
     suspend fun sync(dav: DavClient, account: AccountRecord, state: RunState): Map<String, RemoteCalendar> {
         val listing = when (val result = dav.calendars(account.calendarHomeHref)) {
             is DavResult.Ok -> result.value
-            is DavResult.Failed -> throw RunAbort(result.failure)
+            is DavResult.Failed -> throw RunAbort(if (result.failure == RemoteFailure.NotFound) RemoteFailure.Protocol("missing-home") else result.failure)
         }
         val localBefore = calendars.selectAllCalendars().executeAsList()
+        val localByHref = localBefore.associateBy { it.href }
+        val plausible = listing.isPlausible
         val remote = LinkedHashMap<String, RemoteCalendar>()
-        for ((index, calendar) in listing.calendars.withIndex()) {
+        for ((index, listed) in listing.calendars.withIndex()) {
+            val old = localByHref[listed.href]
+            val rights = trustedRights(dav, old, listed, plausible)
+            val calendar = listed.copy(rights = rights)
             remote[calendar.href] = calendar
-            store.transaction { upsert(calendar, index, account, state) }
+            store.transaction<Unit> { upsert(calendar, old, index, account, state, plausible) }
         }
-        // M7: only a plausible list that is not empty while calendars exist locally may count a calendar as missing.
-        val trustworthy = listing.isPlausible && (remote.isNotEmpty() || localBefore.isEmpty())
+        // M7: only a plausible list that is not empty while calendars exist locally may count a calendar as missing, and a
+        // list from which most calendars vanish at once is not believed (m14).
+        val vanished = localBefore.count { it.href !in remote }
+        val mass = vanished >= 2 && vanished * 2 > localBefore.size
+        val trustworthy = plausible && !mass && (remote.isNotEmpty() || localBefore.isEmpty())
         if (trustworthy && remote.isNotEmpty()) removeMissing(remote.keys, state)
         return remote
     }
 
-    private fun upsert(calendar: RemoteCalendar, index: Int, account: AccountRecord, state: RunState) {
-        val old = calendars.selectCalendarByHref(calendar.href).executeAsOneOrNull()
+    /**
+     * The rights to store for a calendar. An implausible list changes nothing for a calendar we know. A listed loss of rights
+     * is confirmed with the rights request of the calendar; if that does not confirm it (or fails without ending the run) the
+     * stored rights stay.
+     */
+    private suspend fun trustedRights(dav: DavClient, old: Calendar?, listed: RemoteCalendar, plausible: Boolean): RemoteRights {
+        if (old == null) return listed.rights
+        val stored = RemoteRights(old.can_create, old.can_modify, old.can_delete)
+        if (!plausible) return stored
+        if (!WriteRevocation.lost(old, listed.rights)) return listed.rights
+        return when (val result = dav.calendarRights(listed.href)) {
+            is DavResult.Ok -> result.value
+            is DavResult.Failed -> if (result.failure.endsRun()) throw RunAbort(result.failure) else stored
+        }
+    }
+
+    private fun upsert(calendar: RemoteCalendar, old: Calendar?, index: Int, account: AccountRecord, state: RunState, plausible: Boolean) {
         val own = calendar.ownerPrincipal == null || calendar.isOwnedBy(account.principalHref)
         val kind = if (own) CalendarKind.OWN else CalendarKind.SHARED
         val canEvent = calendar.components.isEmpty() || "VEVENT" in calendar.components
@@ -101,49 +138,32 @@ internal class CalendarListSync(
             components = calendar.components.sorted().joinToString(","),
             syncEnabled = canEvent,
         )
-        if (old != null) revokeWrites(old, calendar.rights, name, state)
-    }
-
-    /**
-     * Write access was taken away (7.5 step 2, 14.1 Nr. 4): waiting changes that need a right the user lost are given up.
-     * An object the server knows (it has an ETag) goes back to the server version, the next full comparison fetches it; an
-     * object the server never confirmed is removed (a full comparison brings it back if it exists there after all). One
-     * notice with the number. Blocked objects (conflict, rejected) count the same.
-     */
-    private fun revokeWrites(old: Calendar, now: RemoteRights, name: String, state: RunState) {
-        val lost = (old.can_create && !now.canCreate) || (old.can_modify && !now.canModify) || (old.can_delete && !now.canDelete)
-        if (!lost) return
-        var count = 0
-        for (waiting in objects.selectUnsyncedObjectsOfCalendar(old.id).executeAsList()) {
-            val allowed = when {
-                waiting.deleted -> now.canDelete
-                waiting.etag == null -> now.canCreate
-                else -> now.canModify
-            }
-            if (allowed) continue
-            val id = ObjectId(waiting.id)
-            if (waiting.etag == null) store.removeObject(id) else store.resetToServer(id)
-            state.changed.add(id)
-            count++
-        }
-        if (count > 0) {
-            calendars.updateCalendarForceFullSync(true, old.id)
-            notices.insertNotice(NoticeKind.WRITE_REVOKED.name, name, null, count.toLong(), time.now().toEpochMilli())
+        if (old != null && plausible && WriteRevocation.lost(old, calendar.rights) &&
+            WriteRevocation.drop(store, time, old.id, name, calendar.rights, state.changed) > 0
+        ) {
             state.calendarsReset++
         }
     }
 
-    /** Counts the calendars that are not in a trustworthy list and removes the ones missing twice in a row (M7). */
+    /** Counts the calendars that are not in a trustworthy list and removes the ones missing twice and for a day (M7, m14). */
     private fun removeMissing(present: Set<String>, state: RunState) {
-        store.transaction {
+        val now = time.now()
+        store.transaction<Unit> {
             calendars.incrementMissingCountExcept(present)
+            val all = calendars.selectAllCalendars().executeAsList()
+            for (calendar in all) {
+                if (calendar.href in present) firstMissing.remove(calendar.id) else firstMissing.putIfAbsent(calendar.id, now)
+            }
             for (gone in calendars.selectCalendarsMissing(SyncPolicy.MISSING_RUNS_TO_REMOVE).executeAsList()) {
                 if (gone.href in present) continue
+                val first = firstMissing[gone.id] ?: now
+                if (Duration.between(first, now) < SyncPolicy.MISSING_MIN_SPAN) continue
                 val waiting = objects.unsyncedCountOfCalendar(gone.id).executeAsOne()
                 if (waiting > 0) {
-                    notices.insertNotice(NoticeKind.CALENDAR_GONE.name, gone.display_name, null, waiting, time.now().toEpochMilli())
+                    notices.insertNotice(NoticeKind.CALENDAR_GONE.name, gone.display_name, null, waiting, now.toEpochMilli())
                 }
                 store.removeCalendar(CalendarId(gone.id))
+                firstMissing.remove(gone.id)
                 state.calendarsRemoved++
             }
         }

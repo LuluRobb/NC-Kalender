@@ -4,10 +4,13 @@ package de.lulurobb.nckalender.core.sync
 
 import de.lulurobb.nckalender.core.store.ObjectDerived
 import de.lulurobb.nckalender.model.sync.SyncOutcome
+import de.lulurobb.nckalender.model.sync.SyncOverview
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,7 +24,21 @@ import kotlin.test.assertTrue
 /** One run at a time, no lost wake-up, stopping, the overview (7.1, 7.9, 7.10, SY-05, SY-09, KO-06). */
 class SyncCoordinatorTest {
 
-    private fun SyncEnv.coordinator(scope: CoroutineScope) = SyncCoordinator(engine, store, connectivity, clock, scope)
+    private class Holder {
+        var value: SyncOverview? = null
+    }
+
+    private val seen = java.util.WeakHashMap<SyncCoordinator, Holder>()
+
+    private fun SyncEnv.coordinator(scope: CoroutineScope): SyncCoordinator {
+        val coordinator = SyncCoordinator(engine, store, connectivity, clock, scope)
+        val holder = Holder()
+        seen[coordinator] = holder
+        scope.launch(Dispatchers.Unconfined) { coordinator.overview.collect { holder.value = it } }
+        return coordinator
+    }
+
+    private fun SyncCoordinator.latest(): SyncOverview = seen.getValue(this).value!!
 
     /** Holds the first call of [name] until [gate] is completed. */
     private fun SyncEnv.holdFirst(name: String, gate: CompletableDeferred<Unit>) {
@@ -47,7 +64,7 @@ class SyncCoordinatorTest {
             assertEquals(report, coordinator.lastReport.value)
             assertEquals(1, s.objectCount())
             runCurrent()
-            val overview = coordinator.overview.value
+            val overview = coordinator.latest()
             assertFalse(overview.running)
             assertFalse(overview.offline)
             assertEquals(s.clock.now(), overview.lastSuccessAt)
@@ -63,7 +80,7 @@ class SyncCoordinatorTest {
 
             coordinator.request(SyncTrigger.LOCAL_CHANGE)
             runCurrent()
-            assertTrue(coordinator.overview.value.running)
+            assertTrue(coordinator.latest().running)
             assertEquals(1, s.server.callCount("calendars"))
 
             // Three more requests while the first run is still active: they share one more run.
@@ -78,7 +95,7 @@ class SyncCoordinatorTest {
 
             assertEquals(2, s.server.callCount("calendars"))
             assertEquals(2L, coordinator.lastReport.value!!.id)
-            assertFalse(coordinator.overview.value.running)
+            assertFalse(coordinator.latest().running)
 
             // Nothing is left over: no third run.
             runCurrent()
@@ -124,7 +141,7 @@ class SyncCoordinatorTest {
             s.connectivity.set(false)
             val coordinator = s.coordinator(backgroundScope)
             runCurrent()
-            assertTrue(coordinator.overview.value.offline, "the device has no network")
+            assertTrue(coordinator.latest().offline, "the device has no network")
 
             val report = coordinator.runUntilIdle(SyncTrigger.MANUAL)
             assertEquals(SyncOutcome.OFFLINE, report.outcome)
@@ -133,10 +150,10 @@ class SyncCoordinatorTest {
             s.connectivity.set(true)
             runCurrent()
             // The stored state of the last run still says offline until the next run succeeded.
-            assertTrue(coordinator.overview.value.offline)
+            assertTrue(coordinator.latest().offline)
             coordinator.runUntilIdle(SyncTrigger.NETWORK)
             runCurrent()
-            assertFalse(coordinator.overview.value.offline)
+            assertFalse(coordinator.latest().offline)
         }
     }
 
@@ -157,12 +174,12 @@ class SyncCoordinatorTest {
             runCurrent()
             started.await()
             runCurrent()
-            assertTrue(coordinator.overview.value.running)
+            assertTrue(coordinator.latest().running)
 
             coordinator.stopAndBlock()
             runCurrent()
 
-            assertFalse(coordinator.overview.value.running)
+            assertFalse(coordinator.latest().running)
             assertEquals(SyncOutcome.FAILED, waiting.await().outcome)
             assertNull(coordinator.lastReport.value)
             assertEquals(0, s.db.calendarQueries.selectAllCalendars().executeAsList().size)
@@ -189,7 +206,7 @@ class SyncCoordinatorTest {
             val coordinator = s.coordinator(backgroundScope)
             coordinator.request(SyncTrigger.MANUAL)
             runCurrent()
-            assertTrue(coordinator.overview.value.running)
+            assertTrue(coordinator.latest().running)
 
             // Called from inside a run by the account code: returns at once, the run is not touched.
             coordinator.block()
@@ -216,13 +233,13 @@ class SyncCoordinatorTest {
             val id = s.localId("a.ics")
             s.store.applyLocalEdit(id, event("a", "Mine"), ObjectDerived(), s.clock.now())
             runCurrent()
-            assertEquals(1, coordinator.overview.value.pendingCount)
+            assertEquals(1, coordinator.latest().pendingCount)
 
             s.work.put("a.ics", event("a", "Theirs"))
             coordinator.runUntilIdle(SyncTrigger.MANUAL)
             runCurrent()
 
-            assertEquals(1, coordinator.overview.value.conflictCount)
+            assertEquals(1, coordinator.latest().conflictCount)
             assertEquals(1, coordinator.lastReport.value!!.newConflicts)
         }
     }

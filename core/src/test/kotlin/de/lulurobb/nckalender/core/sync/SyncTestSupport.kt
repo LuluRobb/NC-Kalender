@@ -52,7 +52,7 @@ class FakeConnectivity(initial: Boolean = true) : ConnectivityMonitor {
  * Everything of a sync test: real database, store, materializer (as in production), a [FakeDavServer], the engine, with an
  * account row for "user" and a calendar "work" on the server.
  */
-class SyncEnv(val uploads: UploadPhase = UploadPhase.None) : AutoCloseable {
+class SyncEnv(uploads: UploadPhase = UploadPhase.None, realUpload: Boolean = false) : AutoCloseable {
     val occ = OccEnv()
     val db get() = occ.db
     val store get() = occ.store
@@ -64,7 +64,13 @@ class SyncEnv(val uploads: UploadPhase = UploadPhase.None) : AutoCloseable {
     val accounts = AccountRepository(occ.store)
     val work: FakeDavServer.FakeCalendar = server.calendar("work")
     private val factory = DavClientFactory { _, _, _ -> server }
-    val engine = SyncEngine(occ.store, accounts, auth, factory, occ.reader, reminders, connectivity, occ.clock, uploads)
+    val engine = SyncEngine(
+        occ.store, accounts, auth, factory, occ.reader, reminders, connectivity, occ.clock,
+        if (realUpload) QueueUploader(occ.store, occ.clock, occ.reader) else uploads,
+    )
+    val scheduler = RecordingScheduler()
+    val conflicts = ConflictService(occ.store, occ.reader, reminders, scheduler, occ.clock)
+    val rejected = RejectedObjectService(occ.store, reminders, scheduler, occ.clock)
 
     init {
         occ.db.calendarQueries.deleteCalendar(occ.calendar.value)
@@ -97,3 +103,18 @@ inline fun <T> withSync(uploads: UploadPhase = UploadPhase.None, block: (SyncEnv
 /** A synthetic event text. */
 fun event(uid: String, summary: String, day: String = "20260310"): String =
     eventText(uid, "DTSTART:${day}T090000Z", "DTEND:${day}T100000Z", "SUMMARY:$summary")
+
+/** Records what the services asked of the scheduler. */
+class RecordingScheduler : SyncScheduler {
+    val requests = mutableListOf<SyncTrigger>()
+    override fun requestSoon(trigger: SyncTrigger) {
+        requests += trigger
+    }
+
+    override fun setInterval(interval: de.lulurobb.nckalender.model.settings.SyncInterval) = Unit
+
+    override fun cancelAll() = Unit
+}
+
+/** A sync environment whose engine uploads the queue with the real [QueueUploader]. */
+inline fun <T> withUploadSync(block: (SyncEnv) -> T): T = SyncEnv(realUpload = true).use(block)
