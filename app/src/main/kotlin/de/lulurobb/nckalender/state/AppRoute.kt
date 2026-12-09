@@ -91,7 +91,8 @@ sealed interface InAppScreen {
  * 1. a setup or re-login flow is active: the setup screen of its step. A flow is active when the platform shows
  *    anything but [SetupView.Done], except a plain [SetupView.EnterServer] while an account exists (that is
  *    the idle state of a platform that reports its flow even when logged in); without an account it is always
- *    the server entry
+ *    the server entry. A re-login that the user left ([reloginDismissed]) is not active while the platform
+ *    shows its server entry again; the main view is shown instead
  * 2. the permission step of the first run is open: [SetupStep.PERMISSIONS]
  * 3. the top of [stack]
  * 4. the main view with [tab] and [settingsPage]
@@ -105,10 +106,13 @@ fun computeRoute(
     stack: List<InAppScreen>,
     tab: MainTab,
     settingsPage: SettingsPage?,
+    reloginDismissed: Boolean = false,
 ): AppRoute {
     when (setup) {
-        is SetupView.EnterServer ->
-            if (account == null || setup.relogin) return AppRoute.Setup(SetupStep.SERVER_ENTRY)
+        is SetupView.EnterServer -> {
+            val active = account == null || (setup.relogin && !reloginDismissed)
+            if (active) return AppRoute.Setup(SetupStep.SERVER_ENTRY)
+        }
         SetupView.CheckingServer, is SetupView.WaitingForBrowser, SetupView.Discovering ->
             return AppRoute.Setup(SetupStep.WAITING)
         SetupView.Done -> if (account == null) return AppRoute.Setup(SetupStep.SERVER_ENTRY)

@@ -13,13 +13,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,7 +81,7 @@ fun NcListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.ncFocusRing(NcShapes.field).clickable(role = Role.Button, onClick = onClick) else Modifier)
             .defaultMinSize(minHeight = minHeight)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -93,25 +98,25 @@ fun NcListRow(
     }
 }
 
-/** A section heading: 14/500 `label-2`, 24 above, 8 below, 32 from the screen edge (no capitals, no colour). */
+/** A section heading (exposed as a heading for screen readers): 14/500 `label-2`, 24 above, 8 below, 32 from the screen edge (no capitals, no colour). */
 @Composable
 fun NcSectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = NcTheme.type.bodySmallMedium,
         color = NcTheme.colors.label2,
-        modifier = modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
     )
 }
 
-/** The large title of a view screen: 28/36 bold (32/40 with [big], the settings root), 8 under the bar. */
+/** The large title of a view screen (a heading for screen readers): 28/36 bold (32/40 with [big], the settings root), 8 under the bar. */
 @Composable
 fun NcLargeTitle(text: String, modifier: Modifier = Modifier, big: Boolean = false) {
     Text(
         text,
         style = if (big) NcTheme.type.display else NcTheme.type.titleLarge,
         color = NcTheme.colors.label,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).semantics { heading() },
     )
 }
 
@@ -153,4 +158,52 @@ fun NcKeyValueRow(key: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun NcColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 16.dp) {
     Box(modifier.size(size).background(color, NcShapes.circle))
+}
+
+/**
+ * A settings row with a switch (DESIGN 4, 5.11): the whole row is one `toggleable` with `Role.Switch` and merged
+ * semantics, so a screen reader reads title, subtitle and state as one control and a tap anywhere toggles. The
+ * switch inside is display only. [enabled] false dims the row to 38 %.
+ */
+@Composable
+fun NcSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
+) {
+    NcListRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        modifier = modifier
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .ncFocusRing(NcShapes.field)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+        trailing = { NcSwitch(checked = checked, onCheckedChange = null, enabled = enabled) },
+    )
+}
+
+/** A row with a radio button (monthly mode, end of a recurrence): one `selectable` row with `Role.RadioButton`. */
+@Composable
+fun NcRadioRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+) {
+    NcListRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = modifier
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .ncFocusRing(NcShapes.field)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        trailing = { NcRadio(selected) },
+    )
 }

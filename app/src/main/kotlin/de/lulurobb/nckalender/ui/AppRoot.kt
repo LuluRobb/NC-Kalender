@@ -14,28 +14,42 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppController
+import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.DialogActions
 import de.lulurobb.nckalender.state.snackbarPlacement
 import de.lulurobb.nckalender.ui.common.MessageHost
+import de.lulurobb.nckalender.ui.components.LocalDialogExiting
 import de.lulurobb.nckalender.ui.components.LocalHazeState
 import de.lulurobb.nckalender.ui.components.NcDrawerHost
 import de.lulurobb.nckalender.ui.components.NcSheetHost
+import de.lulurobb.nckalender.ui.components.hiddenWhileModal
 import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 
 /**
  * The root of the UI (9.1, 9.2): the screen of the current route with the screen change animation, the single
@@ -58,7 +72,7 @@ fun AppRoot(
     screen: @Composable (AppRoute) -> Unit,
 ) {
     val ui by controller.state.collectAsState()
-    val message by controller.messages.message.collectAsState()
+    val slot by controller.messages.slot.collectAsState()
     val hazeState = rememberHazeState()
     val colors = NcTheme.colors
     val reduced = NcTheme.reducedMotion
@@ -75,26 +89,49 @@ fun AppRoot(
                 contentKey = { screenKey(it) },
                 label = "screen",
             ) { route ->
-                Box(Modifier.fillMaxSize().background(colors.bg)) { screen(route) }
+                Box(Modifier.fillMaxSize().background(colors.bg).hiddenWhileModal(ui.drawerOpen || ui.sheet != null)) { screen(route) }
             }
-            NcDrawerHost(open = ui.drawerOpen, onClose = controller::closeDrawer, content = drawerContent)
-            NcSheetHost(sheet = ui.sheet?.content, onDismiss = controller::closeSheet)
-            ui.dialog?.let { dialog ->
-                key(dialog) { dialog.content(DialogActions(cancel = controller::cancelDialog, close = controller::closeDialog)) }
+            NcDrawerHost(
+                open = ui.drawerOpen,
+                onClose = controller::closeDrawer,
+                paneTitle = stringResource(R.string.drawer_pane_title),
+                content = drawerContent,
+            )
+            NcSheetHost(sheet = ui.sheet?.content, onDismiss = controller::closeSheet, paneTitle = ui.sheet?.title)
+            // The dialog stays composed for its short exit animation after the controller dropped it.
+            val dialog = ui.dialog
+            var leaving by remember { mutableStateOf<AppDialog?>(null) }
+            LaunchedEffect(dialog) {
+                if (dialog != null) {
+                    leaving = dialog
+                } else if (leaving != null) {
+                    delay(NcMotion.DUR_1.toLong() + EXIT_MARGIN_MILLIS)
+                    leaving = null
+                }
+            }
+            (dialog ?: leaving)?.let { shown ->
+                key(shown) {
+                    CompositionLocalProvider(LocalDialogExiting provides (dialog == null)) {
+                        shown.content(DialogActions(cancel = controller::cancelDialog, close = controller::closeDialog))
+                    }
+                }
             }
             val placement = snackbarPlacement(ui.route, ui.drawerOpen, ui.sheet != null)
             MessageHost(
-                message = message,
+                slot = slot,
                 onDismiss = controller.messages::dismiss,
                 onAction = controller::onMessageAction,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .padding(start = 16.dp, end = 16.dp, bottom = placement.bottomOffset),
             )
         }
     }
 }
+
+/** Time the dialog host adds to the exit animation before it drops the dialog. */
+private const val EXIT_MARGIN_MILLIS = 40L
 
 /** Screens with the same key do not animate: all tabs and settings pages of the main view are one screen. */
 internal fun screenKey(route: AppRoute): Any = when (route) {

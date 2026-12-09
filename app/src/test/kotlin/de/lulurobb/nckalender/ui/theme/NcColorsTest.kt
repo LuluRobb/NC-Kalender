@@ -98,7 +98,7 @@ class NcColorsTest {
         assertEquals(light.accentFill, scheme.primary)
         assertEquals(light.onAccent, scheme.onPrimary)
         assertEquals(light.accentSoft, scheme.primaryContainer)
-        assertEquals(light.accent, scheme.onPrimaryContainer)
+        assertEquals(light.accentInk, scheme.onPrimaryContainer)
         assertEquals(light.bg, scheme.background)
         assertEquals(light.bg, scheme.surface)
         assertEquals(light.group, scheme.surfaceContainer)
@@ -110,5 +110,35 @@ class NcColorsTest {
         assertEquals(light.inverse, scheme.inverseSurface)
         assertEquals(light.onInverse, scheme.inverseOnSurface)
         assertEquals(light.inverseAccent, scheme.inversePrimary)
+    }
+
+    @Test
+    fun `no Material role keeps a default colour`() {
+        val defaults = androidx.compose.material3.lightColorScheme()
+        val dark = androidx.compose.material3.darkColorScheme()
+        for ((colors, base) in listOf(light to defaults, this.dark to dark)) {
+            val scheme = materialColorScheme(colors)
+            assertEquals(colors.accentFill, scheme.secondary)
+            assertEquals(colors.accentFill, scheme.tertiary)
+            assertEquals(colors.accentSoft, scheme.secondaryContainer)
+            assertEquals(colors.accentSoft, scheme.tertiaryContainer)
+            assertEquals(Color.Transparent, scheme.surfaceTint)
+            assertEquals(colors.bg, scheme.surfaceDim)
+            assertEquals(colors.bg, scheme.surfaceBright)
+            assertEquals(colors.group, scheme.surfaceVariant)
+            assertEquals(colors.warningSoft, scheme.errorContainer)
+            assertTrue(scheme.primary != base.primary)
+            assertTrue(scheme.surfaceTint != base.surfaceTint)
+        }
+    }
+
+    @Test
+    fun `the warning hint text reads on the warning fill in both themes`() {
+        for (colors in listOf(light, dark)) {
+            assertTrue(contrast(colors.onWarning, colors.warning) >= 4.5, "isDark=${colors.isDark}")
+        }
+        // Dark text on the bright dark-theme orange, white on the dark light-theme orange.
+        assertEquals(0xFF1C1C1E.toInt(), dark.onWarning.toArgb())
+        assertEquals(0xFFFFFFFF.toInt(), light.onWarning.toArgb())
     }
 }

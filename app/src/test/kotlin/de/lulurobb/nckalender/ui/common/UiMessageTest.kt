@@ -18,4 +18,12 @@ class UiMessageTest {
             assertEquals(UiMessage.PLAIN_MILLIS, message.durationMillis, message.toString())
         }
     }
+
+    @Test
+    fun `the snackbar stays at least as long as the system recommends`() {
+        assertEquals(4_000, snackbarTimeoutMillis(4_000, 0))
+        assertEquals(4_000, snackbarTimeoutMillis(4_000, 2_000))
+        assertEquals(12_000, snackbarTimeoutMillis(4_000, 12_000))
+        assertEquals(8_000, snackbarTimeoutMillis(UiMessage.UNDO_MILLIS, 5_000))
+    }
 }

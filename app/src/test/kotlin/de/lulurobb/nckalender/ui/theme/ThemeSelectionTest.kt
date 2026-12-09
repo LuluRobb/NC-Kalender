@@ -33,4 +33,10 @@ class ThemeSelectionTest {
         assertEquals(ThemeMode.SYSTEM, ThemeBootstrap.parse("light"))
         assertEquals(ThemeMode.SYSTEM, ThemeBootstrap.parse("AMOLED"))
     }
+
+    @Test
+    fun `the preference file and key are the ones the platform writes`() {
+        assertEquals("nck_settings", ThemeBootstrap.PREFS_NAME)
+        assertEquals("theme_mode", ThemeBootstrap.KEY_THEME_MODE)
+    }
 }

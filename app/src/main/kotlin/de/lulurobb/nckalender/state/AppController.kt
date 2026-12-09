@@ -6,10 +6,13 @@ import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.ui.common.undoToken
 import de.lulurobb.nckalender.ui.components.discardChangesDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
@@ -34,10 +37,15 @@ data class AppUiState(
     val selectionActive: Boolean = false,
     /** The form on top of the stack has unsaved changes. */
     val formDirty: Boolean = false,
+    /**
+     * The user left a re-login (back on its server entry or waiting step). The account stays rejected and the sync hint
+     * ("Anmeldung abgelehnt") stays the way back in; until the next re-login starts, [route] shows the main view.
+     */
+    val reloginDismissed: Boolean = false,
 ) {
     /** The screen to show now. */
     val route: AppRoute
-        get() = computeRoute(account, setup, firstRunPermissionsOpen, stack, tab, settingsPage)
+        get() = computeRoute(account, setup, firstRunPermissionsOpen, stack, tab, settingsPage, reloginDismissed)
 
     /** What system back does now (AN-18). */
     val back: BackAction
@@ -72,26 +80,40 @@ data class AppUiState(
 /**
  * App-level state holder of the main activity (9.1): navigation state, overlays (dialog, sheet, drawer), the
  * snackbar slot ([messages]) and the back dispatch. The screens' models are added by the UI packages. The
- * route follows the platform ([AppPlatform.account], [AppPlatform.setup]) and the hand-kept navigation state
- * through [computeRoute]. All calls come from the main thread.
+ * route follows the platform ([AppPlatform.account], [AppPlatform.setup], read together so a half-updated pair
+ * never shows) and the hand-kept navigation state through [computeRoute]. All calls come from the main thread;
+ * every change of [state] is one atomic update.
  *
  * - Selection: the calendar view registers a [SelectionHandler] while something is selected; tabs, drawer,
- *   screens and back end it first (9.2).
+ *   screens and back end it first (9.2). A handler that is no longer active, or whose view is gone, is dropped
+ *   by the next back press instead of consuming it.
  * - First run: when a first-time setup finishes ([SetupView.Done] after a flow that was not a re-login), the
  *   permission page opens ([AppUiState.firstRunPermissionsOpen]) until [finishPermissions].
- * - Log out: when the account disappears, all navigation state and overlays are reset.
+ * - Re-login: back on the server entry or the waiting step of a re-login calls `AppPlatform.cancelLogin()` and
+ *   returns to the main view; the account stays invalid and the sync hint stays visible. [startRelogin] (the tap on
+ *   the hint) starts it again.
+ * - Log out: when the account disappears, all navigation state, the calendar mode and the overlays are reset.
+ * - Overlays: one dialog and one sheet at most; showing a dialog over a dialog runs the cancel effect of the old one
+ *   first. Sheets and the drawer never show over the setup screens, the drawer only on the calendar tab.
+ *   The lambdas of [AppDialog] and [AppSheet] live as long as the overlay: they must not capture an Activity or a
+ *   Context (the controller outlives the activity on rotation), only state holders and plain values.
+ * - Process death: the tab and the calendar mode are restored (see [RestoredNavigation] and
+ *   `AppViewModel`); the stack of sub screens, overlays and the first-run permission page are not (the
+ *   permissions can be reached from the settings later).
  */
 class AppController(
     val platform: AppPlatform,
     private val scope: CoroutineScope,
     private val time: TimeSource = TimeSource(),
     val messages: AppMessages = AppMessages(),
+    restored: RestoredNavigation? = null,
 ) {
     private val mutableState = MutableStateFlow(
         AppUiState(
             account = platform.account.value,
             setup = platform.setup.value,
-            calendarMode = initialMode(),
+            tab = restored?.tab ?: MainTab.CALENDAR,
+            calendarMode = restored?.calendarMode ?: initialMode(),
         ),
     )
 
@@ -103,10 +125,8 @@ class AppController(
 
     init {
         scope.launch {
-            platform.account.collect { account -> onAccount(account) }
-        }
-        scope.launch {
-            platform.setup.collect { setup -> onSetup(setup) }
+            combine(platform.account, platform.setup) { account, setup -> account to setup }
+                .collect { (account, setup) -> onPlatform(account, setup) }
         }
     }
 
@@ -121,17 +141,40 @@ class AppController(
         else -> null
     }
 
-    private inline fun mutate(change: AppUiState.() -> AppUiState) {
-        mutableState.value = mutableState.value.change()
+    /** One atomic change of the state; overlays that do not fit the resulting route are closed. */
+    private fun mutate(change: AppUiState.() -> AppUiState) {
+        mutableState.update { it.change().normalized() }
     }
 
-    private fun onAccount(account: AccountView?) {
-        val previous = mutableState.value.account
-        if (account == null && previous != null) {
+    private fun AppUiState.normalized(): AppUiState {
+        val current = route
+        return when {
+            current is AppRoute.Setup -> if (drawerOpen || sheet != null) copy(drawerOpen = false, sheet = null) else this
+            drawerOpen && !(current is AppRoute.Main && current.tab == MainTab.CALENDAR) -> copy(drawerOpen = false)
+            else -> this
+        }
+    }
+
+    private fun onPlatform(account: AccountView?, setup: SetupView) {
+        relogin(setup)?.let { reloginFlow = it }
+        val loggedOut = account == null && mutableState.value.account != null
+        if (loggedOut) {
             selection = null
-            mutate {
-                copy(
-                    account = null,
+            reloginFlow = false
+        }
+        val keepDismissed = setup is SetupView.EnterServer && setup.relogin
+        mutate {
+            val firstRunFinished = account != null && setup == SetupView.Done && this.setup != SetupView.Done && !reloginFlow
+            val updated = copy(
+                account = account,
+                setup = setup,
+                firstRunPermissionsOpen = firstRunPermissionsOpen || firstRunFinished,
+                reloginDismissed = reloginDismissed && keepDismissed,
+            )
+            if (!loggedOut) {
+                updated
+            } else {
+                updated.copy(
                     stack = emptyList(),
                     tab = MainTab.CALENDAR,
                     settingsPage = null,
@@ -141,18 +184,11 @@ class AppController(
                     sheet = null,
                     selectionActive = false,
                     formDirty = false,
+                    calendarMode = initialMode(),
+                    reloginDismissed = false,
                 )
             }
-        } else {
-            mutate { copy(account = account) }
         }
-    }
-
-    private fun onSetup(setup: SetupView) {
-        relogin(setup)?.let { reloginFlow = it }
-        val previous = mutableState.value.setup
-        val firstRunFinished = setup == SetupView.Done && previous != SetupView.Done && !reloginFlow
-        mutate { copy(setup = setup, firstRunPermissionsOpen = firstRunPermissionsOpen || firstRunFinished) }
     }
 
     // ---- Navigation from the screens ----
@@ -190,14 +226,19 @@ class AppController(
 
     /** Removes the top screen without asking (after saving, or after "Verwerfen"). */
     fun popScreen() {
-        val current = mutableState.value
-        if (current.stack.isEmpty()) return
-        val top = current.stack.last()
-        mutate { copy(stack = stack.dropLast(1), formDirty = if (top is InAppScreen.Form) false else formDirty) }
+        mutate {
+            if (stack.isEmpty()) {
+                this
+            } else {
+                copy(stack = stack.dropLast(1), formDirty = if (stack.last() is InAppScreen.Form) false else formDirty)
+            }
+        }
     }
 
-    /** The menu icon of the main view opens the drawer (KA-07); it ends a selection first. */
+    /** The menu icon of the main view opens the drawer (KA-07); it ends a selection first. Only on the calendar tab. */
     fun openDrawer() {
+        val route = mutableState.value.route
+        if (!(route is AppRoute.Main && route.tab == MainTab.CALENDAR)) return
         endSelection()
         mutate { copy(drawerOpen = true) }
     }
@@ -213,9 +254,28 @@ class AppController(
     /** The form on top reports whether it has unsaved changes (back then asks "Änderungen verwerfen?"). */
     fun setFormDirty(dirty: Boolean) = mutate { copy(formDirty = dirty) }
 
+    // ---- Login ----
+
+    /**
+     * Starts a re-login for the rejected account (tap on the sync hint "Anmeldung abgelehnt", KO-04). Clears the
+     * "left the re-login" flag, so the setup screen shows again, and asks the platform to start the flow.
+     */
+    fun startRelogin() {
+        mutate { copy(reloginDismissed = false) }
+        platform.startRelogin()
+    }
+
     // ---- Overlays ----
 
-    fun showDialog(dialog: AppDialog) = mutate { copy(dialog = dialog) }
+    /** Shows [dialog]. An open dialog is cancelled first (its cancel effect runs), so no effect is lost. */
+    fun showDialog(dialog: AppDialog) {
+        val old = mutableState.value.dialog
+        if (old != null && old !== dialog) {
+            mutate { copy(dialog = null) }
+            old.onCancel()
+        }
+        mutate { copy(dialog = dialog) }
+    }
 
     /** Closes the dialog without its cancel effect. */
     fun closeDialog() = mutate { copy(dialog = null) }
@@ -227,7 +287,16 @@ class AppController(
         dialog.onCancel()
     }
 
-    fun showSheet(sheet: AppSheet) = mutate { copy(sheet = sheet) }
+    /** Shows [sheet] (not on the setup screens). An open sheet is closed first (its close effect runs). */
+    fun showSheet(sheet: AppSheet) {
+        if (mutableState.value.route is AppRoute.Setup) return
+        val old = mutableState.value.sheet
+        if (old != null && old !== sheet) {
+            mutate { copy(sheet = null) }
+            old.onClose()
+        }
+        mutate { copy(sheet = sheet) }
+    }
 
     /** Closes the sheet and runs its close effect (back, scrim, drag at the handle, AN-18 rule 2, DA-05). */
     fun closeSheet() {
@@ -244,9 +313,14 @@ class AppController(
         mutate { copy(selectionActive = handler != null) }
     }
 
-    /** Ends a selection through its handler (guard of tabs, drawer, plus button, view switch). True if there was one. */
+    /**
+     * Ends a selection through its handler (guard of tabs, drawer, plus button, view switch). True if there was one.
+     * The registration is cleared before the handler runs, so it cannot stay behind; a handler that needs the
+     * selection afterwards (the series question) registers again.
+     */
     fun endSelection(): Boolean {
         val handler = selection ?: return false
+        registerSelection(null)
         handler.endSelection()
         return true
     }
@@ -264,15 +338,30 @@ class AppController(
     // ---- Snackbar action ----
 
     /**
-     * A tap on the action of a snackbar ("Rückgängig", GE-03, 14.1 Nr. 6): removes the message, undoes the change and
-     * posts the result ("Änderung zurückgenommen" or the reason why it is not possible any more).
+     * A tap on the action of the snackbar [slot] ("Rückgängig", GE-03, 14.1 Nr. 6). It acts only if the slot is
+     * still the current one (claimed atomically), so a double tap or a tap while the snackbar leaves does
+     * nothing. Then it undoes the change and posts the result ("Änderung zurückgenommen" or the reason why it is not
+     * possible any more); an error of the platform becomes a message and never crashes.
      */
-    fun onMessageAction(message: UiMessage) {
-        messages.dismiss(message)
-        val token = message.undoToken ?: return
+    fun onMessageAction(slot: MessageSlot) {
+        if (!messages.consume(slot)) return
+        val token = slot.message.undoToken ?: return
         scope.launch {
-            messages.post(platform.undo(token).toMessage(ChangeKind.UNDO))
+            val result = try {
+                platform.undo(token).toMessage(ChangeKind.UNDO)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                UiMessage.UndoFailed
+            }
+            messages.post(result)
         }
+    }
+
+    /** [onMessageAction] for callers that only have the message: acts when it is the current one. */
+    fun onMessageAction(message: UiMessage) {
+        val current = messages.slot.value ?: return
+        if (current.message == message) onMessageAction(current)
     }
 
     // ---- Back ----
@@ -282,13 +371,15 @@ class AppController(
      * handler (rule 9): the activity then sends the app to the background.
      */
     fun onBack(): Boolean {
+        // A selection whose view is gone must not eat the back press.
+        selection?.let { if (!it.isActive) registerSelection(null) }
         val current = mutableState.value
         return when (val action = current.back) {
             BackAction.CloseDialog -> { cancelDialog(); true }
             BackAction.CloseSheet -> { closeSheet(); true }
             BackAction.CloseDrawer -> { closeDrawer(); true }
             BackAction.EndSelection -> { endSelection(); true }
-            BackAction.CancelLogin -> { platform.cancelLogin(); true }
+            BackAction.CancelLogin -> { leaveLogin(); true }
             BackAction.AskDiscardChanges -> { showDialog(discardChangesDialog(onDiscard = ::popScreen)); true }
             BackAction.PopScreen -> { popScreen(); true }
             is BackAction.LeaveDayView -> {
@@ -299,5 +390,15 @@ class AppController(
             BackAction.TabToCalendar -> { mutate { copy(tab = MainTab.CALENDAR, settingsPage = null) }; true }
             BackAction.None -> false
         }
+    }
+
+    /**
+     * Leaves the login screens by back. A re-login (the account exists) returns to the main view: the flag is set
+     * before the platform is asked, because the platform puts the flow back to the server entry of the re-login. The
+     * first setup (no account) just cancels and shows the server entry.
+     */
+    private fun leaveLogin() {
+        if (mutableState.value.account != null) mutate { copy(reloginDismissed = true) }
+        platform.cancelLogin()
     }
 }

@@ -6,27 +6,36 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,11 +49,13 @@ import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
-import androidx.compose.ui.graphics.toArgb
 
 /**
  * The Android switch of DESIGN 4: 52 x 32. Off: track `fill-2` with a 2 px `outline` ring and a 16 dp `outline`
- * knob. On: track `accent-fill`, white 24 dp knob. The knob moves in 200 ms (`ease-out`).
+ * knob. On: track `accent-fill`, white 24 dp knob. The knob moves in 200 ms (`ease-out`) with `graphicsLayer`
+ * (translation and scale), never through layout (DESIGN 2: no animating of width, height or position). While pressed a
+ * round state layer of 40 dp shows behind the knob. [onCheckedChange] null makes it a pure display: put it in a row
+ * that is `toggleable` (see [NcSwitchRow]), which then owns the semantics.
  */
 @Composable
 fun NcSwitch(
@@ -59,9 +70,8 @@ fun NcSwitch(
         animationSpec = tween(NcMotion.DUR_2, easing = NcMotion.easeOut),
         label = "switch",
     )
-    val knobSize = (16 + 8 * progress).dp
-    val knobStart = (8 + 16 * progress).dp
-    val knobTop = (8 - 4 * progress).dp
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val track = if (checked) colors.accentFill else colors.fill2
     Box(
         modifier = modifier
@@ -69,11 +79,11 @@ fun NcSwitch(
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .then(
                 if (onCheckedChange != null) {
-                    Modifier.toggleable(
+                    Modifier.ncFocusRing(NcShapes.capsule).toggleable(
                         value = checked,
                         enabled = enabled,
                         role = Role.Switch,
-                        interactionSource = null,
+                        interactionSource = interaction,
                         indication = null,
                         onValueChange = onCheckedChange,
                     )
@@ -90,10 +100,30 @@ fun NcSwitch(
                 .background(track)
                 .then(if (checked) Modifier else Modifier.border(2.dp, colors.outline, NcShapes.capsule)),
         ) {
+            if (pressed) {
+                // State layer: 40 dp circle centred on the knob (knob centre: 16 + 16 * progress from the left).
+                Box(
+                    Modifier
+                        .size(NcTheme.dimens.iconButtonState)
+                        .graphicsLayer {
+                            translationX = (16f + 16f * progress).dp.toPx() - 20.dp.toPx()
+                            translationY = 16.dp.toPx() - 20.dp.toPx()
+                        }
+                        .background(colors.press, NcShapes.circle),
+                )
+            }
             Box(
                 Modifier
-                    .offset(knobStart, knobTop)
-                    .size(knobSize)
+                    .size(24.dp)
+                    .graphicsLayer {
+                        // Knob 16 dp off, 24 dp on; left 8 dp off, 24 dp on; top 8 dp off, 4 dp on.
+                        val scale = (16f + 8f * progress) / 24f
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = (8f + 16f * progress).dp.toPx()
+                        translationY = (8f - 4f * progress).dp.toPx()
+                    }
                     .background(if (checked) Color.White else colors.outline, NcShapes.circle),
             )
         }
@@ -107,17 +137,19 @@ fun NcRadio(selected: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(NcTheme.dimens.radioRing)
-            .border(2.dp, if (selected) colors.accent else colors.label2, NcShapes.circle),
+            .border(2.dp, if (selected) colors.accentInk else colors.label2, NcShapes.circle),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Box(Modifier.size(10.dp).background(colors.accent, NcShapes.circle))
+        if (selected) Box(Modifier.size(10.dp).background(colors.accentInk, NcShapes.circle))
     }
 }
 
 /**
- * The segmented switcher (Arbeitswoche | Woche | Monat, AN-01): 36 high capsule with a 1 px `outline`, 1 px
- * dividers, selected segment `accent-soft` with accent text 600, no check mark. [selectedIndex] null selects
- * none (the day view). It fills the width it gets; the bar adds the 16 dp margins (see [NcSwitcherRow]).
+ * The segmented switcher (Arbeitswoche | Woche | Monat, AN-01): at least 36 high capsule with a 1 px `outline`, 1 px
+ * dividers, selected segment `accent-soft` with accent ink text 600, no check mark. [selectedIndex] null selects
+ * none (the day view). It fills the width it gets; the bar adds the 16 dp margins (see [NcSwitcherRow]). The
+ * segments are one `selectableGroup` of radio buttons for screen readers. The segments are 36 high, their touch
+ * target is the 48 dp that Compose gives every pointer target (the switcher row is 52 high).
  */
 @Composable
 fun NcSegmentedSwitch(
@@ -130,9 +162,11 @@ fun NcSegmentedSwitch(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(NcTheme.dimens.segmentHeight)
+            .height(IntrinsicSize.Min)
+            .heightIn(min = NcTheme.dimens.segmentHeight)
             .clip(NcShapes.capsule)
-            .border(1.dp, colors.outline, NcShapes.capsule),
+            .border(1.dp, colors.outline, NcShapes.capsule)
+            .selectableGroup(),
     ) {
         options.forEachIndexed { index, label ->
             if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outline))
@@ -142,14 +176,16 @@ fun NcSegmentedSwitch(
                     .weight(1f)
                     .fillMaxHeight()
                     .background(if (selected) colors.accentSoft else Color.Transparent)
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(index) }),
+                    .ncFocusRing(NcShapes.capsule)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(index) })
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     style = if (selected) NcTheme.type.button else NcTheme.type.bodySmallMedium,
-                    color = if (selected) colors.accent else colors.label,
-                    maxLines = 1,
+                    color = if (selected) colors.accentInk else colors.label,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
@@ -169,7 +205,7 @@ fun NcSwitcherRow(
     Box(
         modifier
             .fillMaxWidth()
-            .height(NcTheme.dimens.switcherRow)
+            .heightIn(min = NcTheme.dimens.switcherRow)
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
     ) {
         NcSegmentedSwitch(options, selectedIndex, onSelect)
@@ -177,8 +213,9 @@ fun NcSwitcherRow(
 }
 
 /**
- * A selection chip: 32 high, radius 8, 14/500. Off: 1 px `outline`. On: `accent-soft` with accent text and a
- * check mark of 18 dp in front (DESIGN 4).
+ * A selection chip: at least 32 high, radius 8, 14/500, hit area at least 48 x 48. Off: 1 px `outline`. On:
+ * `accent-soft` with accent ink text and a check mark of 18 dp in front (DESIGN 4). With [multiSelect] the chip is a
+ * checkbox for screen readers (several chips can be on), else a radio button (one of a group).
  */
 @Composable
 fun NcChoiceChip(
@@ -187,16 +224,18 @@ fun NcChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    multiSelect: Boolean = false,
 ) {
     val colors = NcTheme.colors
     ChipFrame(
         selected = selected,
         selectedContainer = colors.accentSoft,
-        selectedContent = colors.accent,
+        selectedContent = colors.accentInk,
         text = text,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        multiSelect = multiSelect,
     )
 }
 
@@ -212,6 +251,7 @@ fun NcCalendarChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    multiSelect: Boolean = false,
 ) {
     ChipFrame(
         selected = selected,
@@ -221,6 +261,7 @@ fun NcCalendarChip(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        multiSelect = multiSelect,
         dot = calendarColor,
     )
 }
@@ -234,12 +275,19 @@ private fun ChipFrame(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,
+    multiSelect: Boolean,
     dot: Color? = null,
 ) {
     val colors = NcTheme.colors
+    val action = if (multiSelect) {
+        Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+    } else {
+        Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    }
     Row(
         modifier = modifier
-            .height(NcTheme.dimens.chip)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = NcTheme.dimens.chip)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(NcShapes.chip)
             .then(
@@ -249,8 +297,9 @@ private fun ChipFrame(
                     Modifier.border(1.dp, colors.outline, NcShapes.chip)
                 },
             )
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .padding(start = if (selected) 8.dp else 16.dp, end = 16.dp),
+            .ncFocusRing(NcShapes.chip)
+            .then(action)
+            .padding(start = if (selected) 8.dp else 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -263,12 +312,15 @@ private fun ChipFrame(
             text,
             style = NcTheme.type.bodySmallMedium,
             color = if (selected) selectedContent else colors.label,
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }
 
-/** An input chip with a remove cross (reminder, attendee): 1 px `outline`, x on the right (DESIGN 4). */
+/**
+ * An input chip with a remove cross (reminder, attendee): 1 px `outline`, at least 32 high. The cross has a hit area
+ * of 48 x 48 (the layout is 48 high; the visible chip stays 32), it overlaps the chip's right end.
+ */
 @Composable
 fun NcInputChip(
     text: String,
@@ -277,20 +329,26 @@ fun NcInputChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = NcTheme.colors
-    Row(
-        modifier = modifier
-            .height(NcTheme.dimens.chip)
-            .clip(NcShapes.chip)
-            .border(1.dp, colors.outline, NcShapes.chip)
-            .padding(start = 16.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = NcTheme.type.bodySmallMedium, color = colors.label, maxLines = 1)
+    Box(modifier.heightIn(min = NcTheme.dimens.touchTarget)) {
+        // The visible chip ends 7 dp before the box; the 48 dp cross is centred 17 dp from the chip's right edge.
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(end = 7.dp)
+                .heightIn(min = NcTheme.dimens.chip)
+                .clip(NcShapes.chip)
+                .border(1.dp, colors.outline, NcShapes.chip)
+                .padding(start = 16.dp, end = 30.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text, style = NcTheme.type.bodySmallMedium, color = colors.label, maxLines = 2)
+        }
         Box(
             Modifier
-                .size(24.dp)
+                .align(Alignment.CenterEnd)
+                .size(NcTheme.dimens.touchTarget)
                 .clip(NcShapes.circle)
+                .ncFocusRing(NcShapes.circle)
                 .clickable(role = Role.Button, onClickLabel = removeDescription, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
@@ -299,22 +357,24 @@ fun NcInputChip(
     }
 }
 
-/** The "+ Erinnerung" chip: accent text on a 1 px `outline` (DESIGN 4, 5.9). */
+/** The "+ Erinnerung" chip: accent ink text on a 1 px `outline` (DESIGN 4, 5.9), hit area at least 48 x 48. */
 @Composable
 fun NcAddChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = NcTheme.colors
     Row(
         modifier = modifier
-            .height(NcTheme.dimens.chip)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = NcTheme.dimens.chip)
             .clip(NcShapes.chip)
             .border(1.dp, colors.outline, NcShapes.chip)
+            .ncFocusRing(NcShapes.chip)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 8.dp, end = 16.dp),
+            .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NcIcon(NcIcons.Add, contentDescription = null, tint = colors.accent, size = 18.dp)
-        Text(text, style = NcTheme.type.bodySmallMedium, color = colors.accent, maxLines = 1)
+        NcIcon(NcIcons.Add, contentDescription = null, tint = colors.accentInk, size = 18.dp)
+        Text(text, style = NcTheme.type.bodySmallMedium, color = colors.accentInk, maxLines = 2)
     }
 }
 
@@ -334,31 +394,33 @@ fun NcChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 /**
- * A date or time pill of the form: 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 5.9).
- * [enabled] false dims it to 38 %.
+ * A date or time pill of the form: at least 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 5.9), hit
+ * area at least 48 x 48. [enabled] false dims it to 38 %.
  */
 @Composable
 fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Box(
         modifier = modifier
-            .height(NcTheme.dimens.pill)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = NcTheme.dimens.pill)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(NcShapes.chip)
             .background(NcTheme.colors.fill2)
+            .ncFocusRing(NcShapes.chip)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = NcTheme.type.bodyStrong,
             color = NcTheme.colors.label,
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }
 
-/** A round avatar with initials in `accent` on `accent-soft` (drawer head, people rows), 40 dp by default. */
+/** A round avatar with initials in `accent` ink on `accent-soft` (drawer head, people rows), 40 dp by default. */
 @Composable
 fun NcAvatar(initials: String, modifier: Modifier = Modifier, size: Dp = NcTheme.dimens.avatar) {
     Box(
@@ -368,7 +430,7 @@ fun NcAvatar(initials: String, modifier: Modifier = Modifier, size: Dp = NcTheme
         Text(
             initials,
             style = NcTheme.type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-            color = NcTheme.colors.accent,
+            color = NcTheme.colors.accentInk,
             maxLines = 1,
         )
     }

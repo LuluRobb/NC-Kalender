@@ -8,23 +8,34 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.sync.Notice
 import de.lulurobb.nckalender.model.sync.NoticeKind
+import de.lulurobb.nckalender.state.MessageSlot
 import de.lulurobb.nckalender.ui.components.NcSnackbar
 import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -78,6 +89,9 @@ sealed interface UiMessage {
     /** The server cannot be reached (KA-06, SY-05). */
     data object ServerUnreachable : UiMessage
 
+    /** The undo failed with an unexpected error (the platform threw). */
+    data object UndoFailed : UiMessage
+
     companion object {
         const val PLAIN_MILLIS: Long = 4_000
         const val UNDO_MILLIS: Long = 8_000
@@ -112,6 +126,7 @@ fun UiMessage.text(): String = when (this) {
     is UiMessage.SyncNotice -> noticeText(notice)
     UiMessage.Synced -> stringResource(R.string.msg_synced)
     UiMessage.ServerUnreachable -> stringResource(R.string.msg_server_unreachable)
+    UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)
 }
 
 @Composable
@@ -120,7 +135,7 @@ private fun importedText(created: Int, updated: Int): String {
         if (created > 0) add(pluralStringResource(R.plurals.msg_imported_created, created, created))
         if (updated > 0) add(pluralStringResource(R.plurals.msg_imported_updated, updated, updated))
     }
-    return parts.joinToString(", ")
+    return if (parts.isEmpty()) stringResource(R.string.msg_import_nothing) else parts.joinToString(", ")
 }
 
 @Composable
@@ -132,24 +147,64 @@ private fun noticeText(notice: Notice): String = when (notice.kind) {
 }
 
 /**
- * Shows [message] as a snackbar and removes it after [UiMessage.durationMillis] with [onDismiss]. It fades and moves
- * 8 dp up in 200 ms (DESIGN 8) and stays composed while it fades out. The caller places it (above the navigation bar
- * or the plus button, see `snackbarPlacement`). The action label is "Rückgängig" ([UiMessage.hasAction]).
+ * The time a snackbar stays: the message's own duration, but at least the time the system recommends for the user
+ * (`AccessibilityManager.getRecommendedTimeoutMillis`, for TalkBack, switch access and the "time to take action"
+ * setting).
+ */
+fun snackbarTimeoutMillis(messageMillis: Long, recommendedMillis: Long): Long = maxOf(messageMillis, recommendedMillis)
+
+private tailrec fun Context.findLifecycleOwner(): LifecycleOwner? = when (this) {
+    is LifecycleOwner -> this
+    is ContextWrapper -> baseContext.findLifecycleOwner()
+    else -> null
+}
+
+/**
+ * Shows the snackbar [slot] and removes it with [onDismiss] after its time (see [snackbarTimeoutMillis]). The timer
+ * pauses while the app is in the background and continues with the remaining time. A new slot, also one with an
+ * equal message, restarts it. The snackbar fades and moves 8 dp up in 200 ms (DESIGN 8) and stays composed while it
+ * fades out; its action is disabled from the moment the slot is gone ([onAction] is called with the slot that was
+ * shown). The caller places it (see `snackbarPlacement`) and adds the IME inset.
  */
 @Composable
 fun MessageHost(
-    message: UiMessage?,
-    onDismiss: (UiMessage) -> Unit,
-    onAction: (UiMessage) -> Unit,
+    slot: MessageSlot?,
+    onDismiss: (MessageSlot) -> Unit,
+    onAction: (MessageSlot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var shown by remember { mutableStateOf<UiMessage?>(null) }
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf<MessageSlot?>(null) }
     val currentDismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(message) {
-        if (message != null) {
-            shown = message
-            delay(message.durationMillis)
-            currentDismiss(message)
+    val owner = remember(context) { context.findLifecycleOwner() }
+    var started by remember(owner) { mutableStateOf(owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ -> started = owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
+    val total = remember(slot) {
+        if (slot == null) {
+            0L
+        } else {
+            val manager = context.getSystemService(AccessibilityManager::class.java)
+            val flags = AccessibilityManager.FLAG_CONTENT_TEXT or
+                (if (slot.message.hasAction) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0)
+            val recommended = manager?.getRecommendedTimeoutMillis(slot.message.durationMillis.toInt(), flags)?.toLong() ?: 0L
+            snackbarTimeoutMillis(slot.message.durationMillis, recommended)
+        }
+    }
+    var remaining by remember(slot) { mutableLongStateOf(total) }
+    LaunchedEffect(slot) { if (slot != null) shown = slot }
+    LaunchedEffect(slot, started) {
+        if (slot != null && started) {
+            val begin = SystemClock.elapsedRealtime()
+            try {
+                delay(remaining)
+                currentDismiss(slot)
+            } finally {
+                remaining = (remaining - (SystemClock.elapsedRealtime() - begin)).coerceAtLeast(0L)
+            }
         }
     }
     val reduced = NcTheme.reducedMotion
@@ -158,17 +213,18 @@ fun MessageHost(
     val slideIn = if (reduced) EnterTransition.None else slideInVertically(tween(NcMotion.DUR_2, easing = NcMotion.easeOut)) { shiftPx }
     val slideOut = if (reduced) ExitTransition.None else slideOutVertically(tween(NcMotion.DUR_2, easing = NcMotion.easeIn)) { shiftPx }
     AnimatedVisibility(
-        visible = message != null,
+        visible = slot != null,
         modifier = modifier,
         enter = fadeIn(fade) + slideIn,
         exit = fadeOut(tween(NcMotion.DUR_2)) + slideOut,
     ) {
-        val current = message ?: shown
+        val current = slot ?: shown
         if (current != null) {
             NcSnackbar(
-                text = current.text(),
-                actionLabel = if (current.hasAction) stringResource(R.string.msg_undo_action) else null,
+                text = current.message.text(),
+                actionLabel = if (current.message.hasAction) stringResource(R.string.msg_undo_action) else null,
                 onAction = { onAction(current) },
+                actionEnabled = slot != null,
             )
         }
     }

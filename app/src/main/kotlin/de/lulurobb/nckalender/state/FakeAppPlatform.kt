@@ -6,7 +6,9 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.account.SetupError
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
@@ -15,12 +17,14 @@ import de.lulurobb.nckalender.model.event.ConflictView
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
+import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.sync.Notice
+import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.model.sync.SyncOverview
 import de.lulurobb.nckalender.model.sync.SyncReport
 import de.lulurobb.nckalender.model.sync.SyncTrigger
@@ -34,12 +38,23 @@ import java.time.Instant
 import java.time.LocalDateTime
 
 /**
- * In-memory [AppPlatform] for unit tests and the debug gallery (fakes instead of mocks, 11). All state flows are
- * public [MutableStateFlow]s, so a test or a gallery scenario sets what the screen should see. Calls are
- * recorded in the `*Calls` lists. Actions that only change state ([updateSettings], [setCalendarHidden],
- * [setCalendarColor], [markNoticeShown], [acknowledgeNotice]) do that, like the real platform would.
- * Change results come from [changeResult]. The data it holds is whatever the caller puts in: there is no
- * built-in sample data.
+ * In-memory [AppPlatform] for unit tests and the debug gallery (fakes instead of mocks, 11). It is test and gallery
+ * code that lives in `src/main` only so that both source sets can use it (R8 removes it from release); no
+ * release code path may create it (`FakeAppPlatformUsageTest` checks that).
+ *
+ * All state flows are public [MutableStateFlow]s, so a test or a gallery scenario sets what the screen should
+ * see. Calls are recorded in the lists below. The actions behave like the real platform in the way the
+ * screens can observe:
+ * - Events: [createEvent], [updateEvent], [moveEvent], [deleteEvent] and [undo] change [occurrenceList] and
+ *   [details] and hand out undo tokens; they refuse a read only calendar, an unknown event, an end before the
+ *   start and an unknown token. Series scopes are simplified: THIS changes one occurrence, the other scopes
+ *   all occurrences of the object (delete: from the given occurrence on for THIS_AND_FOLLOWING). With
+ *   [changeResult] set, every change call only returns that result and changes nothing.
+ * - Setup: [submitServer], [cancelLogin], [startRelogin] and [logout] move [setup] through the states the
+ *   contract of [AppPlatform] describes; [completeLogin] and [failLogin] finish a login from a test.
+ * - Sync: [requestSync] clears waiting changes unless offline or the login is rejected; [retryRejected] and
+ *   [takeServerVersion] shrink [rejectedList].
+ * There is no built-in sample data.
  */
 class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform {
 
@@ -62,13 +77,16 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     val conflictList = MutableStateFlow<List<ConflictView>>(emptyList())
     val rejectedList = MutableStateFlow<List<EventDetail>>(emptyList())
 
-    /** The result of every create, update, move, delete and undo call. */
-    var changeResult: ChangeResult = ChangeResult.Saved(UndoToken(1))
+    /**
+     * When set, every create, update, move, delete and undo call returns this result and changes nothing. Null (the
+     * default) = behave like the platform.
+     */
+    var changeResult: ChangeResult? = null
 
-    /** The scopes [allowedScopes] returns. */
-    var allowedScopeSet: Set<SeriesScope> = SeriesScope.entries.toSet()
+    /** When set, [allowedScopes] returns this set. Null = derive it from the event (WH-05, 14.1 Nr. 13). */
+    var allowedScopeSet: Set<SeriesScope>? = null
 
-    /** The fields [newEventFields] and [fieldsForEdit] return as the base (time is replaced by the arguments). */
+    /** The fields [newEventFields] returns as the base (time is replaced by the arguments). */
     var baseFields: EventFields? = null
 
     /** Preview returned by [previewImport] and [retargetImport]. */
@@ -94,16 +112,30 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     var updateChecks = 0
     var updateStarts = 0
 
+    private class Snapshot(val occurrences: List<Occurrence>, val details: Map<OccurrenceRef, EventDetail>)
+
+    private val snapshots = mutableMapOf<Long, Snapshot>()
+    private var nextToken = 1L
+    private var nextObjectId = 1_000L
+    private var nextReportId = 1L
+
+    /** Whether the running login flow is a re-login (kept across the states without that flag). */
+    private var reloginFlow = false
+
     override fun occurrences(from: Instant, to: Instant): Flow<List<Occurrence>> =
         occurrenceList.map { list -> list.filter { overlaps(it.time, from, to) } }
 
-    private fun overlaps(time: EventTime, from: Instant, to: Instant): Boolean {
+    private fun instants(time: EventTime): Pair<Instant, Instant> {
         val zone = this.time.zone
-        val (start, end) = when (time) {
+        return when (time) {
             is EventTime.Timed -> time.start to time.end
             is EventTime.AllDay ->
                 time.start.atStartOfDay(zone).toInstant() to time.endInclusive.plusDays(1).atStartOfDay(zone).toInstant()
         }
+    }
+
+    private fun overlaps(time: EventTime, from: Instant, to: Instant): Boolean {
+        val (start, end) = instants(time)
         // An event with no duration still counts at its instant.
         return start < to && (end > from || (end == start && start >= from))
     }
@@ -116,10 +148,12 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override suspend fun newEventFields(start: LocalDateTime?, end: LocalDateTime?, allDay: Boolean): EventFields {
         val begin = start ?: time.localNow().withMinute(0).withSecond(0).withNano(0).plusHours(1)
-        val finish = end ?: begin.plusMinutes(settings.value.defaultDurationMinutes.toLong())
         val eventTime = if (allDay) {
-            EventTime.AllDay(begin.toLocalDate(), finish.toLocalDate())
+            // One day unless the caller gives a later end date: a default duration never makes a two-day event.
+            val lastDay = end?.toLocalDate()?.takeIf { it.isAfter(begin.toLocalDate()) } ?: begin.toLocalDate()
+            EventTime.AllDay(begin.toLocalDate(), lastDay)
         } else {
+            val finish = end ?: begin.plusMinutes(settings.value.defaultDurationMinutes.toLong())
             EventTime.Timed(begin.atZone(time.zone).toInstant(), finish.atZone(time.zone).toInstant(), time.zone.id)
         }
         val base = baseFields ?: EventFields(
@@ -147,44 +181,190 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         )
     }
 
-    override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope> = allowedScopeSet
+    override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope> {
+        allowedScopeSet?.let { return it }
+        val recurring = occurrenceList.value.firstOrNull { it.ref == ref }?.isRecurring
+            ?: details.value[ref]?.let { it.recurrence !is RecurrenceInfo.None }
+            ?: false
+        if (!recurring) return setOf(SeriesScope.ALL)
+        val custom = details.value[ref]?.recurrence is RecurrenceInfo.Custom
+        // 14.1 Nr. 13: a day shift of a rule the form cannot show does not offer "Alle Termine".
+        return if (dayShift && custom) setOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING) else SeriesScope.entries.toSet()
+    }
+
+    // ---- Events ----
+
+    private fun calendarOf(id: CalendarId): CalendarInfo? = calendars.value.firstOrNull { it.id == id }
+
+    private fun saveSnapshot(): ChangeResult {
+        val token = nextToken++
+        snapshots[token] = Snapshot(occurrenceList.value, details.value)
+        return ChangeResult.Saved(UndoToken(token))
+    }
+
+    private fun refuse(fields: EventFields?, ref: OccurrenceRef?, needs: (CalendarInfo) -> Boolean): ChangeResult.Rejected? {
+        if (ref != null && occurrenceList.value.none { it.ref == ref } && details.value[ref] == null) {
+            return ChangeResult.Rejected(ChangeRejection.NOT_FOUND)
+        }
+        val calendarId = fields?.calendarId
+            ?: ref?.let { r -> occurrenceList.value.firstOrNull { it.ref == r }?.calendarId ?: details.value[r]?.calendarId }
+        val calendar = calendarId?.let(::calendarOf)
+        if (calendar != null && !needs(calendar)) return ChangeResult.Rejected(ChangeRejection.READ_ONLY)
+        val eventTime = fields?.time
+        if (eventTime is EventTime.Timed && eventTime.end < eventTime.start) {
+            return ChangeResult.Rejected(ChangeRejection.END_BEFORE_START)
+        }
+        return null
+    }
+
+    private fun colorOf(id: CalendarId): Int = calendarOf(id)?.color ?: 0xFF66707A.toInt()
+
+    private fun detailOf(ref: OccurrenceRef, fields: EventFields, recurring: Boolean, invitation: Boolean = false) = EventDetail(
+        ref = ref,
+        calendarId = fields.calendarId,
+        title = fields.title,
+        time = fields.time,
+        description = fields.description,
+        location = fields.location,
+        reminders = fields.reminders,
+        recurrence = if (recurring && fields.recurrence is RecurrenceChoice.Set) {
+            RecurrenceInfo.Representable((fields.recurrence as RecurrenceChoice.Set).spec)
+        } else {
+            RecurrenceInfo.None
+        },
+        canEdit = true,
+        canDelete = true,
+        isInvitation = invitation,
+        hasConflict = false,
+        uploadRejected = false,
+    )
+
+    private fun markPending(count: Int = 1) {
+        syncOverview.value = syncOverview.value.let {
+            it.copy(pendingCount = it.pendingCount + count, oldestPendingAt = it.oldestPendingAt ?: time.now())
+        }
+    }
 
     override suspend fun createEvent(fields: EventFields): ChangeResult {
         createdEvents += fields
-        return changeResult
+        changeResult?.let { return it }
+        refuse(fields, null) { it.rights.canCreate }?.let { return it }
+        val result = saveSnapshot()
+        val ref = OccurrenceRef(ObjectId(nextObjectId++), "")
+        val recurring = fields.recurrence is RecurrenceChoice.Set
+        occurrenceList.value += Occurrence(
+            ref = ref,
+            calendarId = fields.calendarId,
+            title = fields.title,
+            location = fields.location,
+            time = fields.time,
+            color = colorOf(fields.calendarId),
+            isRecurring = recurring,
+            readOnly = false,
+            hasConflict = false,
+        )
+        details.value += ref to detailOf(ref, fields, recurring)
+        markPending()
+        return result
+    }
+
+    /** The occurrences a change with [scope] on [ref] touches. */
+    private fun affected(ref: OccurrenceRef, scope: SeriesScope): List<OccurrenceRef> {
+        val all = occurrenceList.value.filter { it.ref.objectId == ref.objectId }
+        val from = occurrenceList.value.firstOrNull { it.ref == ref }?.time?.let { instants(it).first }
+        return when (scope) {
+            SeriesScope.THIS -> listOf(ref)
+            SeriesScope.ALL -> all.map { it.ref }.ifEmpty { listOf(ref) }
+            SeriesScope.THIS_AND_FOLLOWING ->
+                all.filter { from == null || instants(it.time).first >= from }.map { it.ref }.ifEmpty { listOf(ref) }
+        }
     }
 
     override suspend fun updateEvent(ref: OccurrenceRef, scope: SeriesScope, fields: EventFields): ChangeResult {
         updatedEvents += Triple(ref, scope, fields)
-        return changeResult
+        changeResult?.let { return it }
+        refuse(fields, ref) { it.rights.canModify }?.let { return it }
+        val result = saveSnapshot()
+        val targets = affected(ref, scope).toSet()
+        occurrenceList.value = occurrenceList.value.map {
+            if (it.ref !in targets) it else it.copy(
+                calendarId = fields.calendarId,
+                title = fields.title,
+                location = fields.location,
+                // Only the touched occurrence takes the new time, the others keep theirs (simplified).
+                time = if (it.ref == ref) fields.time else it.time,
+                color = colorOf(fields.calendarId),
+            )
+        }
+        details.value = details.value.mapValues { (key, detail) ->
+            if (key !in targets) detail else detail.copy(
+                calendarId = fields.calendarId,
+                title = fields.title,
+                location = fields.location,
+                description = fields.description,
+                reminders = fields.reminders,
+                time = if (key == ref) fields.time else detail.time,
+            )
+        }
+        markPending()
+        return result
     }
 
     override suspend fun moveEvent(ref: OccurrenceRef, scope: SeriesScope, newTime: EventTime): ChangeResult {
         movedEvents += Triple(ref, scope, newTime)
-        return changeResult
+        changeResult?.let { return it }
+        val moved = (newTime as? EventTime.Timed)
+        refuse(null, ref) { it.rights.canModify }?.let { return it }
+        if (moved != null && moved.end < moved.start) return ChangeResult.Rejected(ChangeRejection.END_BEFORE_START)
+        val result = saveSnapshot()
+        occurrenceList.value = occurrenceList.value.map { if (it.ref == ref) it.copy(time = newTime) else it }
+        details.value = details.value.mapValues { (key, detail) -> if (key == ref) detail.copy(time = newTime) else detail }
+        markPending()
+        return result
     }
 
     override suspend fun deleteEvent(ref: OccurrenceRef, scope: SeriesScope): ChangeResult {
         deletedEvents += ref to scope
-        return changeResult
+        changeResult?.let { return it }
+        refuse(null, ref) { it.rights.canDelete }?.let { return it }
+        val result = saveSnapshot()
+        val targets = affected(ref, scope).toSet()
+        occurrenceList.value = occurrenceList.value.filterNot { it.ref in targets }
+        details.value = details.value.filterKeys { it !in targets }
+        markPending()
+        return result
     }
 
     override suspend fun undo(token: UndoToken): ChangeResult {
         undoneTokens += token
-        return changeResult
+        changeResult?.let { return it }
+        val snapshot = snapshots.remove(token.id) ?: return ChangeResult.Rejected(ChangeRejection.NOT_FOUND)
+        occurrenceList.value = snapshot.occurrences
+        details.value = snapshot.details
+        markPending()
+        return ChangeResult.Saved(null)
     }
 
     override suspend fun resolveConflict(objectId: ObjectId, choice: ConflictChoice) {
         resolvedConflicts += objectId to choice
         conflictList.value = conflictList.value.filterNot { it.objectId == objectId }
+        syncOverview.value = syncOverview.value.copy(conflictCount = conflictList.value.size)
     }
 
     override suspend fun retryRejected(objectId: ObjectId) {
         retriedObjects += objectId
+        val had = rejectedList.value.any { it.ref.objectId == objectId }
+        rejectedList.value = rejectedList.value.filterNot { it.ref.objectId == objectId }
+        if (had) {
+            syncOverview.value = syncOverview.value.copy(rejectedCount = rejectedList.value.size)
+            markPending()
+        }
     }
 
     override suspend fun takeServerVersion(objectId: ObjectId) {
         takenServerVersions += objectId
+        rejectedList.value = rejectedList.value.filterNot { it.ref.objectId == objectId }
+        syncOverview.value = syncOverview.value.copy(rejectedCount = rejectedList.value.size)
     }
 
     override fun setCalendarHidden(id: CalendarId, hidden: Boolean) {
@@ -206,8 +386,31 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         return importResult
     }
 
+    // ---- Sync ----
+
     override fun requestSync(trigger: SyncTrigger) {
         syncRequests += trigger
+        val overview = syncOverview.value
+        if (overview.offline || overview.authInvalid) return
+        val now = time.now()
+        lastSyncReport.value = SyncReport(
+            id = nextReportId++,
+            trigger = trigger,
+            finishedAt = now,
+            outcome = SyncOutcome.SUCCESS,
+            problem = null,
+            uploaded = overview.pendingCount,
+            downloaded = 0,
+            newConflicts = 0,
+            newRejected = 0,
+        )
+        syncOverview.value = overview.copy(
+            running = false,
+            pendingCount = 0,
+            oldestPendingAt = null,
+            lastUploadFailed = false,
+            lastSuccessAt = now,
+        )
     }
 
     override fun markNoticeShown(id: Long) {
@@ -218,23 +421,82 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         notices.value = notices.value.map { if (it.id == id) it.copy(acknowledged = true) else it }
     }
 
+    // ---- Setup and account ----
+
+    private fun currentRelogin(): Boolean {
+        when (val view = setup.value) {
+            is SetupView.EnterServer -> reloginFlow = view.relogin
+            is SetupView.WaitingForBrowser -> reloginFlow = view.relogin
+            else -> Unit
+        }
+        return reloginFlow
+    }
+
     override fun submitServer(address: String) {
         submittedServers += address
+        val relogin = currentRelogin()
+        val trimmed = address.trim()
+        val error = when {
+            trimmed.isEmpty() -> SetupError.EMPTY_ADDRESS
+            trimmed.startsWith("http://", ignoreCase = true) -> SetupError.HTTPS_REQUIRED
+            else -> null
+        }
+        setup.value = if (error != null) {
+            SetupView.EnterServer(prefill = trimmed, error = error, relogin = relogin)
+        } else {
+            SetupView.WaitingForBrowser(
+                loginUrl = "https://nextcloud.example.org/index.php/login/v2/flow/demo",
+                expiresAt = time.now().plus(Duration.ofMinutes(LOGIN_MINUTES)),
+                relogin = relogin,
+            )
+        }
     }
 
     override fun cancelLogin() {
         cancelLoginCalls++
+        val relogin = currentRelogin()
+        setup.value = SetupView.EnterServer(prefill = if (relogin) account.value?.server.orEmpty() else "", error = null, relogin = relogin)
     }
 
     override fun startRelogin() {
         reloginCalls++
+        val current = account.value ?: return
+        reloginFlow = true
+        setup.value = SetupView.EnterServer(prefill = current.server, error = null, relogin = true)
+    }
+
+    /** Test helper: the login of the running flow succeeded, [view] is the account (state ACTIVE for a re-login). */
+    fun completeLogin(view: AccountView) {
+        reloginFlow = false
+        account.value = view
+        setup.value = SetupView.Done
+        if (view.state == AccountState.ACTIVE) {
+            syncOverview.value = syncOverview.value.copy(authInvalid = false)
+        }
+    }
+
+    /** Test helper: the running flow failed with [error] and shows the server entry again. */
+    fun failLogin(error: SetupError) {
+        val relogin = currentRelogin()
+        setup.value = SetupView.EnterServer(prefill = account.value?.server.orEmpty(), error = error, relogin = relogin)
     }
 
     override suspend fun pendingChangesForLogout(): Int = pendingForLogout
 
     override suspend fun logout() {
         logoutCalls++
+        reloginFlow = false
         account.value = null
+        setup.value = SetupView.EnterServer(prefill = "", error = null, relogin = false)
+        calendars.value = emptyList()
+        occurrenceList.value = emptyList()
+        details.value = emptyMap()
+        conflictList.value = emptyList()
+        rejectedList.value = emptyList()
+        notices.value = emptyList()
+        lastSyncReport.value = null
+        syncOverview.value = IDLE_OVERVIEW
+        snapshots.clear()
     }
 
     override fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -259,6 +521,8 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     }
 
     companion object {
+        private const val LOGIN_MINUTES = 20L
+
         /** A sync overview with nothing to report. */
         val IDLE_OVERVIEW = SyncOverview(
             running = false,

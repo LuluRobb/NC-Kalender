@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /*
@@ -86,19 +87,20 @@ fun NcDrawerNote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A list entry of the drawer: 56 high, 28 at the sides, icon 24 `label-2`, text 14/500. */
+/** A list entry of the drawer: at least 56 high, 28 at the sides, icon 24 `label-2`, text 14/500. */
 @Composable
 fun NcDrawerItem(@DrawableRes icon: Int, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(NcTheme.dimens.listRow)
+            .heightIn(min = NcTheme.dimens.listRow)
+            .ncFocusRing(NcShapes.field)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = 28.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NcIcon(icon, contentDescription = null, tint = NcTheme.colors.label2)
-        Text(text, style = NcTheme.type.bodySmallMedium, color = NcTheme.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = NcTheme.type.bodySmallMedium, color = NcTheme.colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

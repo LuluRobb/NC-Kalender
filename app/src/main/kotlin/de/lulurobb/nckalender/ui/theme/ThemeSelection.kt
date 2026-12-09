@@ -16,8 +16,9 @@ fun isDarkTheme(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
 /**
  * Synchronous read of the theme setting before `setContent` (9.5), so window background and system bar
  * symbols are right in the first frame. The value is the enum name in the shared preferences file of the
- * app. The platform layer writes the same key when the setting changes (wiring package); until then the
- * default System applies.
+ * app. The platform layer writes the same file and key when the setting changes; these constants are the one
+ * definition inside `:app` (the platform module uses the same literal values `nck_settings` and `theme_mode`, which
+ * must not change: `ThemeSelectionTest` pins them). Until the setting is written the default System applies.
  */
 object ThemeBootstrap {
     const val PREFS_NAME = "nck_settings"

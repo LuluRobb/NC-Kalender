@@ -27,6 +27,7 @@
     <string name="cd_add">Termin anlegen</string>
     <string name="cd_remove">Entfernen</string>
     <string name="cd_edit">Bearbeiten</string>
+    <string name="drawer_pane_title">Kalender und Konto</string>
 
     <!-- Sync hint of the main view (SY-09) -->
     <string name="sync_hint_auth">Anmeldung abgelehnt - hier tippen zum Anmelden</string>
@@ -66,6 +67,8 @@
         <item quantity="other">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderungen wurden verworfen.</item>
     </plurals>
     <string name="msg_notice_rejected">Der Server hat \"%1$s\" abgelehnt. Die Änderung wurde nicht hochgeladen.</string>
+    <string name="msg_import_nothing">Nichts importiert.</string>
+    <string name="msg_undo_failed">Das Zurücknehmen hat nicht geklappt.</string>
     <string name="msg_synced">Synchronisiert</string>
     <string name="msg_server_unreachable">Server nicht erreichbar. Bist du im Heimnetz oder per VPN verbunden?</string>
 

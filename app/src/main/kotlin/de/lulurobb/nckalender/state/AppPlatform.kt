@@ -110,15 +110,34 @@ interface AppPlatform {
 
     // ---- Setup, account, settings, permissions, update ----
 
+    /**
+     * The user entered a server address on the server entry. [setup] goes on from `EnterServer`: to `EnterServer`
+     * with an error (empty address, http, unreachable ...) or through `CheckingServer` to `WaitingForBrowser`,
+     * then `Discovering` and `Done`. The `relogin` flag of the flow is kept in every state that has it.
+     */
     fun submitServer(address: String)
 
+    /**
+     * The user leaves the running login (back on the waiting step, "Abbrechen"). Contract: [setup] returns to
+     * `EnterServer` with the `relogin` flag of the cancelled flow; a re-login therefore stays `relogin = true`
+     * and the account stays `AUTH_INVALID`, nothing is logged out. The UI itself decides that a cancelled
+     * re-login returns to the main view (see `AppController`); the platform does not.
+     */
     fun cancelLogin()
 
+    /**
+     * Starts a re-login for the rejected account (KO-04, tap on the sync hint): [setup] becomes
+     * `EnterServer(prefill = account server, error = null, relogin = true)`. The account is unchanged.
+     */
     fun startRelogin()
 
     /** Number of changes that were not uploaded yet, for the warning of the log out dialog (KO-06). */
     suspend fun pendingChangesForLogout(): Int
 
+    /**
+     * Logs out (KO-06): deletes the account and all local data. [account] becomes null and [setup] becomes
+     * `EnterServer("", null, relogin = false)`.
+     */
     suspend fun logout()
 
     /** Applies [transform] to the current settings and stores the result. */

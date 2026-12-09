@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.theme
 
+import androidx.compose.ui.graphics.toArgb
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -98,5 +99,51 @@ class AccentPaletteTest {
     fun `a pale accent is darkened in the light theme`() {
         val colors = AccentPalette.derive(dark = false, tones = pale)
         assertTrue(ColorMath.relativeLuminance(colors.accent) < ColorMath.relativeLuminance(pale.tone40))
+    }
+
+    private fun softOver(accent: Int, alpha: Double, surface: Int): Int = ColorMath.mix(surface, accent or (0xFF shl 24), alpha)
+
+    @Test
+    fun `the accent ink reads on every surface of the design, also under the accent tint`() {
+        for ((name, tones) in accents) for (dark in listOf(false, true)) {
+            val colors = AccentPalette.derive(dark, tones)
+            val bg = bg(dark)
+            val group = if (dark) AccentPalette.GROUP_DARK else AccentPalette.GROUP_LIGHT
+            val glass = if (dark) AccentPalette.GLASS_DARK else AccentPalette.GLASS_LIGHT
+            val alpha = if (dark) 0.22 else 0.14
+            val surfaces = mapOf(
+                "bg" to bg,
+                "group" to group,
+                "glass" to glass,
+                "soft over bg" to softOver(colors.accent, alpha, bg),
+                "soft over group" to softOver(colors.accent, alpha, group),
+            )
+            for ((surface, color) in surfaces) {
+                val contrast = ratio(colors.accentInk, color)
+                assertTrue(contrast >= AccentPalette.MIN_CONTRAST, "$name dark=$dark ink on $surface $contrast")
+            }
+        }
+    }
+
+    @Test
+    fun `the default blue ink stays close to the accent`() {
+        val light = AccentPalette.derive(dark = false, tones = null)
+        // Darkened a little, still blue: the red and green parts are not larger than the blue part.
+        assertTrue(ColorMath.relativeLuminance(light.accentInk) <= ColorMath.relativeLuminance(light.accent))
+        assertTrue((light.accentInk and 0xFF) > ((light.accentInk shr 16) and 0xFF))
+        val dark = AccentPalette.derive(dark = true, tones = null)
+        assertTrue(ColorMath.relativeLuminance(dark.accentInk) >= ColorMath.relativeLuminance(dark.accent))
+    }
+
+    @Test
+    fun `the surface constants are the token values of the design`() {
+        val light = NcColors.light(AccentPalette.derive(false, null))
+        val dark = NcColors.dark(AccentPalette.derive(true, null))
+        assertEquals(AccentPalette.BG_LIGHT, light.bg.toArgb())
+        assertEquals(AccentPalette.GROUP_LIGHT, light.group.toArgb())
+        assertEquals(AccentPalette.GLASS_LIGHT, light.glassSolid.toArgb())
+        assertEquals(AccentPalette.BG_DARK, dark.bg.toArgb())
+        assertEquals(AccentPalette.GROUP_DARK, dark.group.toArgb())
+        assertEquals(AccentPalette.GLASS_DARK, dark.glassSolid.toArgb())
     }
 }

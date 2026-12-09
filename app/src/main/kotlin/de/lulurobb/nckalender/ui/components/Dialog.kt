@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,12 +20,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -41,13 +45,21 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 data class NcDialogButton(val text: String, val onClick: () -> Unit, val destructive: Boolean = false)
 
 /**
+ * True while the dialog host keeps a dialog composed only to play its exit animation (the controller already dropped
+ * it). [NcDialog] reads it, so dialog content written by feature packages gets the exit animation without knowing.
+ */
+val LocalDialogExiting = compositionLocalOf { false }
+
+/**
  * The Android dialog (DESIGN 4, 9.9): opaque `glass-solid`, radius 28, shadow `el3`, padding 24 (16 below), 312
  * wide (at most the screen minus 48; [wide] uses the screen minus 24 for the conflict dialog). Heading 22/28,
  * text 14/20 `label-2`, [content] below the text, text buttons at the end with 8 between them; from three
- * buttons on they stand one below the other, right aligned. It may have its own window because it is opaque
- * (9.4). Appears in 200 ms with fade and scale 0.9 to 1 (only a 100 ms fade with reduced motion).
- * [onDismissRequest] is the tap outside and the back gesture; the controller's back dispatch closes dialogs
- * first (AN-18) and calls the cancel effect of the dialog.
+ * buttons on they stand one below the other, right aligned. Title, text and content scroll when the dialog is
+ * higher than 86 % of the screen; the buttons stay visible below them. It may have its own window because it is
+ * opaque (9.4). Appears in 200 ms with fade and scale 0.9 to 1 and leaves with a 100 ms fade (only fades
+ * with reduced motion). [onDismissRequest] is the tap outside and the back gesture; the controller's back dispatch
+ * closes dialogs first (AN-18) and calls the cancel effect of the dialog. The title is the pane title and a
+ * heading for screen readers.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,20 +73,25 @@ fun NcDialog(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
+    val exiting = LocalDialogExiting.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val dim = colors.scrim.alpha
-        SideEffect {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window?.setDimAmount(dim)
-        }
+        SideEffect { window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
         val reduced = NcTheme.reducedMotion
         val enter = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
             enter.animateTo(1f, tween(if (reduced) NcMotion.DUR_1 else NcMotion.DUR_2, easing = NcMotion.easeOut))
+        }
+        LaunchedEffect(exiting) {
+            if (exiting) enter.animateTo(0f, tween(NcMotion.DUR_1, easing = NcMotion.easeIn))
+        }
+        // The dim behind the dialog fades with it.
+        LaunchedEffect(window, dim) {
+            snapshotFlow { enter.value }.collect { window?.setDimAmount(dim * it) }
         }
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val margin = if (wide) NcTheme.dimens.dialogWideMargin else NcTheme.dimens.dialogMargin
@@ -93,21 +110,22 @@ fun NcDialog(
                     }
                     .shadow(NcTheme.elevation.el3, NcShapes.dialog)
                     .background(colors.glassSolid, NcShapes.dialog)
-                    .verticalScroll(rememberScrollState())
+                    .semantics { if (title != null) paneTitle = title }
                     .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
             ) {
-                if (title != null) {
-                    Text(
-                        title,
-                        style = NcTheme.type.title,
-                        color = colors.label,
-                        modifier = Modifier.padding(bottom = 16.dp),
-                    )
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    if (title != null) {
+                        Text(
+                            title,
+                            style = NcTheme.type.title,
+                            color = colors.label,
+                            modifier = Modifier.padding(bottom = 16.dp).semantics { heading() },
+                        )
+                    }
+                    if (text != null) Text(text, style = NcTheme.type.bodySmall, color = colors.label2)
+                    if (content != null) content()
                 }
-                if (text != null) Text(text, style = NcTheme.type.bodySmall, color = colors.label2)
-                if (content != null) content()
-                val stacked = buttons.size >= STACK_FROM
-                if (stacked) {
+                if (buttons.size >= STACK_FROM) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                         horizontalAlignment = Alignment.End,

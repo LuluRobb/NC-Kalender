@@ -19,6 +19,12 @@ data class AccentColors(
     val dayCircle: Int,
     /** Digits on [dayCircle]. */
     val dayInk: Int,
+    /**
+     * Accent text and icons on every surface the design puts them on: the app background, groups, dialogs and the
+     * `accent-soft` tint over them (selected segment, selected chip, tonal button, avatar). At least 4.5:1 on
+     * all of them (DESIGN 1 principle 6 wins over the single token value [accent]).
+     */
+    val accentInk: Int = accent,
 )
 
 /** The system accent tones (Material tone 40 and 80 of the system palette), as read from the device. */
@@ -51,6 +57,15 @@ object AccentPalette {
     const val BG_LIGHT: Int = 0xFFFFFFFF.toInt()
     const val BG_DARK: Int = 0xFF121212.toInt()
 
+    /** Group surface (token `group`) and opaque dialog surface (token `glass-solid`), light and dark. */
+    const val GROUP_LIGHT: Int = 0xFFF3F3F6.toInt()
+    const val GROUP_DARK: Int = 0xFF1E1E1E.toInt()
+    const val GLASS_LIGHT: Int = 0xFFF7F7F9.toInt()
+    const val GLASS_DARK: Int = 0xFF262628.toInt()
+
+    private const val SOFT_LIGHT = 0.14
+    private const val SOFT_DARK = 0.22
+
     /** The default blue tones, used without a system accent. */
     val DEFAULT_TONES: SystemAccentTones = SystemAccentTones(DEFAULT_TONE_40, DEFAULT_TONE_80)
 
@@ -81,17 +96,21 @@ object AccentPalette {
         val ink = towards(ColorMath.mix(accent, BLACK, 0.2), BLACK) {
             ColorMath.contrastRatio(it, circleOnBg) >= MIN_CONTRAST
         }
-        return AccentColors(accent, fill, withAlpha(accent, 0.14), circle, ink)
+        val surfaces = listOf(bg, GROUP_LIGHT, GLASS_LIGHT, composite(accent, SOFT_LIGHT, bg), composite(accent, SOFT_LIGHT, GROUP_LIGHT))
+        val accentInk = towards(accent, BLACK) { color -> surfaces.all { ColorMath.contrastRatio(color, it) >= MIN_CONTRAST } }
+        return AccentColors(accent, fill, withAlpha(accent, SOFT_LIGHT), circle, ink, accentInk)
     }
 
     private fun deriveDark(tones: SystemAccentTones): AccentColors {
         val bg = BG_DARK
         val fill = towards(tones.tone40, BLACK) { ColorMath.contrastRatio(WHITE, it) >= MIN_CONTRAST }
         val accent = towards(tones.tone80, WHITE) { ColorMath.contrastRatio(it, bg) >= MIN_CONTRAST }
-        val soft = withAlpha(accent, 0.22)
-        val circleOnBg = composite(accent, 0.22, bg)
+        val soft = withAlpha(accent, SOFT_DARK)
+        val circleOnBg = composite(accent, SOFT_DARK, bg)
         val ink = towards(accent, WHITE) { ColorMath.contrastRatio(it, circleOnBg) >= MIN_CONTRAST }
-        return AccentColors(accent, fill, soft, soft, ink)
+        val surfaces = listOf(bg, GROUP_DARK, GLASS_DARK, composite(accent, SOFT_DARK, bg), composite(accent, SOFT_DARK, GROUP_DARK))
+        val accentInk = towards(accent, WHITE) { color -> surfaces.all { ColorMath.contrastRatio(color, it) >= MIN_CONTRAST } }
+        return AccentColors(accent, fill, soft, soft, ink, accentInk)
     }
 
     /** Moves [start] towards [target] in small steps until [ok] holds (or the target is reached). */

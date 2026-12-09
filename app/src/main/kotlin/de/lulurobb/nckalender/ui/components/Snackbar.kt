@@ -14,14 +14,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -39,8 +41,9 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
  * The snackbar (DESIGN 4): opaque `inverse`, text `on-inverse` 14, radius 4, at least 48 high, 16 at the sides
- * (8 on the right with an action), shadow `el3`. The action ("Rückgängig") is 14/600 in `inverse-accent`.
- * Position and timing belong to the host of the message slot (see `MessageHost`).
+ * (8 on the right with an action), shadow `el3`. The action ("Rückgängig") is 14/600 in `inverse-accent` with a 48 dp
+ * hit area; [actionEnabled] false disables it while the snackbar leaves. Position and timing belong to the host of the
+ * message slot (see `MessageHost`).
  */
 @Composable
 fun NcSnackbar(
@@ -48,6 +51,7 @@ fun NcSnackbar(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
+    actionEnabled: Boolean = true,
 ) {
     val colors = NcTheme.colors
     Row(
@@ -57,18 +61,27 @@ fun NcSnackbar(
             .clip(NcShapes.bar)
             .background(colors.inverse)
             .defaultMinSize(minHeight = NcTheme.dimens.snackbar)
-            .padding(start = 16.dp, end = if (actionLabel != null) 8.dp else 16.dp, top = 12.dp, bottom = 12.dp)
+            .padding(start = 16.dp, end = if (actionLabel != null) 8.dp else 16.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = NcTheme.type.bodySmall, color = colors.onInverse, modifier = Modifier.weight(1f))
+        Text(
+            text,
+            style = NcTheme.type.bodySmall,
+            color = colors.onInverse,
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+        )
         if (actionLabel != null) {
+            // 36 dp visible, a hit area of 48 x 48: the row is at least 48 high, so nothing grows.
             Box(
                 modifier = Modifier
-                    .height(36.dp)
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 36.dp)
+                    .alpha(if (actionEnabled) 1f else DISABLED_ALPHA)
                     .clip(NcShapes.capsule)
-                    .clickable(role = Role.Button, onClick = onAction)
+                    .ncFocusRing(NcShapes.capsule, colors.inverseAccent)
+                    .clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

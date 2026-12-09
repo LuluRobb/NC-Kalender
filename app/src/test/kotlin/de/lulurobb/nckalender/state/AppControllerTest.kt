@@ -1,9 +1,13 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.event.ChangeRejection
+import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.ui.common.UiMessage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -141,7 +145,6 @@ class AppControllerTest {
     fun `back closes dialog, sheet and drawer in that order before it leaves the screen`() = withController { controller, _ ->
         var dialogCancelled = 0
         var sheetClosed = 0
-        controller.openDetail(TEST_REF)
         controller.openDrawer()
         controller.showSheet(AppSheet(onClose = { sheetClosed++ }) {})
         controller.showDialog(AppDialog(onCancel = { dialogCancelled++ }) {})
@@ -159,8 +162,17 @@ class AppControllerTest {
 
         assertTrue(controller.onBack())
         assertFalse(controller.state.value.drawerOpen)
-        assertEquals(AppRoute.Detail(TEST_REF), controller.route)
+        assertFalse(controller.onBack())
+    }
 
+    @Test
+    fun `back closes a dialog and a sheet before it removes the screen below`() = withController { controller, _ ->
+        controller.openDetail(TEST_REF)
+        controller.showSheet(AppSheet {})
+        controller.showDialog(AppDialog {})
+        assertTrue(controller.onBack())
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Detail(TEST_REF), controller.route)
         assertTrue(controller.onBack())
         assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
     }
@@ -201,11 +213,42 @@ class AppControllerTest {
         val selection = Recorder()
         controller.registerSelection(selection)
         controller.selectTab(MainTab.SETTINGS)
+        assertEquals(1, selection.ended)
+        // The registration is cleared before the handler runs, so a second guard finds nothing.
+        assertFalse(controller.state.value.selectionActive)
+        controller.registerSelection(selection)
         controller.openDetail(TEST_REF)
         assertEquals(2, selection.ended)
-        assertTrue(controller.endSelection())
-        controller.registerSelection(null)
+        controller.registerSelection(selection)
+        controller.popScreen()
+        controller.selectTab(MainTab.CALENDAR)
+        controller.registerSelection(selection)
+        controller.openDrawer()
+        assertEquals(4, selection.ended)
         assertFalse(controller.endSelection())
+    }
+
+    @Test
+    fun `a selection whose view is gone does not eat the back press`() = withController { controller, _ ->
+        val stale = object : SelectionHandler {
+            override val isActive: Boolean = false
+            override fun endSelection() = Unit
+        }
+        controller.openDetail(TEST_REF)
+        controller.registerSelection(stale)
+        assertTrue(controller.onBack())
+        assertFalse(controller.state.value.selectionActive)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
+    fun `a selection ended by back is cleared even when the handler forgets to unregister`() = withController { controller, _ ->
+        val selection = Recorder()
+        controller.registerSelection(selection)
+        assertTrue(controller.onBack())
+        assertEquals(1, selection.ended)
+        assertFalse(controller.state.value.selectionActive)
+        assertFalse(controller.onBack())
     }
 
     @Test
@@ -232,10 +275,12 @@ class AppControllerTest {
     }
 
     @Test
-    fun `back on a re-login server entry cancels the login`() = withController { controller, platform ->
+    fun `back on a re-login server entry cancels the login and shows the main view`() = withController { controller, platform ->
         platform.setup.value = SetupView.EnterServer("https://nextcloud.example.org", null, relogin = true)
         assertTrue(controller.onBack())
         assertEquals(1, platform.cancelLoginCalls)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.onBack())
     }
 
     @Test
@@ -246,9 +291,9 @@ class AppControllerTest {
 
     @Test
     fun `logging out resets the navigation and closes overlays`() = withController { controller, platform ->
+        controller.setCalendarMode(CalendarMode.Day(day))
         controller.selectTab(MainTab.SETTINGS)
         controller.openDetail(TEST_REF)
-        controller.openDrawer()
         controller.showDialog(AppDialog {})
         controller.registerSelection(Recorder())
         platform.logout()
@@ -259,27 +304,209 @@ class AppControllerTest {
         assertFalse(state.drawerOpen)
         assertNull(state.dialog)
         assertFalse(state.selectionActive)
+        assertEquals(CalendarMode.WorkWeek(LocalDate.of(2026, 12, 7)), state.calendarMode)
+        assertFalse(state.reloginDismissed)
+    }
+
+    private suspend fun changeAndToken(platform: FakeAppPlatform): UndoToken {
+        val fields = platform.newEventFields(null, null, allDay = false).copy(title = "Beispiel")
+        return (platform.createEvent(fields) as ChangeResult.Saved).undo!!
     }
 
     @Test
     fun `the undo action undoes the change and posts the result`() = withController { controller, platform ->
-        val message = UiMessage.EventChanged(UndoToken(9))
-        controller.messages.post(message)
-        controller.onMessageAction(message)
-        assertEquals(listOf(UndoToken(9)), platform.undoneTokens)
+        val token = changeAndToken(platform)
+        controller.messages.post(UiMessage.EventChanged(token))
+        val slot = controller.messages.slot.value!!
+        controller.onMessageAction(slot)
+        assertEquals(listOf(token), platform.undoneTokens)
+        assertTrue(platform.occurrenceList.value.isEmpty())
         assertEquals(UiMessage.UndoDone, controller.messages.message.value)
     }
 
     @Test
+    fun `the undo action runs only once for a double tap`() = withController { controller, platform ->
+        val token = changeAndToken(platform)
+        controller.messages.post(UiMessage.EventChanged(token))
+        val slot = controller.messages.slot.value!!
+        controller.onMessageAction(slot)
+        controller.onMessageAction(slot)
+        controller.onMessageAction(UiMessage.EventChanged(token))
+        assertEquals(listOf(token), platform.undoneTokens)
+    }
+
+    @Test
+    fun `a tap on a snackbar that was replaced does nothing`() = withController { controller, platform ->
+        val token = changeAndToken(platform)
+        controller.messages.post(UiMessage.EventChanged(token))
+        val old = controller.messages.slot.value!!
+        controller.messages.post(UiMessage.Synced)
+        controller.onMessageAction(old)
+        assertTrue(platform.undoneTokens.isEmpty())
+        assertEquals(UiMessage.Synced, controller.messages.message.value)
+    }
+
+    @Test
+    fun `an equal message posted again is a new slot with its own action`() = withController { controller, platform ->
+        val token = changeAndToken(platform)
+        controller.messages.post(UiMessage.EventChanged(token))
+        val first = controller.messages.slot.value!!
+        controller.messages.post(UiMessage.EventChanged(token))
+        controller.onMessageAction(first)
+        assertTrue(platform.undoneTokens.isEmpty())
+        controller.onMessageAction(controller.messages.slot.value!!)
+        assertEquals(listOf(token), platform.undoneTokens)
+    }
+
+    @Test
     fun `a refused undo posts the reason`() = withController { controller, platform ->
-        platform.rejectChanges(de.lulurobb.nckalender.model.event.ChangeRejection.NOT_FOUND)
-        controller.onMessageAction(UiMessage.EventDeleted(UndoToken(2)))
-        assertEquals(UiMessage.ChangeRejected(de.lulurobb.nckalender.model.event.ChangeRejection.NOT_FOUND), controller.messages.message.value)
+        controller.messages.post(UiMessage.EventDeleted(UndoToken(99)))
+        controller.onMessageAction(controller.messages.slot.value!!)
+        // The fake does not know token 99.
+        assertEquals(UiMessage.ChangeRejected(ChangeRejection.NOT_FOUND), controller.messages.message.value)
+        assertEquals(listOf(UndoToken(99)), platform.undoneTokens)
+    }
+
+    @Test
+    fun `an exception of the platform becomes a message and does not crash`() = runTest(UnconfinedTestDispatcher()) {
+        val throwing = object : AppPlatform by FakeAppPlatform(testTime()) {
+            override suspend fun undo(token: UndoToken): ChangeResult = error("boom")
+        }
+        val controller = AppController(throwing, backgroundScope, testTime())
+        controller.messages.post(UiMessage.EventChanged(UndoToken(1)))
+        controller.onMessageAction(controller.messages.slot.value!!)
+        assertEquals(UiMessage.UndoFailed, controller.messages.message.value)
     }
 
     @Test
     fun `an action of a message without undo does nothing`() = withController { controller, platform ->
-        controller.onMessageAction(UiMessage.Synced)
+        controller.messages.post(UiMessage.Synced)
+        controller.onMessageAction(controller.messages.slot.value!!)
         assertTrue(platform.undoneTokens.isEmpty())
+    }
+
+    // ---- Re-login ----
+
+    private fun rejectedLogin(platform: FakeAppPlatform) {
+        platform.account.value = TEST_ACCOUNT.copy(state = AccountState.AUTH_INVALID)
+        platform.syncOverview.value = FakeAppPlatform.IDLE_OVERVIEW.copy(authInvalid = true)
+    }
+
+    @Test
+    fun `leaving a re-login by back returns to the main view and the hint stays`() = withController { controller, platform ->
+        rejectedLogin(platform)
+        assertEquals(SyncHint.AuthRejected, syncHint(platform.syncOverview.value, TEST_NOW))
+        controller.startRelogin()
+        assertEquals(1, platform.reloginCalls)
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), controller.route)
+        assertTrue(controller.state.value.backEnabled)
+
+        assertTrue(controller.onBack())
+        assertEquals(1, platform.cancelLoginCalls)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.onBack())
+        // The account stays rejected, so the sync hint is still the way back in.
+        assertEquals(AccountState.AUTH_INVALID, controller.state.value.account?.state)
+        assertEquals(SyncHint.AuthRejected, syncHint(platform.syncOverview.value, TEST_NOW))
+    }
+
+    @Test
+    fun `leaving a re-login on the waiting step returns to the main view`() = withController { controller, platform ->
+        rejectedLogin(platform)
+        controller.startRelogin()
+        platform.submitServer("https://nextcloud.example.org")
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), controller.route)
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.onBack())
+    }
+
+    @Test
+    fun `starting the re-login again after leaving it shows the setup again`() = withController { controller, platform ->
+        rejectedLogin(platform)
+        controller.startRelogin()
+        controller.onBack()
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        controller.startRelogin()
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), controller.route)
+        assertFalse(controller.state.value.reloginDismissed)
+        assertEquals(2, platform.reloginCalls)
+    }
+
+    @Test
+    fun `a successful re-login ends in the main view and clears the rejection`() = withController { controller, platform ->
+        rejectedLogin(platform)
+        controller.startRelogin()
+        platform.submitServer("https://nextcloud.example.org")
+        platform.completeLogin(TEST_ACCOUNT)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.state.value.firstRunPermissionsOpen)
+        assertNull(syncHint(platform.syncOverview.value, TEST_NOW))
+    }
+
+    @Test
+    fun `the first setup cancelled by back shows the server entry`() = withController(loggedIn = false) { controller, platform ->
+        platform.submitServer("https://nextcloud.example.org")
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), controller.route)
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), controller.route)
+        assertFalse(controller.state.value.reloginDismissed)
+    }
+
+    // ---- Overlays and state ----
+
+    @Test
+    fun `a dialog shown over a dialog cancels the first one`() = withController { controller, _ ->
+        var cancelled = 0
+        val first = AppDialog(onCancel = { cancelled++ }) {}
+        val second = AppDialog {}
+        controller.showDialog(first)
+        controller.showDialog(second)
+        assertEquals(1, cancelled)
+        assertTrue(controller.state.value.dialog === second)
+        controller.showDialog(second)
+        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun `sheets do not show on the setup screens`() = withController(loggedIn = false) { controller, _ ->
+        controller.showSheet(AppSheet {})
+        assertNull(controller.state.value.sheet)
+    }
+
+    @Test
+    fun `the drawer opens only on the calendar tab and closes when the route changes`() = withController { controller, platform ->
+        controller.selectTab(MainTab.SETTINGS)
+        controller.openDrawer()
+        assertFalse(controller.state.value.drawerOpen)
+        controller.selectTab(MainTab.CALENDAR)
+        controller.openDrawer()
+        assertTrue(controller.state.value.drawerOpen)
+        platform.setup.value = SetupView.EnterServer("https://nextcloud.example.org", null, relogin = true)
+        assertFalse(controller.state.value.drawerOpen)
+    }
+
+    @Test
+    fun `an account and setup change arrive together without a flash of the server entry`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = FakeAppPlatform(testTime())
+        val controller = AppController(platform, backgroundScope, testTime())
+        val seen = mutableListOf<AppRoute>()
+        val job = launch { controller.state.collect { seen += it.route } }
+        platform.setup.value = SetupView.CheckingServer
+        platform.account.value = TEST_ACCOUNT
+        platform.setup.value = SetupView.Done
+        job.cancel()
+        // Done without an account would be the server entry; the first run goes through the permission page.
+        assertEquals(AppRoute.Setup(SetupStep.PERMISSIONS), seen.last())
+    }
+
+    @Test
+    fun `the restored tab and calendar mode are used`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = FakeAppPlatform(testTime()).apply { account.value = TEST_ACCOUNT }
+        val restored = RestoredNavigation(MainTab.SETTINGS, CalendarMode.Day(day))
+        val controller = AppController(platform, backgroundScope, testTime(), restored = restored)
+        assertEquals(MainTab.SETTINGS, controller.state.value.tab)
+        assertEquals(CalendarMode.Day(day), controller.state.value.calendarMode)
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, null), controller.route)
     }
 }

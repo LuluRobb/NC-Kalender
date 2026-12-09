@@ -19,7 +19,8 @@ class AppRouteTest {
         stack: List<InAppScreen> = emptyList(),
         tab: MainTab = MainTab.CALENDAR,
         page: SettingsPage? = null,
-    ) = computeRoute(if (account) TEST_ACCOUNT else null, setup, permissions, stack, tab, page)
+        reloginDismissed: Boolean = false,
+    ) = computeRoute(if (account) TEST_ACCOUNT else null, setup, permissions, stack, tab, page, reloginDismissed)
 
     @Test
     fun `without an account the setup starts with the server entry`() {
@@ -107,5 +108,21 @@ class AppRouteTest {
         assert(detail.depth < form.depth)
         assert(form.depth < AppRoute.Recurrence.depth)
         assertEquals(AppRoute.Setup(SetupStep.WAITING).depth, main.depth)
+    }
+
+    @Test
+    fun `a dismissed re-login shows the main view while the platform shows its server entry`() {
+        val entry = SetupView.EnterServer("https://nextcloud.example.org", null, relogin = true)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), route(setup = entry, reloginDismissed = true))
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), route(setup = entry, reloginDismissed = false))
+    }
+
+    @Test
+    fun `a dismissed re-login does not hide the other flow states or the first setup`() {
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), route(setup = SetupView.Discovering, reloginDismissed = true))
+        assertEquals(
+            AppRoute.Setup(SetupStep.SERVER_ENTRY),
+            route(account = false, setup = SetupView.EnterServer("", null, relogin = false), reloginDismissed = true),
+        )
     }
 }

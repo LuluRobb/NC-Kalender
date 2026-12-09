@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import de.lulurobb.nckalender.viewlogic.color.ColorMath
 
 /**
  * All colour tokens of DESIGN.md 3.1, light and dark (DA-01, DA-02). Screens and components use these through
@@ -63,6 +64,13 @@ data class NcColors(
     val scrim: Color,
     /** Share of the surface mixed into past events (AN-15), 35 %. */
     val pastFade: Float,
+    /**
+     * Accent for text and icons on bg, group, dialog and `accent-soft` surfaces: the accent darkened (light) or lightened
+     * (dark) until it reaches 4.5:1 on all of them, see `AccentColors.accentInk`. Use it instead of [accent] for text.
+     */
+    val accentInk: Color = accent,
+    /** Text on [warning] surfaces (the warning sync hint): white or dark, whichever reads better (DA-06 rule). */
+    val onWarning: Color = Color.White,
 ) {
     companion object {
         /** The token set for [dark] with the given accent colours (see [AccentPalette]). */
@@ -104,6 +112,8 @@ data class NcColors(
             inverseAccent = Color(0xFF9CCBFF),
             scrim = Color(0x52000000),
             pastFade = PAST_FADE,
+            accentInk = Color(accent.accentInk),
+            onWarning = Color(ColorMath.inkFor(0xFFB25000.toInt())),
         )
 
         fun dark(accent: AccentColors): NcColors = NcColors(
@@ -142,6 +152,8 @@ data class NcColors(
             inverseAccent = Color(0xFF0878BA),
             scrim = Color(0x80000000),
             pastFade = PAST_FADE,
+            accentInk = Color(accent.accentInk),
+            onWarning = Color(ColorMath.inkFor(0xFFFF9F0A.toInt())),
         )
 
         private const val PAST_FADE = 0.35f

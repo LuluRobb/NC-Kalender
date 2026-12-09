@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
@@ -44,7 +44,7 @@ fun NcDropdownMenu(
     )
 }
 
-/** A menu row: 48 high, 16 at the sides, 24 dp icon in `label-2` and text 16 with 12 between (DESIGN 4). */
+/** A menu row: at least 48 high, 16 at the sides, 24 dp icon in `label-2` and text 16 with 12 between (DESIGN 4). */
 @Composable
 fun NcMenuItem(
     text: String,
@@ -57,9 +57,10 @@ fun NcMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(NcTheme.dimens.menuRow)
+            .heightIn(min = NcTheme.dimens.menuRow)
+            .ncFocusRing(NcShapes.field)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -68,7 +69,7 @@ fun NcMenuItem(
             text,
             style = NcTheme.type.body,
             color = if (destructive) colors.danger else colors.label,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

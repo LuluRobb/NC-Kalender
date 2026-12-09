@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,8 +51,10 @@ enum class NcButtonStyle {
 }
 
 /**
- * A capsule button (DESIGN 4). [wide] makes it full width and 48 high (footer bars, login), [small] 32 high.
- * [icon] is an optional leading icon of 20 dp (for example the bin of "Termin löschen").
+ * A capsule button (DESIGN 4). [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
+ * are minimum heights: with a large font scale the button grows with its text. The hit area is at least 48 x 48
+ * (`minimumInteractiveComponentSize`), also for the 40 and 32 dp variants. [icon] is an optional leading icon of
+ * 20 dp (for example the bin of "Termin löschen"). Keyboard focus shows a ring ([ncFocusRing]).
  */
 @Composable
 fun NcButton(
@@ -71,8 +74,8 @@ fun NcButton(
     val borderColor: Color?
     when (style) {
         NcButtonStyle.Filled -> { container = colors.accentFill; content = colors.onAccent; borderColor = null }
-        NcButtonStyle.Tonal -> { container = colors.accentSoft; content = colors.accent; borderColor = null }
-        NcButtonStyle.Outlined -> { container = Color.Transparent; content = colors.accent; borderColor = colors.outline }
+        NcButtonStyle.Tonal -> { container = colors.accentSoft; content = colors.accentInk; borderColor = null }
+        NcButtonStyle.Outlined -> { container = Color.Transparent; content = colors.accentInk; borderColor = colors.outline }
         NcButtonStyle.OutlinedDestructive -> { container = Color.Transparent; content = colors.danger; borderColor = colors.danger }
     }
     val height = when {
@@ -83,33 +86,35 @@ fun NcButton(
     val shape = NcShapes.capsule
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .then(if (wide) Modifier.fillMaxWidth() else Modifier)
-            .height(height)
+            .heightIn(min = height)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(shape)
             .background(container)
             .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .ncFocusRing(shape, if (style == NcButtonStyle.Filled) colors.label else colors.accent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = horizontalPadding),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) NcIcon(icon, contentDescription = null, tint = content, size = 20.dp)
-            Text(text, style = NcTheme.type.button, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text, style = NcTheme.type.button, color = content, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /**
- * A text button (accent text, [destructive] danger text): dialog buttons and "Heute". [height] 40 by default,
- * 48 in the top bar.
+ * A text button (accent text, [destructive] danger text): dialog buttons and "Heute". [height] 40 by default (a
+ * minimum, it grows with the font scale), 48 in the top bar; the hit area is at least 48 x 48.
  */
 @Composable
 fun NcTextButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    color: Color = NcTheme.colors.accent,
+    color: Color = NcTheme.colors.accentInk,
     destructive: Boolean = false,
     enabled: Boolean = true,
     height: Dp = NcTheme.dimens.button,
@@ -117,18 +122,20 @@ fun NcTextButton(
 ) {
     Box(
         modifier = modifier
-            .height(height)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = height)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(NcShapes.capsule)
+            .ncFocusRing(NcShapes.capsule)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = horizontalPadding),
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = NcTheme.type.button,
             color = if (destructive) NcTheme.colors.danger else color,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -136,7 +143,7 @@ fun NcTextButton(
 
 /**
  * An icon button: 48 touch target, 24 icon, a round state layer of 40 while pressed (DESIGN 4). [tint] is the
- * label colour of the second level; in bars the caller passes the label colour.
+ * label colour of the second level; in bars the caller passes the label colour. Keyboard focus shows a ring.
  */
 @Composable
 fun NcIconButton(
@@ -160,6 +167,8 @@ fun NcIconButton(
         modifier = modifier
             .size(NcTheme.dimens.touchTarget)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .clip(NcShapes.circle)
+            .ncFocusRing(NcShapes.circle)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -196,6 +205,7 @@ fun NcFab(
             .shadow(NcTheme.elevation.el3, NcShapes.fab)
             .clip(NcShapes.fab)
             .background(colors.accentFill)
+            .ncFocusRing(NcShapes.fab, colors.label)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
