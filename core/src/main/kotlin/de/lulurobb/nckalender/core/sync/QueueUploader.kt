@@ -317,7 +317,14 @@ class QueueUploader(
                 // This REPORT only reads. Its failures are no verdict on the write rights or on the object: only offline, 401 and
                 // the like end the run; everything else counts one attempt (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with
                 // a notice). A 404 only removes the tombstone when the calendar is confirmed gone (see calendarConfirmedGone).
-                is DavResult.Failed -> readFailure(item, result.failure, gone = calendarConfirmedGone(calendar.id))
+                is DavResult.Failed -> {
+                    val gone = calendarConfirmedGone(calendar.id)
+                    // The first 404 is only counted, like a calendar missing from the list: the next run removes the tombstone if
+                    // the calendar is still not listed (when it is the only one, the list phase never counts it missing itself),
+                    // and a calendar that is listed again is reset by the upsert, so a transient 404 does no harm.
+                    if (result.failure == RemoteFailure.NotFound && !gone) calendars.incrementMissingCount(calendar.id)
+                    readFailure(item, result.failure, gone)
+                }
                 is DavResult.Ok -> when (val entry = result.value.firstOrNull()) {
                     is MultigetEntry.Found -> deleteIfOurs(item, entry.value)
                     // Same meaning as a 404 on the GET: the server has nothing of ours under this address.
@@ -381,8 +388,9 @@ class QueueUploader(
 
         /**
          * A 404 on the REPORT of a calendar says the collection is gone. The calendar-list phase removes a calendar only after
-         * it was missing from plausible listings (M7), so while the calendar is still listed (missing_count 0) the 404 is no
-         * proof and the tombstone is kept. Once the calendar is missing or already removed locally, nothing is left to delete.
+         * it was missing from plausible listings (M7), so while nothing counted it missing (missing_count 0) a single 404 is no
+         * proof and the tombstone is kept, but the 404 is counted (see processDelete). Once the calendar is counted missing or
+         * already removed locally, nothing is left to delete.
          */
         private fun calendarConfirmedGone(calendarId: Long): Boolean =
             (calendars.selectCalendarById(calendarId).executeAsOneOrNull()?.missing_count ?: 1L) >= 1L

@@ -445,6 +445,53 @@ class SyncUploadTest {
     }
 
     @Test
+    fun `M4 the only calendar deleted on the server - the first REPORT 404 is counted, the next run removes the tombstone`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            // The calendar is gone at the server: the listing is empty, so the list phase never counts it missing by itself.
+            s.server.calendarList.remove(s.work.href)
+
+            val first = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, first.outcome)
+            assertEquals(1L, s.attempts(id), "the first 404 counts one attempt")
+            assertEquals(1L, s.row().missing_count, "and counts the calendar missing")
+            assertNotNull(s.local("a.ics"), "nothing is removed in the same run")
+
+            s.run()
+
+            assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is removed")
+            assertNull(s.local("a.ics"))
+            assertEquals(0, s.server.callCount("delete"))
+            assertEquals(0, s.notices().size)
+        }
+    }
+
+    @Test
+    fun `M4 a transient REPORT 404 for a listed calendar is counted and the next run deletes normally`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.NotFound)
+            // The download of the same run must not see the object: it would turn the ETag-less tombstone into a conflict.
+            s.server.failOn("syncCollection:${s.work.href}", RemoteFailure.ServerError(500))
+
+            val first = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, first.outcome)
+            assertEquals(1L, s.attempts(id))
+            assertEquals(1L, s.row().missing_count)
+            assertTrue(s.work.has("a.ics"))
+
+            s.run()
+
+            assertFalse(s.work.has("a.ics"), "the object is deleted at the server")
+            assertEquals(0L, s.occ.env.count("pending_op"))
+            assertNull(s.local("a.ics"))
+            assertEquals(0L, s.row().missing_count, "the listing reset the count")
+        }
+    }
+
+    @Test
     fun `M4 throttled and 503 on the multiget of a tombstone end the run and count nothing`() = runTest {
         withUploadSync { s ->
             val id = s.tombstoneWithoutEtag()
