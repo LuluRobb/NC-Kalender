@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the settings tab and its pages (AP-25a, AP-25b). German only (DA-03), informal address. -->
+<resources>
+    <!-- Root (ES-01, DESIGN 5.11) -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_section_general">Allgemein</string>
+    <string name="settings_section_sync">Synchronisation</string>
+    <string name="settings_section_app">App</string>
+    <string name="settings_row_appearance">Darstellung</string>
+    <string name="settings_row_calendar">Kalender</string>
+    <string name="settings_row_reminders">Erinnerungen</string>
+    <string name="settings_row_sync">Synchronisation</string>
+    <string name="settings_row_updates">Updates</string>
+    <string name="settings_row_about">Über die App</string>
+    <string name="settings_page_account">Konto</string>
+    <string name="settings_value_week_start">Woche beginnt %1$s</string>
+    <string name="settings_value_installed_version">Installierte Version %1$s</string>
+    <string name="settings_value_update_available">Update verfügbar: Version %1$s</string>
+    <string name="settings_value_update_downloading">Version %1$s wird geladen</string>
+    <string name="settings_value_update_installing">Version %1$s wird installiert</string>
+
+    <!-- Appearance (DA-02) -->
+    <string name="settings_label_theme">Design</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_dark">Dunkel</string>
+
+    <!-- Calendar (ES-02 to ES-04) -->
+    <string name="settings_label_week_start">Wochenbeginn</string>
+    <string name="settings_week_start_monday">Montag</string>
+    <string name="settings_week_start_saturday">Samstag</string>
+    <string name="settings_week_start_sunday">Sonntag</string>
+    <string name="settings_switch_week_numbers">Kalenderwochen anzeigen</string>
+    <string name="settings_label_duration">Standarddauer</string>
+    <string name="settings_duration_minutes">%1$d Min.</string>
+
+    <!-- Reminders (ES-05, ES-06, ER-07) -->
+    <string name="settings_label_reminder_timed">Standard für Termine mit Uhrzeit</string>
+    <string name="settings_label_reminder_all_day">Standard für ganztägige Termine</string>
+    <string name="settings_reminder_none">Keine</string>
+    <string name="settings_reminder_at_start">Zu Beginn</string>
+    <string name="settings_reminder_minutes_5">5 Minuten vorher</string>
+    <string name="settings_reminder_minutes_10">10 Minuten vorher</string>
+    <string name="settings_reminder_minutes_15">15 Minuten vorher</string>
+    <string name="settings_reminder_minutes_30">30 Minuten vorher</string>
+    <string name="settings_reminder_hour_1">1 Stunde vorher</string>
+    <string name="settings_reminder_day_1">1 Tag vorher</string>
+    <string name="settings_reminder_same_day_9">Am selben Tag um 9 Uhr</string>
+    <string name="settings_reminder_day_before_9">Am Vortag um 9 Uhr</string>
+    <string name="settings_reminder_day_before_18">Am Vortag um 18 Uhr</string>
+    <string name="settings_section_permissions">Berechtigungen</string>
+    <string name="settings_permission_notifications">Benachrichtigungen</string>
+    <string name="settings_permission_exact_alarms">Genaue Alarme</string>
+    <string name="settings_permission_allowed">Erlaubt</string>
+    <string name="settings_permission_denied">Nicht erlaubt</string>
+    <string name="settings_permission_open">Öffnen</string>
+    <string name="settings_permission_open_cd">Systemeinstellung für %1$s öffnen</string>
+
+    <!-- Account and log out (KO-06) -->
+    <string name="account_key_server">Server</string>
+    <string name="account_key_user">Benutzer</string>
+    <string name="account_logout">Abmelden</string>
+    <string name="account_logout_working">Melde ab ...</string>
+    <string name="account_rejected">Die Anmeldung wurde vom Server abgelehnt.</string>
+    <string name="account_relogin">Erneut anmelden</string>
+    <string name="account_logout_failed">Das Abmelden hat nicht vollständig geklappt. Bitte versuche es noch einmal.</string>
+    <string name="account_logout_retry">Erneut versuchen</string>
+    <string name="logout_title">Abmelden?</string>
+    <plurals name="logout_pending_warning">
+        <item quantity="one">Achtung: %d Änderung wurde noch nicht hochgeladen und geht beim Abmelden verloren.</item>
+        <item quantity="other">Achtung: %d Änderungen wurden noch nicht hochgeladen und gehen beim Abmelden verloren.</item>
+    </plurals>
+    <string name="logout_pending_includes">Dazu zählen auch Änderungen mit Konflikt und vom Server abgelehnte Änderungen.</string>
+    <string name="logout_pending_unknown">Achtung: Nicht hochgeladene Änderungen gehen beim Abmelden verloren.</string>
+    <string name="logout_body">Beim Abmelden werden alle lokalen Daten des Kontos gelöscht (Termine und wartende Änderungen). Die Einstellungen des Geräts bleiben. Das App-Passwort wird in Nextcloud widerrufen, wenn der Server erreichbar ist.</string>
+    <string name="logout_cancel">Abbrechen</string>
+    <string name="logout_confirm">Abmelden</string>
+
+    <!-- Sync details (SY-06, SY-10) -->
+    <string name="sync_key_last_sync">Letzter Sync</string>
+    <string name="sync_key_pending">Wartende Änderungen</string>
+    <string name="sync_key_conflicts">Konflikte</string>
+    <string name="sync_key_error">Fehler</string>
+    <string name="sync_key_last_run">Letzter Lauf</string>
+    <string name="sync_value_never">Noch nie</string>
+    <string name="sync_value_today">Heute, %1$s Uhr</string>
+    <string name="sync_value_yesterday">Gestern, %1$s Uhr</string>
+    <string name="sync_value_earlier">%1$s, %2$s Uhr</string>
+    <string name="sync_error_none">Keine</string>
+    <string name="sync_error_offline">Server nicht erreichbar</string>
+    <string name="sync_error_auth">Anmeldung abgelehnt</string>
+    <string name="sync_error_upload">Hochladen fehlgeschlagen</string>
+    <string name="sync_problem_auth">Anmeldung abgelehnt</string>
+    <string name="sync_problem_certificate">Zertifikat des Servers nicht vertrauenswürdig</string>
+    <string name="sync_problem_forbidden">Zugriff vom Server verweigert</string>
+    <string name="sync_problem_calendar_gone">Ein Kalender ist auf dem Server nicht mehr da</string>
+    <string name="sync_problem_server_error">Der Server meldet einen Fehler</string>
+    <string name="sync_problem_throttled">Der Server bremst Anfragen, bitte später noch einmal</string>
+    <string name="sync_problem_storage_full">Der Speicher des Geräts ist voll</string>
+    <string name="sync_problem_protocol">Unerwartete Antwort des Servers</string>
+    <string name="sync_outcome_success">Erfolgreich</string>
+    <string name="sync_outcome_partial">Teilweise erfolgreich</string>
+    <string name="sync_outcome_offline">Kein Netz</string>
+    <string name="sync_outcome_auth">Anmeldung abgelehnt</string>
+    <string name="sync_outcome_failed">Fehlgeschlagen</string>
+    <string name="sync_outcome_no_account">Kein Konto</string>
+    <plurals name="sync_run_uploaded">
+        <item quantity="one">%d hochgeladen</item>
+        <item quantity="other">%d hochgeladen</item>
+    </plurals>
+    <plurals name="sync_run_downloaded">
+        <item quantity="one">%d geladen</item>
+        <item quantity="other">%d geladen</item>
+    </plurals>
+    <string name="sync_run_summary">%1$s, %2$s, %3$s</string>
+    <string name="sync_label_interval">Intervall</string>
+    <string name="sync_interval_15">Alle 15 Minuten</string>
+    <string name="sync_interval_60">Jede Stunde</string>
+    <string name="sync_interval_manual">Nur manuell</string>
+    <string name="sync_now">Jetzt synchronisieren</string>
+    <string name="sync_now_running">Synchronisiere ...</string>
+    <string name="sync_section_notices">Hinweise</string>
+    <string name="sync_notice_ok">OK</string>
+    <string name="sync_notice_ok_cd">Hinweis bestätigen</string>
+    <string name="sync_notice_calendar_gone">Den Kalender \"%1$s\" gibt es auf dem Server nicht mehr.</string>
+    <plurals name="sync_notice_dropped">
+        <item quantity="one">Dabei wurde %d wartende Änderung verworfen.</item>
+        <item quantity="other">Dabei wurden %d wartende Änderungen verworfen.</item>
+    </plurals>
+    <plurals name="sync_notice_write_revoked">
+        <item quantity="one">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderung wurde verworfen.</item>
+        <item quantity="other">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderungen wurden verworfen.</item>
+    </plurals>
+    <string name="sync_notice_rejected">Der Server hat \"%1$s\" abgelehnt. Die Änderung wurde nicht hochgeladen.</string>
+    <string name="sync_notice_unnamed_calendar">einem Kalender</string>
+    <string name="sync_section_rejected">Abgelehnte Änderungen</string>
+    <string name="sync_rejected_note">Der Server hat diese Änderungen nicht angenommen. Deine Fassung bleibt auf dem Gerät.</string>
+    <string name="sync_rejected_untitled">Termin ohne Titel</string>
+    <string name="sync_rejected_all_day">%1$s, ganztägig</string>
+    <string name="sync_rejected_timed">%1$s, %2$s Uhr</string>
+    <string name="sync_rejected_with_calendar">%1$s - %2$s</string>
+    <string name="sync_rejected_retry">Erneut versuchen</string>
+    <string name="sync_rejected_take_server">Server-Fassung übernehmen</string>
+    <string name="sync_take_server_title">Server-Fassung übernehmen?</string>
+    <string name="sync_take_server_text">Deine Änderung an \"%1$s\" geht verloren. Der Termin wird durch die Fassung vom Server ersetzt.</string>
+    <string name="sync_take_server_cancel">Abbrechen</string>
+    <string name="sync_take_server_confirm">Übernehmen</string>
+
+    <!-- Updates (UP-01 to UP-05) -->
+    <string name="update_key_installed">Installierte Version</string>
+    <string name="update_key_last_check">Letzte Prüfung</string>
+    <string name="update_check">Nach Updates suchen</string>
+    <string name="update_not_configured">Update-Prüfung ist noch nicht eingerichtet.</string>
+    <string name="update_checking">Suche nach Updates ...</string>
+    <string name="update_up_to_date">Du nutzt die neueste Version.</string>
+    <string name="update_available_title">Update verfügbar</string>
+    <string name="update_available_text">Version %1$s ist verfügbar (installiert: %2$s).</string>
+    <string name="update_available_size">Download: %1$s</string>
+    <string name="update_install">Aktualisieren</string>
+    <string name="update_downloading">Version %1$s wird heruntergeladen ... %2$d %%</string>
+    <string name="update_downloading_cd">Download-Fortschritt</string>
+    <string name="update_permission_title">Erlaubnis nötig</string>
+    <string name="update_permission_text">Für die Installation braucht NC Kalender einmalig die Android-Erlaubnis \"Unbekannte Apps installieren\". Die App öffnet dafür die passende Systemeinstellung. Danach geht das Update von allein weiter.</string>
+    <string name="update_permission_open">Einstellung öffnen</string>
+    <string name="update_installing_title">Installieren</string>
+    <string name="update_installing_text">Version %1$s wird installiert. Android fragt jetzt nach deiner Bestätigung.</string>
+    <string name="update_failed_unchanged">Die installierte Version ist unverändert.</string>
+    <string name="update_failed_offline">Keine Verbindung zu GitHub. Prüfe deine Internetverbindung.</string>
+    <string name="update_failed_no_release">Es gibt noch keine veröffentlichte Version.</string>
+    <string name="update_failed_no_apk">Die Version enthält keine passende APK-Datei.</string>
+    <string name="update_failed_download">Der Download hat nicht geklappt.</string>
+    <string name="update_failed_not_newer">Die gefundene Version ist nicht neuer als die installierte.</string>
+    <string name="update_failed_wrong_package">Die Datei gehört nicht zu NC Kalender.</string>
+    <string name="update_failed_signature">Die Datei ist anders signiert als die installierte App und wird nicht installiert.</string>
+    <string name="update_failed_install">Die Installation hat nicht geklappt.</string>
+    <string name="update_failed_cancelled">Die Installation wurde abgebrochen.</string>
+    <string name="update_size_kb">%1$s KB</string>
+    <string name="update_size_mb">%1$s MB</string>
+
+    <!-- About and licenses (10.5) -->
+    <string name="about_key_version">Version</string>
+    <string name="about_key_build">Build</string>
+    <string name="about_key_commit">Commit</string>
+    <string name="about_key_license">Lizenz</string>
+    <string name="about_license_value">GPLv3</string>
+    <string name="about_note">Inoffizielle App für Nextcloud. Nextcloud ist eine Marke der Nextcloud GmbH. Diese App ist nicht mit der Nextcloud GmbH verbunden.</string>
+    <string name="about_open_licenses">Open-Source-Lizenzen</string>
+    <string name="about_open_licenses_hint">Bibliotheken und ihre Lizenztexte</string>
+    <string name="licenses_title">Open-Source-Lizenzen</string>
+    <string name="licenses_intro">NC Kalender steht unter der GPLv3. Diese Bibliotheken sind in der App enthalten.</string>
+    <string name="licenses_section_app">Diese App</string>
+    <string name="licenses_section_libraries">Bibliotheken</string>
+    <string name="licenses_key_license">Lizenz</string>
+    <string name="licenses_key_project">Projekt</string>
+    <string name="licenses_key_licenses">Lizenzen</string>
+    <string name="licenses_loading">Lizenzen werden geladen ...</string>
+    <string name="licenses_failed">Die Lizenzen konnten nicht geladen werden.</string>
+    <string name="licenses_not_found">Diese Lizenz gibt es nicht.</string>
+    <string name="licenses_text_missing">Der Lizenztext fehlt in dieser App.</string>
+    <string name="license_name_apache_2_0">Apache License 2.0</string>
+    <string name="license_name_mpl_2_0">Mozilla Public License 2.0</string>
+    <string name="license_name_gpl_3_0">GNU General Public License 3.0</string>
+</resources>
