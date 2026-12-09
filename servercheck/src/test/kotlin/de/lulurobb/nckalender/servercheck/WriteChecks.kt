@@ -19,6 +19,7 @@ import de.lulurobb.nckalender.model.event.RecurrenceSpec
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
+import de.lulurobb.nckalender.remote.dav.FetchedObject
 import de.lulurobb.nckalender.remote.dav.MkcalendarOutcome
 import de.lulurobb.nckalender.remote.dav.PrincipalType
 import de.lulurobb.nckalender.remote.dav.ShareSet
@@ -150,6 +151,15 @@ class WriteChecks {
             ?: throw ServerCheckError("Testkalender nicht in der Kalenderliste")
     }
 
+    /**
+     * The ETag of a fetched object: the GET header if the app's client found it usable (since the Accept-Encoding: identity fix
+     * it normally is), else the ETag list of the calendar like the app's reload path does. Never null.
+     */
+    private fun etagOf(href: String, fetched: FetchedObject): String =
+        fetched.etag
+            ?: runBlocking { s1().dav.objectEtags(calHref) }.need("objectEtags").firstOrNull { it.href.trimEnd('/') == href.trimEnd('/') }?.etag
+            ?: throw ServerCheckError("kein ETag fuer das Objekt (weder GET-Header noch ETag-Liste)")
+
     private fun singleFields(title: String, start: Instant) = EventFields(
         title, EventTime.Timed(start, start.plus(1, ChronoUnit.HOURS), zone.id), CalendarId(1), "Pruefung $stamp", null,
         emptyList(), RecurrenceChoice.Unchanged,
@@ -182,9 +192,9 @@ class WriteChecks {
         record("b4-get", "GET", eventHref, null, a)
         expect(a.status == 200, "HTTP ${a.status}")
         val got = runBlocking { s1().dav.get(eventHref) }.need("get") ?: throw ServerCheckError("Termin nicht gefunden")
-        expect(got.etag != null, "kein verwendbarer ETag")
-        eventEtag = got.etag!!
-        add("ETag vorhanden, strong=" + !eventEtag.startsWith("W/"))
+        eventEtag = etagOf(eventHref, got)
+        add("ETag-Header des GET brauchbar: ${got.etag != null}" + (if (got.etag == null) " (ETag aus der Liste gelesen)" else ""))
+        add("ETag strong=" + !eventEtag.startsWith("W/"))
         add("Inhalt unveraendert gespeichert: " + IcsEquivalence.sameContent(eventIcs.toByteArray(), got.ics))
     }
 
@@ -202,9 +212,10 @@ class WriteChecks {
         val outcome = runBlocking { s1().dav.put(eventHref, changed.text, Precondition.IfMatch(eventEtag), false) }.need("put")
         val stored1 = outcome as? PutOutcome.Stored ?: throw ServerCheckError("PUT nicht gespeichert: $outcome")
         val after = runBlocking { s1().dav.get(eventHref) }.need("get")!!
-        expect(after.etag != null && after.etag != eventEtag, "ETag hat sich nicht geaendert")
-        add("ETag neu: ${after.etag != eventEtag}, ETag im PUT-Antwortkopf: ${stored1.etag != null}")
-        eventEtag = after.etag!!
+        val afterEtag = etagOf(eventHref, after)
+        expect(afterEtag != eventEtag, "ETag hat sich nicht geaendert")
+        add("ETag neu: ${afterEtag != eventEtag}, ETag im PUT-Antwortkopf: ${stored1.etag != null}")
+        eventEtag = afterEtag
         eventIcs = String(after.ics, StandardCharsets.UTF_8)
     }
 
@@ -284,7 +295,7 @@ class WriteChecks {
         val edit = EventFields("nck-check Serie Ausnahme", content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged)
         val result = editor.apply(firstText, spec.recurrenceKey, edit, SeriesScope.THIS, now, zone, emptyList())
         val changed = result as? EditResult.Changed ?: throw ServerCheckError("EventEditor: $result")
-        val put = runBlocking { s1().dav.put(recurringHref, changed.text, Precondition.IfMatch(first.etag ?: ""), false) }.need("put Ausnahme")
+        val put = runBlocking { s1().dav.put(recurringHref, changed.text, Precondition.IfMatch(etagOf(recurringHref, first)), false) }.need("put Ausnahme")
         expect(put is PutOutcome.Stored, "PUT Ausnahme: $put")
         val a = s1().raw.call("GET", recurringHref)
         record("b9-series-with-override", "GET", recurringHref, null, a)
@@ -348,7 +359,8 @@ class WriteChecks {
         val listing = runBlocking { s2().dav.calendars(s2().home) }.need("calendars (user2)")
         val raw = s2().raw.call("PROPFIND", s2().home, ReadChecksBodies.LIST, mapOf("Depth" to "1"))
         record("b11-user2-calendar-list-$shareStage", "PROPFIND", s2().home, null, raw, bodyFilter = { onlyOwn(it) })
-        return listing.calendars.firstOrNull { it.displayName == calName }
+        // The copy lives under "<slug>_shared_by_<owner>" with the display name "<name> (<owner display name>)": match the href.
+        return listing.calendars.firstOrNull { it.href.contains("${slug}_shared_by_") }
     }
 
     /** The listing of user2 holds other calendars of that account: keep only the response about the suite's calendar. */
@@ -465,8 +477,10 @@ class WriteChecks {
         // Removing a subscription is the app's DELETE of the collection (cleanup does it again as a safety net).
         val removed = runBlocking { s1().dav.deleteCalendar(path) }.need("DELETE Abo (App)")
         expect(removed == DeleteOutcome.Deleted, "DELETE Abo: $removed")
+        // The normal DELETE moves it to the trash bin (it stays in the home listing with nc:deleted-at): remove it for good.
+        val purgedSub = purgeForGood(s1(), path)
         subHref = null
-        add("Abo mit DELETE entfernt")
+        add("Abo mit DELETE entfernt, " + purgedSub)
     }
 
     // ---------------------------------------------------------------- b15: scheduling
@@ -574,26 +588,28 @@ class WriteChecks {
         // Only entries about the suite's own calendar are kept in the recording.
         record("b16-activity", "GET", shown, null, last, bodyFilter = { entries.joinToString("\n") })
         if (entries.isEmpty()) skip("Keine Eintraege des Testkalenders unter den letzten 20 Aktivitaeten (Verzug der Activity-App oder Einstellung des Nutzers)")
-        val authors = entries.mapNotNull { Regex("\"user\"\\s*:\\s*\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
-        add("Eigene Eintraege unter den letzten 20: ${entries.size}")
-        add("Autor des neuesten eigenen: " + aliasOf(authors.firstOrNull()))
-        add("Eintrag von user2 (Schreiben im geteilten Kalender) vorhanden: " + authors.any { it == s2().userId })
-        // ER-09 needs more than one signal: the raw fields that tell "own" (all values are keys or flags, no names or titles).
-        fun field(entry: String, name: String) = Regex("\"$name\"\\s*:\\s*\"([^\"]*)\"").find(entry)?.groupValues?.get(1)
-        val ownSignals = entries.map { e ->
-            val user = field(e, "user")
-            val affected = field(e, "affecteduser")
-            "user==affecteduser: ${user != null && user == affected}, user==Konto-Kennung: ${user == s1().userId || user == s2().userId}, " +
-                "subject_id: ${field(e, "subject_id") ?: "fehlt"}"
-        }
-        add("Eigen-Signale je Eintrag (user/affecteduser/Konto-Kennung/subject_id): " + ownSignals.distinct().joinToString(" | "))
-        add("subject_id kommt vor (Endung _self fuer eigene Aktionen): " + entries.any { it.contains("\"subject_id\"") })
-        add("Rich-Parameter vorhanden: actor=" + entries.any { it.contains("\"actor\"") } + ", event=" + entries.any { it.contains("\"event\"") } +
-            ", object=" + entries.any { it.contains("\"object\"") } + ", calendar=" + entries.any { it.contains("\"calendar\"") })
-        add("calendar-Parameter Felder: uri=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"uri\"").containsMatchIn(it) } +
-            ", id=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"id\"").containsMatchIn(it) } +
-            ", name=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"name\"").containsMatchIn(it) })
-        expect(authors.any { it == s1().userId || it == s2().userId }, "Autoren der Eintraege sind weder user1 noch user2")
+        // Verified shape of the server (Nextcloud 35): `user` is the author's user id; there is no affecteduser, no subject_id, no
+        // `_self` and no calendar uri. The rich parameters are numbered (event, event1, ..., calendar, calendar1, ...).
+        // The app's own parser (ActivityEntry) is what ER-08 and ER-09 use, so check what it makes of the real answer.
+        val parsed = runBlocking { s1().dav.calendarActivity(20) }.need("calendarActivity (App-Parser)")
+        val own = parsed.filter { e -> e.eventName?.contains("nck-check") == true || e.calendarNames.any { it.contains(slug) } }
+        expect(own.isNotEmpty(), "der App-Parser findet unter ${parsed.size} Eintraegen keinen des Testkalenders (roh: ${entries.size})")
+        add("App-Parser: ${parsed.size} Eintraege, davon eigene des Testkalenders: ${own.size}")
+        val ids = setOf(s1().userId, s2().userId)
+        expect(own.all { it.actorId != null && it.actorId in ids }, "Autor (actorId) fehlt oder ist weder user1 noch user2")
+        add("Autor neuester eigener Eintrag: " + aliasOf(own.firstOrNull()?.actorId))
+        add("byOwner(user1) nach Konto: user1 " + own.count { it.byOwner(s1().userId) == true } + ", user2 " + own.count { it.byOwner(s1().userId) == false } +
+            " (Eintraege von user2 durch Schreiben im geteilten Kalender vorhanden: " + own.any { it.actorId == s2().userId } + ")")
+        add("Termin-UIDs je Eintrag vorhanden: " + own.count { it.eventUids.isNotEmpty() } + "/" + own.size +
+            ", Kalender-Id: " + own.count { it.calendarId != null } + "/" + own.size + ", Kalendername: " + own.count { it.calendarNames.isNotEmpty() } + "/" + own.size)
+        // Raw fields: only keys and flags are reported, no names or titles.
+        fun field(entry: String, name: String) = Regex("\"$name\"" + """\s*:\s*"([^"]*)"""").find(entry)?.groupValues?.get(1)
+        val numbered = entries.any { Regex(""""(event|calendar|object)[1-9]\d*"\s*:""").containsMatchIn(it) }
+        add("nummerierte Rich-Parameter (event1, calendar1 ...) kommen vor: $numbered")
+        add("Felder, die der Server NICHT sendet: affecteduser=" + entries.none { field(it, "affecteduser") != null } +
+            ", subject_id=" + entries.none { it.contains("\"subject_id\"") } +
+            ", _self=" + entries.none { it.contains("_self") } +
+            ", calendar-uri=" + entries.none { Regex(""""calendar\d*"\s*:\s*\{[^}]*"uri"""").containsMatchIn(it) })
     }
 
     private fun aliasOf(id: String?): String = when (id) {
@@ -667,7 +683,7 @@ class WriteChecks {
         }
         subHref?.let { href ->
             try {
-                val r = one.raw.call("DELETE", href)
+                val r = one.raw.call("DELETE", href, headers = NO_TRASHBIN)
                 if (r.status !in 200..299 && r.status != 404) throw ServerCheckError("HTTP ${r.status}")
             } catch (_: Throwable) {
                 warnings += "Abonnement nck-check-sub-$stamp"
@@ -716,34 +732,40 @@ class WriteChecks {
     }
 
     /**
-     * Candidate for :remote. Removes the suite's own entry from the calendar trash bin (PROPFIND of
-     * `<home>trashbin/deleted-calendars/` with `nc:calendar-uri`, delete only the entry whose uri is the slug).
-     * Returns an honest one-line result; the DELETE is verified by a second PROPFIND.
+     * Removes a (possibly already deleted) calendar or subscription of [s] for good: `DELETE` with `X-NC-CalDAV-No-Trashbin: 1`
+     * (Nextcloud 35: 204; the trash bin paths answer 404). A deleted calendar stays in the home listing with nc:deleted-at, so the
+     * result is verified by a PROPFIND of the home: no entry with this uri may be left. Returns an honest one-line result.
      */
-    private fun purgeTrash(s: Env.Session): String {
-        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\" xmlns:nc=\"http://nextcloud.com/ns\"><d:prop><nc:calendar-uri/><d:displayname/></d:prop></d:propfind>"
-        fun entries(root: String): Pair<Int, List<String>> {
-            val a = s.raw.call("PROPFIND", root, body, mapOf("Depth" to "1"))
-            if (a.status != 207) return a.status to emptyList()
-            val hrefs = Xml.parse(a.body).all(Ns.DAV, "response").filter { r -> r.first(Ns.NC, "calendar-uri")?.textContent?.trim() == slug }
-                .mapNotNull { it.first(Ns.DAV, "href")?.textContent?.trim() }
-            return 207 to hrefs
+    private fun purgeForGood(s: Env.Session, href: String): String {
+        val uri = href.trimEnd('/').substringAfterLast('/')
+        val a = s.raw.call("DELETE", href, headers = NO_TRASHBIN)
+        record("purge-$uri", "DELETE", href, null, a)
+        if (a.status !in 200..299 && a.status != 404) {
+            warnings += "Eintrag $uri (endgueltiges Loeschen: HTTP ${a.status})"
+            return "endgueltiges Loeschen fehlgeschlagen (HTTP ${a.status})"
         }
-        val roots = listOf(s.home + "trashbin/deleted-calendars/", s.raw.basePath + "/remote.php/dav/trashbin/" + encoded(s.userId) + "/calendars/")
-        val statuses = ArrayList<Int>()
-        for (root in roots) {
-            val (status, hrefs) = entries(root)
-            statuses += status
-            if (status != 207) continue
-            if (hrefs.isEmpty()) return "Papierkorb: kein Eintrag fuer $slug gefunden (Liste gelesen, Pfad ${roots.indexOf(root) + 1})"
-            val results = hrefs.map { s.raw.call("DELETE", it).status }
-            val remaining = entries(root).second.size
-            if (remaining == 0) return "Papierkorb: ${hrefs.size} Eintrag/Eintraege fuer $slug geloescht und per zweiter Abfrage als weg bestaetigt (DELETE-Status $results)"
-            warnings += "Papierkorb-Eintrag $slug (noch $remaining uebrig, DELETE-Status $results)"
-            return "Papierkorb: Bereinigung NICHT vollstaendig, $remaining Eintrag/Eintraege uebrig (DELETE-Status $results)"
+        val left = homeEntries(s).any { it.trimEnd('/').endsWith("/$uri") }
+        if (left) {
+            warnings += "Eintrag $uri (nach dem endgueltigen Loeschen noch in der Home-Liste, HTTP ${a.status})"
+            return "NICHT vollstaendig entfernt, noch in der Home-Liste (HTTP ${a.status})"
         }
-        warnings += "Papierkorb-Eintrag $slug (Papierkorb-Liste nicht lesbar, Status $statuses)"
-        return "Papierkorb: Liste nicht lesbar (Status $statuses), Bereinigung nicht moeglich"
+        return "endgueltig entfernt (HTTP ${a.status}, per Home-Liste bestaetigt, auch nicht im Papierkorb)"
+    }
+
+    /** All hrefs of the home listing of [s], including calendars in the trash bin (they carry nc:deleted-at). */
+    private fun homeEntries(s: Env.Session): List<String> {
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
+        val a = s.raw.call("PROPFIND", s.home, body, mapOf("Depth" to "1"))
+        if (a.status != 207) throw ServerCheckError("Home-Liste nicht lesbar (HTTP ${a.status})")
+        return Xml.parse(a.body).all(Ns.DAV, "href").map { it.textContent.trim() }
+    }
+
+    /** Removes the suite's calendar from the trash bin for good (see [purgeForGood]). */
+    private fun purgeTrash(s: Env.Session): String = "Papierkorb: Kalender $slug " + purgeForGood(s, calHref)
+
+    private companion object {
+        /** Nextcloud: delete a calendar without moving it to the trash bin. */
+        val NO_TRASHBIN = mapOf("X-NC-CalDAV-No-Trashbin" to "1")
     }
 
     private fun mkcalendarBody() =
