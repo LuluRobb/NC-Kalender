@@ -241,13 +241,16 @@ jobs:
           # Commit messages are user-controlled: only ever used as data, never in the script text.
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          # Every failing gh call ends the step (also inside $( ) assignments).
+          set -euo pipefail
+
           # Exit code 0: the API path exists. 1: HTTP 404. Any other error ends the job.
           exists() {
             local out
             if out=$(gh api "$1" 2>&1); then
               return 0
             fi
-            if printf '%s' "$out" | grep -q "HTTP 404"; then
+            if [[ "$out" == *"HTTP 404"* ]]; then
               return 1
             fi
             echo "::error::gh api $1 failed: $out"
@@ -272,15 +275,17 @@ jobs:
             "Testversion, wird neben der normalen App installiert." > notes.md
 
           # A draft with the tag name (left over from a failed run) is never the public release.
-          for id in $(gh api "repos/$GH_REPO/releases" --paginate \
-              --jq '.[] | select(.draft and .tag_name == "dev") | .id'); do
+          drafts=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq '.[] | select(.draft and .tag_name == "dev") | .id')
+          for id in $drafts; do
             gh api --method DELETE "repos/$GH_REPO/releases/$id"
           done
 
           if exists "repos/$GH_REPO/releases/tags/dev"; then
             gh release upload dev "dist/$APK_NAME" --clobber
             # Keep exactly one APK: delete every asset except the new one.
-            for asset in $(gh release view dev --json assets --jq '.assets[].name'); do
+            assets=$(gh release view dev --json assets --jq '.assets[].name')
+            for asset in $assets; do
               if [ "$asset" != "$APK_NAME" ]; then
                 gh release delete-asset dev "$asset" --yes
               fi
