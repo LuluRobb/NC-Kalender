@@ -229,6 +229,12 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - Abmelden-Dialog auch bei 0 wartenden Änderungen zeigen? (Annahme: ja, immer.)
   - Weiter offen aus der Nachtsitzung: Spuren bei drei überlappenden Terminen (oben), Kennzeichnung nur lesbarer Termine in der Tagesliste (oben), erster Termin einer Serie mit zwei gleichwertigen Optionen (oben), Entwicklerverifizierung von Google (oben), Layout-Befund im Panel "Bedienhilfe" (oben).
 
+- **To-dos (vom Projektinhaber am 09.12.2026 nach dem ersten Blick auf das Gerät festgehalten, nicht jetzt umsetzen):**
+  - **App-Icon entwerfen:** ein richtiges, ordentlich aussehendes Icon (adaptiv, mit Vorder- und Hintergrund und monochromer Variante für Android 13+), statt des bisherigen Platzhalters.
+  - **Einstellungen benutzerfreundlich machen:** alle Einstellungsseiten gemeinsam durchgehen und aus Sicht eines Menschen ordnen und formulieren (was braucht man wirklich, wie heißt es verständlich, was gehört zusammen), nicht aus Sicht der Technik.
+  - Erledigt am 09.12.2026: Serienfrage "Was soll geändert werden?" mit deutlich abgesetztem "Abbrechen" (Commit f9a583f).
+  - Rückmeldung vom ersten Blick: Teilen, Kalenderverwaltung und Abos fehlen - das ist wie geplant Stufe 2 (`ANFORDERUNGEN.md` Abschnitt 18).
+
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
 **Umfang:** so weit wie möglich, in dieser Reihenfolge, jeder Schritt mit Build und Unit-Tests:
