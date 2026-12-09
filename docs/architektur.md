@@ -421,9 +421,9 @@ data class CalendarRights(val canCreate: Boolean, val canModify: Boolean, val ca
 data class CalendarInfo(
     val id: CalendarId,
     val displayName: String,
-    val color: Int,              // effective ARGB: colorOverride ?: serverColor ?: palette color
+    val color: Int,              // effective ARGB: serverColor ?: palette color (since 2026-12-09 always the server colour, 15.4)
     val serverColor: Int?,
-    val colorOverride: Int?,     // KA-03, this device only
+    // colorOverride removed on 2026-12-09: the calendar colour is always the server colour (KA-03, 15.4)
     val kind: CalendarKind,
     val shareKind: ShareKind,    // KA-07
     val ownerName: String?,
@@ -721,7 +721,7 @@ Haze zieht die JetBrains-Artefakte `org.jetbrains.compose.ui:ui-android` 1.12.2 
 - Eine SQLite-Datenbank `nckalender.db` pro Installation, Schema in `:store` (`src/main/sqldelight/de/lulurobb/nckalender/store/db/`). Fremdschlüssel eingeschaltet (`PRAGMA foreign_keys=ON` je Verbindung: Android über `AndroidSqliteDriver.Callback.onConfigure`, JDBC über die Eigenschaft `foreign_keys=true`), WAL-Modus auf Android.
 - Zeiten als `INTEGER` Millisekunden seit Epoche (UTC), Tage als Epoch-Day (`LocalDate.toEpochDay()`).
 - Der Rohtext eines Objekts ist die Wahrheit. Alle anderen Spalten sind daraus abgeleitet und jederzeit neu berechenbar.
-- Kontobezogene lokale Einstellungen (ausgeblendet, eigene Farbe, zuletzt benutzter Kalender) liegen in der Datenbank. Abmelden löscht die Datei (KO-06).
+- Kontobezogene lokale Einstellungen (ausgeblendet, zuletzt benutzter Kalender; eine eigene Geräte-Farbe gibt es seit 09.12.2026 nicht mehr) liegen in der Datenbank. Abmelden löscht die Datei (KO-06).
 
 ### 5.2 Tabellen
 
@@ -748,7 +748,7 @@ CREATE TABLE calendar (
   href TEXT NOT NULL UNIQUE,             -- collection path, normalized (HrefNormalizer, 7.1)
   display_name TEXT NOT NULL,
   server_color INTEGER,                  -- ARGB from calendar-color (#RRGGBB or #RRGGBBAA, alpha ignored)
-  color_override INTEGER,                -- KA-03, this device only
+  color_override INTEGER,                -- KA-03, legacy: unused since 2026-12-09 (always the server colour), never read; stays because the schema is frozen
   sort_order INTEGER NOT NULL DEFAULT 0,
   kind TEXT NOT NULL,                    -- OWN | SHARED | SUBSCRIPTION
   share_kind TEXT NOT NULL DEFAULT 'NONE', -- NONE | UNKNOWN | USER | GROUP (KA-07, 14.1 Nr. 1)
@@ -1350,7 +1350,7 @@ Fehler gibt es auf drei Ebenen (7.8): **Lauf** (bricht alles ab), **Upload-Phase
 `SyncEngine.run(request)`:
 
 1. **Vorbedingung:** Konto vorhanden, Zustand `ACTIVE`, Zugangsdaten lesbar. Sonst Ergebnis `AUTH_INVALID` bzw. `NO_ACCOUNT`, kein Netzverkehr.
-2. **Kalenderliste:** Principal (wenn fällig, 7.3 Schritt 2), dann Home (Schritt 3). Neue Kalender einfügen, geänderte Eigenschaften übernehmen (lokale Werte `hidden`, `color_override` bleiben), wieder aufgetauchte Kalender bekommen `missing_count = 0`.
+2. **Kalenderliste:** Principal (wenn fällig, 7.3 Schritt 2), dann Home (Schritt 3). Neue Kalender einfügen, geänderte Eigenschaften übernehmen (lokaler Wert `hidden` bleibt; `color_override` wird seit 09.12.2026 nicht mehr ausgewertet), wieder aufgetauchte Kalender bekommen `missing_count = 0`.
    - Fehlt ein Kalender in einer **plausiblen** Liste (7.3 Schritt 6): `missing_count + 1`. Erst bei `missing_count >= 2` (zwei aufeinanderfolgende erfolgreiche, plausible Läufe, M7) wird er entfernt: Hat er wartende Änderungen, entsteht zuerst die Notiz `CALENDAR_GONE` mit Kalendername und Anzahl, dann wird er lokal gelöscht (Objekte, Vorkommen, Erinnerungen per Kaskade; Annahme 14.1 Nr. 4).
    - **Schreibrecht entzogen** (`canCreate`/`canModify`/`canDelete` fällt weg) bei wartenden Änderungen in diesem Kalender: deren Warteschlangen-Zeilen werden entfernt, Objekte mit `etag` werden auf die Serverfassung zurückgesetzt (`force_full_sync = 1`, Schritt 4 holt sie), nie bestätigte Neuanlagen lokal entfernt, Notiz `WRITE_REVOKED` mit Anzahl (Annahme 14.1 Nr. 4).
 3. **Hochladen** in `seq`-Reihenfolge (7.6), nur Objekte im Zustand `PENDING` (Konflikte und abgewiesene Objekte sind blockiert):
@@ -1641,7 +1641,7 @@ interface AppPlatform {
 
     // Calendars
     fun setCalendarHidden(id: CalendarId, hidden: Boolean)
-    fun setCalendarColor(id: CalendarId, color: Int?)
+    suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult   // KA-03: colour always goes to the server (setCalendarColor removed 2026-12-09)
 
     // Import (IM-02 to IM-05)
     suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview
@@ -2056,7 +2056,7 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 | WH-07 | `RecurrenceInfo.Custom` | 07, 10a, 23b | |
 | KA-01 | Kalenderliste, `kind`, `share_kind` | 08, 12, 13a, 22b | E (Gruppen), S |
 | KA-02 | `calendar.hidden` | 12, 22b | |
-| KA-03 | `calendar.color_override`, Farbwahl in den Kalender-Einstellungen mit dem Schalter "Farbe auch auf dem Server ändern" (Farb-Sheet entfernt, 15.3) | 12, 22b | Server: PROPPATCH bestätigt (b2) |
+| KA-03 | Farbwahl in den Kalender-Einstellungen, immer die Serverfarbe (`setCalendarServerColor`, `calendar.color_override` nur noch Altlast, 15.4) | 12, 22b | Server: PROPPATCH bestätigt (b2, b11 bis b14) |
 | KA-07 | Seitenleiste | 22b | E (Gruppen) |
 | ER-01 | `AlarmCodec`, Erinnerungs-Chips | 10a, 23b | |
 | ER-02 | Standarderinnerungen im neuen Formular | 15, 23b, 25a | |
@@ -2367,7 +2367,7 @@ Nr. 1 bis 9 sind Entscheidungen des Orchestrators (P1 bis P8), die übrigen Anna
 |---|---|---|
 | 1 | KA-07: Gruppenfreigaben sind beim Empfänger nicht von Einzelfreigaben zu unterscheiden. Soll die Überschrift "Gruppen" im MVP entfallen? | Keine Überschrift "Gruppen" im MVP, alle Freigaben unter "Geteilt". Das Modell führt `ShareKind` (`UNKNOWN`), damit die Überschrift zurückkommen kann, sobald ein Test am echten Server ein verlässliches Merkmal zeigt (Offen Server). |
 | 2 | ER-07: Mit `USE_EXACT_ALARM` gibt es in Android keinen Schalter für genaue Alarme. Reicht die Zeile mit "Erlaubt"? Ist ein Hinweis auf Samsungs "Nie schlafende Apps" gewünscht? | Berechtigungsseite und Einstellungen zeigen die Zeile "Genaue Alarme" mit "Erlaubt"; "Öffnen" nur, wenn `canScheduleExactAlarms()` `false` liefert. Keine Akku-Zeile für Samsung im MVP. |
-| 3 | KA-03: Soll die Farbänderung auch im Webkalender gelten (bei geteilten Kalendern nur für einen selbst)? | Ursprünglich nur auf diesem Gerät. **Seit 09.12.2026 wählbar:** In den Kalender-Einstellungen eigener, beschreibbarer Kalender gibt es den Schalter "Farbe auch auf dem Server ändern" (bei jedem Öffnen an, nicht gespeichert); an setzt die Farbe am Server (PROPPATCH) und verwirft die Geräte-Farbe, offline oder bei Fehler bleibt sie auf dem Gerät. Fremde und Abo-Kalender: nur auf dem Gerät (15.3). |
+| 3 | KA-03: Soll die Farbänderung auch im Webkalender gelten (bei geteilten Kalendern nur für einen selbst)? | Ursprünglich nur auf diesem Gerät, kurz wählbar über einen Schalter (15.3), **seit der Entscheidung vom 09.12.2026 immer die Serverfarbe** (15.4): Jede Wahl geht an den Server (PROPPATCH), offline bleibt die Farbe unverändert und der Dialog aus KA-06 erscheint. Bei Freigaben und Abonnements gilt das ebenso; bei Freigaben gilt die Farbe je Nutzer (am Testserver bestätigt, auch für Gruppenfreigaben). Systemkalender ohne Schreibrechte haben keinen Farbabschnitt (ob `write-properties` dort fehlt, ist offen). |
 | 4 | Was passiert mit Änderungen, die der Server endgültig ablehnt? | Nichts wird still verworfen. Kalender gelöscht oder Schreibrecht entzogen: Die betroffenen wartenden Änderungen werden aus der Warteschlange entfernt, eine einmalige Meldung nennt die Anzahl, die Sync-Details zeigen sie bis zur Bestätigung. Einzelnes Objekt abgewiesen: Die lokale Fassung bleibt, gilt als nicht hochgeladen, steht als Fehler in den Sync-Details (mit "Erneut versuchen" und "Server-Fassung übernehmen"), der Rest synchronisiert weiter. |
 | 5 | GE-03: Die App geht in den Hintergrund, während ein Serientermin per Geste geändert ist. | Einzeltermine werden gespeichert, wie GE-03 sagt. Bei Serienterminen bleiben Auswahl und ungespeicherte Änderung erhalten und die Serienfrage (WH-05) erscheint bei der Rückkehr; wurde der Prozess beendet, ist die ungespeicherte Gestenänderung verloren (es war nichts gespeichert). |
 | 6 | "Rückgängig" nach einer Änderung, die schon hochgeladen ist? | Funktioniert, solange die Snackbar sichtbar ist, auch nach dem Hochladen: Es ist eine neue Änderung, die die vorige Fassung wiederherstellt (bei Löschen: neu anlegen mit gleicher UID). |
@@ -2548,10 +2548,21 @@ Das Schema der Datenbank ist unverändert (Schema 2, `1.sqm`); sobald ein Stand 
 Der Projektinhaber hat die App auf dem Emulator-Stand angesehen und Änderungen verlangt. Sie sind umgesetzt (Commits `d569aa4`, `8a428d9`, `13b347f`, `f5ff42d`, `606c0cf`, `d35c849`, `f3382ae`, `cb4d665`, `c9b62ee`, `912cfaa`, `3502f62`, `044c6bd`, `0d5e6dd`, `4a20f41`, `1399efa`, `eb1721d`, `b47d778`; 17 Commits), jeweils mit Tests und Durchsicht, Befunde behoben. Review abgeschlossen auch für `1399efa` und `eb1721d`: kein Blocker, der eine wichtige Befund (der zugängliche Name des Zurücksetzen-Knopfs muss die sichtbare Beschriftung enthalten, WCAG 2.5.3) und die kleinen Befunde sind in `b47d778` behoben. Die Design-Folgen stehen in `klickdummy/DESIGN.md` 12.5 (der HTML-Dummy ist nicht nachgezogen).
 
 - **Navigation (AN-18):** Neue Zurück-Regel 7 in 9.2: Wurde Einstellungen > Konto über den Kontokopf der Seitenleiste geöffnet (`accountFromDrawer`), führt Zurück direkt zum Kalender; über den Tab Einstellungen bleibt es bei der Einstellungs-Wurzel. `BackDispatchTest` und `AppControllerTest` decken beide Wege ab.
-- **Kalenderfarbe (KA-03, KA-08, KA-06):** In den Kalender-Einstellungen gibt es für eigene, beschreibbare Kalender den Schalter "Farbe auch auf dem Server ändern", bei jedem Öffnen an (nicht gespeichert). An: Die Farbe wird per PROPPATCH am Server gesetzt und die Geräte-Farbe (`calendar.color_override`) verworfen. Offline oder bei Fehler: Die Farbe bleibt auf dem Gerät, dazu der Hinweis aus KA-06. Die zuletzt gewählte Farbe gilt, je Kalender gibt es eine Warteschlange. "Zurücksetzen" ist ein kleiner Textknopf. Der Knopf behält die sichtbare Beschriftung "Zurücksetzen" (englisch "Reset") als zugänglichen Namen (WCAG 2.5.3, Beschriftung im Namen); "Ursprüngliche Farbe wiederherstellen" ist die Klick-Beschreibung (`NcTextButton` hat dafür `onClickLabel`). Ein kleiner Drehkreis am Titelende, an der ersten Titelzeile ausgerichtet und mit Fortschrittssemantik, zeigt das Speichern. Der Speicher-Job startet erst, nachdem die Farbe abgelegt ist; eine wartende Änderung für einen gelöschten Kalender verwirft ihre Farbe.
+- **Kalenderfarbe (KA-03, KA-08, KA-06), überholt durch 15.4:** In den Kalender-Einstellungen gab es für eigene, beschreibbare Kalender den Schalter "Farbe auch auf dem Server ändern", bei jedem Öffnen an (nicht gespeichert). An: Die Farbe wird per PROPPATCH am Server gesetzt und die Geräte-Farbe (`calendar.color_override`) verworfen. Offline oder bei Fehler: Die Farbe bleibt auf dem Gerät, dazu der Hinweis aus KA-06. Die zuletzt gewählte Farbe gilt, je Kalender gibt es eine Warteschlange. "Zurücksetzen" ist ein kleiner Textknopf. Der Knopf behält die sichtbare Beschriftung "Zurücksetzen" (englisch "Reset") als zugänglichen Namen (WCAG 2.5.3, Beschriftung im Namen); "Ursprüngliche Farbe wiederherstellen" ist die Klick-Beschreibung (`NcTextButton` hat dafür `onClickLabel`). Ein kleiner Drehkreis am Titelende, an der ersten Titelzeile ausgerichtet und mit Fortschrittssemantik, zeigt das Speichern. Der Speicher-Job startet erst, nachdem die Farbe abgelegt ist; eine wartende Änderung für einen gelöschten Kalender verwirft ihre Farbe.
 - **Zeile der Seitenleiste (KA-07):** [Farbpunkt][Name][Stift][Schalter]. Tippen auf die Zeile schaltet die Sichtbarkeit, der Stift öffnet die Kalender-Einstellungen (auch bei nur lesbaren, geteilten und Abo-Kalendern). Das Farb-Sheet (Tippen auf den Farbpunkt) ist entfernt; die Glocke ist aus der Seitenleiste entfernt, Änderungsbenachrichtigungen (ER-08) werden in den Kalender-Einstellungen geschaltet. Bedienhilfe: ein Schalter-Knoten "<Name> anzeigen, <Hinweis>" plus getrennt der Stift (`DrawerRowInstrumentedTest`).
 - **Rückmeldung beim Drücken:** Material-Ripple statt grauer Zustandsfläche (9.3, `DESIGN.md` Leitsatz 4); `RippleConventionTest` prüft die Konvention. Im Emulator nicht per Screenshot festhaltbar, Handprüfung.
 - **Weniger Text (606c0cf, 3502f62):** Rund 21 Hinweistexte entfernt (z. B. "Wird beim Verlassen des Feldes gespeichert", die Erklärungen zur Sichtbarkeit, der Hinweis der Seitenleiste zu ausgeblendeten Kalendern, der Hinweis "Tippen zum Anlegen" samt Logik und der Einstellung `draftHintDone`, GE-02), rund 60 Texte gekürzt. Wortwahl: "Sync" statt "Abgleich", "Version" statt "Fassung". `draftHintDone` ist aus `AppSettings` entfernt, ohne Schemaänderung (die Einstellung lag nicht in der Datenbank-Migration `1.sqm`).
 - **Fehlerbehebung API-Stufe:** Zwei Aufrufe der API-Stufe 34 (`LocalDate.ofInstant`, `LocalDate.EPOCH`) wären auf Android 13 (minSdk 33) abgestürzt und sind ersetzt. `ApiLevelRulesTest` sperrt solche Aufrufe, die reinen JVM-Module werden mit `-Xjdk-release=17` übersetzt.
 - **Teststand (nach `b47d778`):** 3384 Tests, 0 fehlgeschlagen, 0 übersprungen. Je Modul: `:model` 47, `:ical` 481, `:remote` 357, `:store` 106, `:viewlogic` 292, `:core` 910, `:platform` 199, `:app` 973, `:servercheck` 19.
 - **Emulator und Lint:** Screenshots der Debug-Galerie auf dem eigenen AVD `nck_api36` (API 36, Pixel 8, 2048 MB, am 09.12.2026 angelegt): keine Layoutprobleme, das Ripple ist nicht aufnehmbar. Lint: 0 Fehler der Art NewApi (zuletzt vor `4a20f41` gelaufen, danach nicht erneut). Bestehende Lint-Fehler (nicht aus dieser Runde): 3 in `:app` (Maskierung in `local.properties`, Übersetzung der Debug-Galerie, `exported` im Debug-Manifest) und 4 falsche MissingPermission-Meldungen in `:platform`.
+
+### 15.4 Kalenderfarbe ist immer die Serverfarbe (09.12.2026)
+
+Entscheidung des Projektinhabers (09.12.2026), sie ersetzt den Schalter aus 15.3: Es gibt keine reine Geräte-Farbe mehr, der Schalter "Farbe auch auf dem Server ändern" und "Zurücksetzen" sind entfernt. Jede Wahl geht an den Server; ist er nicht erreichbar, bleibt die Farbe unverändert und der Dialog aus KA-06 erscheint. Wo der Server die Farbe nicht ändern lässt (Systemkalender wie Geburtstage, also eigene Kalender ohne Schreibrechte), fehlt der Abschnitt "Farbe". Geteilte Kalender (Nutzer- und Gruppenfreigaben, auch nur lesend) und Abonnements können die Farbe ändern; bei Freigaben gilt sie je Nutzer, wie im Webkalender von Nextcloud. Geräte-Farben aus älteren Ständen werden ignoriert. Die Spalte `calendar.color_override` bleibt, weil das Schema eingefroren ist, und wird nie gelesen; es gibt keine Schemaänderung. `AppPlatform` hat nur noch `setCalendarServerColor` (kein `setCalendarColor`).
+
+- **Eigene Farbe:** Kreis "Eigene Farbe" nach den 8 Palettenkreisen, gewählt, wenn die Serverfarbe keine Palettenfarbe ist; auch in "Neuer Kalender" und "Abonnement hinzufügen". Dialog mit Vorschau "Termin" (Schriftfarbe automatisch), Reglern Farbton (0 bis 360), Sättigung und Helligkeit (0 bis 100, Fokusring bei Tastaturfokus), Hex-Feld #RRGGBB (Fehler erst beim Verlassen oder bei "Fertig", beim Einfügen von #RRGGBBAA bleiben die ersten 6 Ziffern), "Abbrechen" und "OK" (nur bei gültiger Farbe); der Dialog rückt über die Tastatur. Die Umrechnung (HSV, Hex lesen und schreiben) liegt als reine Funktionen in `:viewlogic`.
+- **Lesbarkeit:** `ColorMath.inkFor` garantiert für jede Farbe mindestens 4,5 zu 1 (schwarz als Rückfall im Mittelton). Sehr helle Farben bekommen an Farbkreisen, am Punkt der Seitenleiste und an der Vorschau eine dünne Kontur; das ist eine Sehhilfe, kein WCAG-Nachweis.
+- **Commits** (`df6ee18..92747ea`, 16, alle durchgesehen, Befunde behoben): `54b2194`, `5c49675`, `cceb23d`, `97bcc33`, `3d4f626`, `776780d`, `f985ace`, `f9c48da`, `d887bae`, `a9231e1`, `6343631`, `378ddf2`, `8c61717`, `5d3c201`, `94cfcb7`, `92747ea`.
+- **Servercheck (Lauf vom 09.12.2026):** b11 (Nutzerfreigabe nur lesend) und b12 (Lesen und Schreiben): Das Testkonto 2 setzt die Farbe der geteilten Kopie und liest sie aus seiner eigenen Liste zurück, die Farbe des Besitzers bleibt unverändert; das Entfernen der Eigenschaft (PROPPATCH `remove`) stellt die Farbe des Besitzers wieder her. b13 (Gruppenfreigabe, nur lesend): dasselbe für ein Mitglied der Gruppe; die Gruppe muss mit dem Konfigurationsschlüssel `shareGroup` angegeben und mit der Principal-Suche genau und eindeutig gefunden werden, sonst wird die Prüfung übersprungen. b14: Die Farbe eines Abonnements wird gesetzt und zurückgelesen. Die Farbe gilt damit je Nutzer, auch bei Gruppenfreigaben. Andere Freigabearten (z. B. Teams) sind nicht geprüft. a4: Das Testkonto hat keine Systemkalender, ob dort `write-properties` fehlt, bleibt offen; Systemkalender gelten deshalb als nicht änderbar.
+- **Teststand (nach `92747ea`):** 3406 Tests, 0 fehlgeschlagen, 0 übersprungen. Je Modul: `:model` 48, `:ical` 481, `:remote` 357, `:store` 106, `:viewlogic` 299, `:core` 913, `:platform` 199, `:app` 979, `:servercheck` 24.
+- **Emulator und Lint:** Screenshots der Einstellungen, des Farbwählers (hell, dunkel, Englisch), des Systemkalenders ohne Farbabschnitt und des Bildschirms "Neuer Kalender": keine Layoutprobleme. Lint: 0 Fehler der Art NewApi.
