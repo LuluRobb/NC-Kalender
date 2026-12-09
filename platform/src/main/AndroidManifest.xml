@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No components yet. Workers, receivers and their permissions arrive with AP-17 and AP-18. -->
+    <!-- No components yet. The Keystore, database, settings and system parts of AP-17 need no manifest entries
+         (ACCESS_NETWORK_STATE and the other permissions are declared by the app manifest). Workers, receivers
+         and their permissions arrive with AP-18. -->
 
 </manifest>

@@ -33,12 +33,17 @@ dependencies {
     implementation(libs.sqldelight.android.driver)
     // Custom Tab for Login Flow v2 (KO-02).
     implementation(libs.androidx.browser)
+    // Only the JsonElement API (no compiler plugin): encoding of the encrypted credentials and the pending login.
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testRuntimeOnly(libs.junit.platform.launcher)
+    // JDBC SQLite for the reopenable driver test, ICU4J for the Windows zone mapping (same API as android.icu).
+    testImplementation(libs.sqldelight.sqlite.driver)
+    testImplementation(libs.icu4j)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
