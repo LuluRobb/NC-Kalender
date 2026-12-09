@@ -2,6 +2,8 @@
 
 Prüft die App gegen einen echten Nextcloud-Testserver mit zwei Testkonten. Der automatische Teil ist die Suite `:servercheck`, der Rest sind Handprüfungen auf dem Telefon.
 
+**Stand 09.12.2026 (abends):** Die Suite ist einmal gegen den Testserver gelaufen (Nextcloud 35.0.3 hinter einem Reverse-Proxy). Endlauf: 24 Prüfungen OK, b15 übersprungen, Aufräumen OK, keine Reste. Was damit beantwortet ist, was offen bleibt und was neu gefunden wurde, steht in Abschnitt 6. Die Handprüfungen (Abschnitt 4) sind noch nicht gelaufen; sie sind um das ergänzt, was der Servercheck schon abdeckt.
+
 ## 1. Zugangsdaten bereitstellen (außerhalb des Repos)
 
 1. In Nextcloud je Testkonto: Einstellungen > Sicherheit > Geräte & Sitzungen > App-Passwort erstellen (Name z. B. "nck-servercheck"). Das normale Passwort nie verwenden.
@@ -21,10 +23,13 @@ subscriptionUrl=https://example.org/kalender.ics
 
 - `server`: Basisadresse, nur `https`, mit Unterpfad falls der Server unter einem läuft.
 - `allowWrite=true` schaltet die Schreibprüfungen frei. Ohne die Zeile laufen nur die Leseprüfungen.
-- `allowScheduling=true` schaltet zusätzlich die Einladungsprüfung (b15) frei, weil der Server dabei echte Mails senden kann. Gilt nur zusammen mit `allowWrite=true`.
+- `allowScheduling=true` schaltet zusätzlich die Einladungsprüfung (b15) frei, weil der Server dabei echte Mails senden kann. Gilt nur zusammen mit `allowWrite=true`. Beim ersten Lauf stand die Zeile auf `false`.
 - `subscriptionUrl`: öffentliche ICS-Adresse für die Abo-Prüfung, ohne sie wird die übersprungen. Die Adresse wird in Ausgaben und Aufzeichnungen zu `https://subscription.invalid/source` maskiert.
-- Beide Konten sollten eine Mailadresse im Profil haben, sonst wird die Einladungsprüfung übersprungen. Fehlt die Datei, werden alle Prüfungen mit Hinweis übersprungen.
+- Beide Konten sollten eine Mailadresse im Profil haben, sonst wird die Einladungsprüfung übersprungen (die Testkonten des ersten Laufs hatten keine, auch deshalb wurde b15 übersprungen). Fehlt die Datei, werden alle Prüfungen sauber mit einem Hinweis übersprungen (so geprüft).
+- Die Suite kennt genau zwei Konten (`user1`, `user2`) und die Abo-Adresse. Eine Gruppenfreigabe kann sie nicht prüfen; sie wurde von Hand geprüft (Abschnitt 6).
 - Host, Nutzerkennungen und Passwörter erscheinen nie im Klartext in Ausgaben und Aufzeichnungen (Host wird zu `server.invalid`, Konten zu `user1`/`user2`).
+- **Höchstens ein bis zwei Läufe pro Stunde:** Der Testserver antwortet nach etwa 10 angelegten Kalendern oder Abos je Stunde mit 429. Ein Lauf legt mehrere an.
+- Auf einem neuen Rechner: In `local.properties` muss `sdk.dir` mit Schrägstrichen stehen (`C:/Users/<Name>/AppData/Local/Android/Sdk`); die Schreibweise mit maskierten Rückwärtsstrichen ließ Gradle scheitern.
 
 ## 2. Suite starten
 
@@ -32,57 +37,97 @@ subscriptionUrl=https://example.org/kalender.ics
 NCK_PACKAGE=S2-0 bash tools/gradle-locked.sh :servercheck:serverCheck --console=plain
 ```
 
-`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei. Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo).
+`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei (16 Tests). Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo). Der Sanitizer maskiert auch base64- und prozentkodierte Formen von Login, Host und Abo-Adresse, entfernt den Capabilities-Block "theming" und die link-Felder und schreibt einen Text mit verbliebenem Treffer gar nicht; die Aufzeichnungen des ersten Laufs sind durchgesehen und frei von Host, Konten, Abo-Adresse, Theming-Name und Instanz-ID.
 
 ## 3. Was die Suite automatisch prüft
 
+Haken = im Lauf vom 09.12.2026 bestanden. Die Ergebnisse im Einzelnen: Abschnitt 6.
+
 Lesen (immer, ändert nichts, gibt keinen Termininhalt aus):
 
-- [ ] a1 `status.php`: Version, Wartungsmodus
-- [ ] a2 Capabilities (OCS): dav, activity, Teilen vorhanden
-- [ ] a3 current-user-principal und calendar-home-set beider Konten, Mailadressen, Standardkalender
-- [ ] a4 Kalenderliste mit dem Parser der App: Namen, Farben, Rechte, Arten (eigen, geteilt, Abo, Papierkorb, Posteingang)
-- [ ] a5 sync-collection Erstabgleich je Kalender (nur Anzahl)
-- [ ] a6 calendar-multiget einiger Termine, Lesen mit `EventReader` (nur Anzahl und Fehlerklasse)
+- [x] a1 `status.php`: Version, Wartungsmodus
+- [x] a2 Capabilities (OCS): dav, activity, Teilen vorhanden
+- [x] a3 current-user-principal und calendar-home-set beider Konten, Mailadressen, Standardkalender
+- [x] a4 Kalenderliste mit dem Parser der App: Namen, Farben, Rechte, Arten (eigen, geteilt, Abo, Papierkorb, Posteingang)
+- [x] a5 sync-collection Erstabgleich je Kalender (nur Anzahl)
+- [x] a6 calendar-multiget einiger Termine, Lesen mit `EventReader` (nur Anzahl und Fehlerklasse)
 
 Schreiben (nur mit `allowWrite=true`, nur im selbst angelegten Kalender `nck-check-<Zeitstempel>`, der am Ende auch bei Fehlern gelöscht wird):
 
-- [ ] b1 MKCALENDAR, b2 PROPPATCH Name und Farbe
-- [ ] b3 PUT neu (`If-None-Match: *`), zweites Anlegen wird abgelehnt
-- [ ] b4 GET und ETag, b5 PUT mit `If-Match`, b6 falscher `If-Match` gibt 412
-- [ ] b7 sync-collection Delta, b8 DELETE und Löschung im Delta
-- [ ] b9 Serie mit Ausnahme über `EventEditor`: nach dem Server unverändert (verlustfrei)
-- [ ] b10 Erinnerungen (VALARM) nach dem Server unverändert
-- [ ] b11 Teilen an user2 nur lesen, b12 lesen und schreiben (user2 schreibt wirklich), b13 Freigabe entfernen; jeweils `oc:invite` und Rechte aus Sicht von user2
-- [ ] b14 Abo anlegen und auflisten (nur mit `subscriptionUrl`)
-- [ ] b15 Einladung an user2 (Posteingang oder Standardkalender), Antwort `PARTSTAT=ACCEPTED` kommt bei user1 an (nur mit `allowScheduling=true`)
-- [ ] b16 Activity-API: Urheber der letzten Änderungen (user1, user2)
-- [ ] b17 Testkalender löschen (landet im Papierkorb von Nextcloud)
-- [ ] b1b gleicher Kalendername nach dem Löschen: Statuscode wird festgehalten (405/409 heißt, der Papierkorb hält den Namen), danach Aufräumen und Papierkorb-Eintrag des Testkalenders löschen; das Ergebnis steht ehrlich in der Ausgabe
+- [x] b1 MKCALENDAR, b2 PROPPATCH Name und Farbe
+- [x] b3 PUT neu (`If-None-Match: *`), zweites Anlegen wird abgelehnt
+- [x] b4 GET und ETag (jetzt mit `Accept-Encoding: identity`, sonst trägt der ETag-Header einen Kompressions-Suffix des Proxys), b5 PUT mit `If-Match`, b6 falscher `If-Match` gibt 412
+- [x] b7 sync-collection Delta, b8 DELETE und Löschung im Delta
+- [x] b9 Serie mit Ausnahme über `EventEditor`: nach dem Server unverändert (verlustfrei)
+- [x] b10 Erinnerungen (VALARM) nach dem Server unverändert
+- [x] b11 Teilen an user2 nur lesen, b12 lesen und schreiben (user2 schreibt wirklich), b13 Freigabe entfernen; jeweils `oc:invite` und Rechte aus Sicht von user2
+- [x] b14 Abo anlegen und auflisten (nur mit `subscriptionUrl`). Anlegen, Auflisten, Lesen als Kalender und sync-collection bestätigt; **Termine aus dem Server-Zwischenspeicher nicht beobachtet** (offen, Abschnitt 6)
+- [ ] b15 Einladung an user2 (Posteingang oder Standardkalender), Antwort `PARTSTAT=ACCEPTED` kommt bei user1 an (nur mit `allowScheduling=true`). **Nicht gelaufen** (Planung nicht erlaubt, Testkonten ohne Mailadresse), bleibt offen
+- [x] b16 Activity-API: Urheber der letzten Änderungen (user1, user2), mit den echten Feldern und dem Parser der App
+- [x] b17 Testkalender löschen (landet im Papierkorb von Nextcloud)
+- [x] b1b gleicher Kalendername nach dem Löschen: Statuscode wird festgehalten (405/409 heißt, der Papierkorb hält den Namen; am Testserver 405), danach Aufräumen und endgültiges Löschen des Papierkorb-Eintrags mit dem Header `X-NC-CalDAV-No-Trashbin: 1`; das Ergebnis steht ehrlich in der Ausgabe
 
-Hinweise: Am Ende steht genau eine Zeile `[cleanup]`: `OK`, oder `WARNUNG` mit der Liste dessen, was von Hand im Webkalender zu prüfen ist (Kalender, Abo, Einladungs-UID bei user2, Papierkorb-Eintrag). Nach einem Abbruch bleibt höchstens `nck-check-...` (und `nck-check-sub-...`) übrig, dann im Webkalender löschen. Schlägt eine Prüfung fehl, laufen die übrigen weiter, abhängige werden übersprungen.
+Hinweise: Am Ende steht genau eine Zeile `[cleanup]`: `OK`, oder `WARNUNG` mit der Liste dessen, was von Hand im Webkalender zu prüfen ist (Kalender, Abo, Einladungs-UID bei user2, Papierkorb-Eintrag). Das Aufräumen prüft über die Home-Liste (gelöschte Kalender bleiben dort mit `nc:deleted-at` stehen). Eigene Einträge werden nur am Namensteil (Slug) des aktuellen Laufs erkannt, nicht an älteren Läufen. Nach einem Abbruch bleibt höchstens `nck-check-...` (und `nck-check-sub-...`) übrig, dann im Webkalender löschen. Schlägt eine Prüfung fehl, laufen die übrigen weiter, abhängige werden übersprungen. Einzelne Lesefehler des Servers (z. B. 502) sind ein Befund statt eines Abbruchs.
 
 ## 4. Handprüfung auf dem Telefon
 
-Alle Punkte mit Testkonto 1. Erwartung jeweils kursiv.
+Alle Punkte mit Testkonto 1, wenn nichts anderes steht. Erwartung jeweils kursiv. Vom Servercheck sind die Server-Seiten schon bestätigt (Hinweis "Server:" je Punkt); auf dem Telefon bleibt, ob die App sie auf dem Gerät auch so zeigt und bedient. Punkt 15 und die Stufe-2-Punkte ab 16 sind neu.
 
-- [ ] Anmeldung mit Login Flow v2: Serveradresse eingeben, Browser öffnet, zustimmen. *Konto ist angemeldet, in Nextcloud unter Sicherheit steht ein neues Gerät.*
-- [ ] Anmeldung mit Zwei-Faktor (TOTP) am Testkonto. *Anmeldung klappt nach dem zweiten Faktor, kein Passwort-Dialog in der App.*
-- [ ] Erster Abgleich. *Alle Kalender und Termine erscheinen, Farben und Namen wie im Web, Dauer plausibel, kein Fehlerhinweis.*
-- [ ] Termin in der App anlegen. *Erscheint im Webkalender mit gleicher Zeit und Titel.*
-- [ ] Termin in der App ändern. *Änderung im Web sichtbar.*
-- [ ] Termin in der App löschen. *Im Web weg.*
-- [ ] Termin im Web anlegen, ändern, löschen. *App zeigt alles nach dem nächsten Abgleich (Pull-to-Refresh oder Intervall).*
-- [ ] Erinnerung: Termin in ca. 10 Minuten mit Erinnerung 5 Minuten vorher. *Benachrichtigung kommt auf die Minute genau, auch bei gesperrtem Bildschirm.*
-- [ ] Offline ändern: Flugmodus, Termin ändern, Flugmodus aus. *Änderung wird danach hochgeladen und steht im Web.*
-- [ ] Konflikt: Termin in der App offline ändern, denselben im Webkalender anders ändern, Netz an. *App meldet den Konflikt, keine Änderung geht still verloren.*
-- [ ] Serie: Einzelnen Termin einer Serie in der App ändern. *Im Web nur dieser Termin geändert, Rest unverändert.*
-- [ ] Geteilter Kalender (von Testkonto 2 nur lesen geteilt). *In der App sichtbar, Bearbeiten gesperrt.*
-- [ ] Update-Prüfung ausschalten (Einstellungen). *Es gehen keine Anfragen an GitHub, App meldet kein Update.*
-- [ ] Abmelden. *App-Passwort ist in Nextcloud widerrufen, lokale Daten weg.*
+Stufe 1:
+
+- [ ] 1. Anmeldung mit Login Flow v2: Serveradresse eingeben, Browser öffnet, zustimmen. *Konto ist angemeldet, in Nextcloud unter Sicherheit steht ein neues Gerät.* (Server: Der Servercheck nutzt App-Passwörter und prüft Login Flow nicht; die Antwort hinter dem Proxy ist offen.)
+- [ ] 2. Anmeldung mit Zwei-Faktor (TOTP) am Testkonto. *Anmeldung klappt nach dem zweiten Faktor, kein Passwort-Dialog in der App.*
+- [ ] 3. Erster Abgleich. *Alle Kalender und Termine erscheinen, Farben und Namen wie im Web, Dauer plausibel, kein Fehlerhinweis. Gelöschte Kalender aus dem Papierkorb erscheinen nicht.* (Server: Kalenderliste und sync-collection bestätigt.)
+- [ ] 4. Termin in der App anlegen. *Erscheint im Webkalender mit gleicher Zeit und Titel.* (Server: PUT mit `If-None-Match: *` bestätigt.)
+- [ ] 5. Termin in der App ändern. *Änderung im Web sichtbar.* (Server: PUT mit `If-Match` bestätigt.)
+- [ ] 6. Termin in der App löschen. *Im Web weg.*
+- [ ] 7. Termin im Web anlegen, ändern, löschen. *App zeigt alles nach dem nächsten Abgleich (Pull-to-Refresh oder Intervall).* (Server: Delta mit Löschungen bestätigt.)
+- [ ] 8. Erinnerung: Termin in ca. 10 Minuten mit Erinnerung 5 Minuten vorher. *Benachrichtigung kommt auf die Minute genau, auch bei gesperrtem Bildschirm.*
+- [ ] 9. Offline ändern: Flugmodus, Termin ändern, Flugmodus aus. *Änderung wird danach hochgeladen und steht im Web.*
+- [ ] 10. Konflikt: Termin in der App offline ändern, denselben im Webkalender anders ändern, Netz an. *App meldet den Konflikt, keine Änderung geht still verloren.* (Server: Ein falscher `If-Match` gibt 412, das ist die Grundlage.)
+- [ ] 11. Serie: Einzelnen Termin einer Serie in der App ändern. *Im Web nur dieser Termin geändert, Rest unverändert.* (Server: Serie mit Ausnahme und zwei Erinnerungen kommt verlustfrei zurück.)
+- [ ] 12. Geteilter Kalender (von Testkonto 2 nur lesen geteilt). *In der App sichtbar mit dem Namen ohne Anhang "(Besitzer)" und mit "Geteilt von ...", Bearbeiten gesperrt.* (Server: Rechte `oc:read-only`, kein Schreiben, Binden, Entbinden bestätigt.)
+- [ ] 13. Update-Prüfung ausschalten (Einstellungen). *Es gehen keine Anfragen an GitHub, App meldet kein Update.*
+- [ ] 14. Abmelden. *App-Passwort ist in Nextcloud widerrufen, lokale Daten weg.*
+- [ ] 15. Neu: App-Passwort in Nextcloud widerrufen, während die App angemeldet ist (KO-04). *Nach dem nächsten Abgleich meldet die App "Anmeldung abgelehnt" und bietet die erneute Anmeldung an; lokale Daten bleiben bis dahin erhalten.* (Der Servercheck prüft den echten 401 nach Widerruf nicht.)
+
+Stufe 2 (neu):
+
+- [ ] 16. Kalender anlegen, umbenennen, löschen in der App (KA-04 bis KA-06). *Im Webkalender erscheint, wechselt und verschwindet er; er liegt danach im Papierkorb. Ein Kalender mit dem Namen eines gerade gelöschten gibt eine verständliche Meldung (der Server antwortet 405, weil der Papierkorb den Namen hält).* (Server: MKCALENDAR 201, PROPPATCH 207, DELETE bestätigt.)
+- [ ] 17. Kalender freigeben an Testkonto 2 (FR-01, FR-02): erst nur lesen, dann lesen und schreiben, dann entfernen; außerdem Gruppe suchen und freigeben. *Testkonto 2 sieht den Kalender mit den passenden Rechten; Entfernen nimmt ihn wieder weg; Nutzer und Gruppen erscheinen in der Suche.* (Server: Freigabe, Rechte, Entfernen und Principal-Suche bestätigt, Gruppenfreigabe von Hand.)
+- [ ] 18. Abonnement hinzufügen (FR-04, FR-05) mit einem öffentlichen Feiertags-Feed. *Es erscheint als Abo, schreibgeschützt; die Termine kommen erst, wenn der Server den Feed abgeholt hat.* (Server: Anlegen und Lesen bestätigt, Befüllung durch den Hintergrundjob offen.)
+- [ ] 19. Termin mit Teilnehmern, Einladung und Antwort (TN-01 bis TN-03) mit zwei Konten mit Mailadresse und freigeschalteter Planung. *Einladung kommt beim Empfänger an, die Antwort beim Organisator, Entfernen sendet eine Absage.* (Server: nicht geprüft, b15 offen.)
+- [ ] 20. Änderungsbenachrichtigung (ER-08, ER-09): Glocke an einem mit Testkonto 1 geteilten Kalender einschalten, Testkonto 2 ändert, legt an, löscht einen Termin. *Meldung auf dem Telefon mit Kalender und Termin; eigene Änderungen melden nichts; mehr als 5 Änderungen werden eine Sammelmeldung.* (Server: Activity-Felder bestätigt; abgeschnittene Sammeleinträge des Servers sind clientseitig nicht behebbar.)
+- [ ] 21. Widgets (WI-01 bis WI-04): Monats- und Wochen-Widget platzieren, Termin ändern, Mitternacht abwarten, Widget antippen. *Widget aktualisiert sich, Blättern setzt sich um Mitternacht zurück, Tippen öffnet Tag oder Termin.*
+- [ ] 22. Termin teilen, duplizieren, Farbe und Sichtbarkeit (TE-05, TE-06, TE-09, TE-10), Suche (SU-01). *Android-Teilen gibt eine gültige .ics, die Kopie landet im Standardkalender, die Terminfarbe erscheint im Webkalender, ein als privat markierter Termin ist für Testkonto 2 im geteilten Kalender nicht lesbar.*
+- [ ] 23. Sprache (DA-04): Systemsprache oder Sprache für diese App auf Englisch stellen. *Alle Texte, Widgets und Erinnerungen englisch, 12/24 Stunden folgt dem Gerät.*
 
 ## 5. Nach dem Lauf
 
 - Ergebniszeilen und Fehlschläge an den Orchestrator geben.
 - `servercheck/recorded/` durchsehen: Kein Klarname, keine Adresse, kein fremder Termininhalt. Erst dann daraus Regressionstests bauen und committen.
 - App-Passwörter der Testkonten in Nextcloud widerrufen, wenn der Test vorbei ist.
+
+## 6. Ergebnis des ersten Laufs (09.12.2026)
+
+Lauf ohne Konfigurationsdatei: alle Prüfungen sauber übersprungen, Hinweis gedruckt. Lauf mit Konfiguration (zwei Testkonten, `allowWrite=true`, `allowScheduling=false`, öffentlicher Feiertags-Feed als Abo): 24 OK, b15 übersprungen, `[cleanup]` OK, keine Reste auf dem Server. Server: Nextcloud 35.0.3 hinter einem Reverse-Proxy (openresty).
+
+**Beantwortet (Server, `docs/architektur.md` 14.2):**
+
+- **Kalender anlegen, ändern, löschen:** MKCALENDAR 201, PROPPATCH 207. Ein Kalender mit dem Namen eines gelöschten gibt 405, weil der Papierkorb die Adresse hält; gelöschte Kalender stehen weiter in der Home-Liste mit `nc:deleted-at` (die App filtert sie in `CalendarParsing`). Endgültig löscht `DELETE` mit dem Header `X-NC-CalDAV-No-Trashbin: 1` (204).
+- **PUT und Bedingungen:** `If-None-Match: *` gibt 201 mit sauberem ETag-Header, ein zweites Anlegen 412. Ein falscher `If-Match` gibt 412, `If-Match: ""` ebenfalls 412. **Ein leerer `If-Match`-Header wird vom Server ignoriert (Überschreiben ohne Prüfung!)**; die App sendet ihn nie (Wächter `sendable()`).
+- **ETag hinter dem Proxy:** Der Proxy komprimiert GET-Antworten und hängt `-gzip` oder `-zstd` an den ETag-Header; solche ETags lehnt `EtagRules` ab, und als `If-Match` geben sie 412. Abhilfe: GET mit `Accept-Encoding: identity` (b4 jetzt OK). Die ETags in PROPFIND (`getetag`), `sync-collection` und `calendar-multiget` sind immer sauber. Die App entpackt gzip selbst (auch `x-gzip`) und lehnt andere Kodierungen ab.
+- **sync-collection:** Erstabgleich und Delta mit Löschungen funktionieren. Serie mit Ausnahme und zwei VALARMs kommen verlustfrei zurück (TE-13).
+- **Freigaben:** POST der Freigabe 200; `oc:invite` nennt Principal, `common-name` und `oc:read` oder `oc:read-write`. Empfänger mit Lesen: kein Schreiben, Binden, Entbinden, `oc:read-only` = 1. Empfänger mit Lesen und Schreiben: Schreiben, Binden, Entbinden, ein leeres `oc:read-only`-Element (die App liest es als `false`). Der Empfänger sieht die geteilte Kopie als Anzeigename "<Name> (<Anzeigename des Besitzers>)" mit der Adresse `<Slug>_shared_by_<Besitzer>`; die App entfernt den Anhang bei fremden Kalendern (die Oberfläche zeigt "Geteilt von ..."). Entscheidung des Projektinhabers: Gleiche Namen eigener und geteilter Kalender bleiben in Benachrichtigungen und Konfliktliste mehrdeutig (akzeptiert). Freigabe entfernen funktioniert; eine Freigabe an einen unbekannten Nutzer gibt 200 und wird still übergangen. Gruppenfreigabe (`principal:principals/groups/<Gruppe>`) funktioniert (von Hand mit der Testgruppe geprüft, nicht von der Suite): erscheint in `oc:invite` mit `common-name`, Mitglieder sehen sie nur lesend; direkt Lesen und Schreiben plus Gruppenfreigabe ergibt Lesen und Schreiben. Die Principal-Suche findet Nutzer und Gruppen (`calendar-user-type` GROUP), das Feld `email-address` ist leer. `nc:owner-displayname` im Namensraum der Nextcloud stimmt.
+- **Activity-API** (OCS v2, Filter `calendar`): Felder `activity_id`, `app`, `type` (`calendar` oder `calendar_event`), `user` (Urheber), `subject`, `subject_rich`, `message(_rich)`, `object_type`, `object_id`, `objects`, `link`, `icon`, `datetime`. **Nicht vorhanden:** `affecteduser`, `subject_id`, `*_self`, Kalenderadresse. Rich-Parameter `event` und `calendar`, in zusammengefassten Einträgen nummeriert (`event1`, `calendar1` ...); `event` = {id = UID, name, link}, `calendar` = {id numerisch, name = Name des Besitzers}. Eigene Änderungen nur über `user` gleich der eigenen Benutzer-ID (die App nimmt sie aus dem `current-user-principal`, nicht aus dem Login-Namen). Beim Empfänger erscheinen die Änderungen des Besitzers und umgekehrt. Zusammengefasste Einträge kann der Server abschneiden (UIDs hinter der Grenze fehlen): clientseitig nicht behebbar, die App meldet dann im Zweifel (fail-open). Der Servertext "Sie haben hat den Kalender ... aktualisiert" ist ein Fehler von Nextcloud, nicht der App.
+- **Abonnements:** MKCOL mit `cs:subscribed` gibt 201, das Abo steht als Abo mit `cs:source` in der Liste; mit `X-NC-CalDAV-Webcal-Caching: On` ist es als schreibgeschützter Kalender mit Sync-Token lesbar, sync-collection 207.
+- **Ratenbegrenzung:** Der Server antwortet nach etwa 10 angelegten Kalendern oder Abos je Stunde mit 429. Der Servercheck sollte höchstens ein- bis zweimal je Stunde laufen.
+
+**Offen (nach dem Lauf):**
+
+- **Abo-Termine aus dem Server-Zwischenspeicher:** Technik bestätigt, Befüllung durch den Server noch nicht beobachtet. Der Server füllte den Zwischenspeicher in keinem der Läufe (zwei öffentliche Feiertags-Feeds, je rund 10 Minuten Wartezeit; im Endlauf 0 Termine nach 30 Sekunden). Vermutlich laufen die Hintergrundjobs (Cron) des Servers nicht oder er kann externe Feeds nicht abrufen. Der Projektinhaber prüft den Modus der Hintergrundjobs. `SubscriptionPolicy.STRATEGY` bleibt `SERVER_CACHE`: Die Technik funktioniert, und `LIST_ONLY` würde auch keine Termine zeigen, weil das Abrufen auf dem Gerät (SE-03) nicht gebaut ist.
+- **Einladungen und Planung (b15):** nicht geprüft (keine Mails erlaubt, Testkonten ohne Mailadresse). Betrifft TN-01, TN-03 und ER-09 für Einladungen.
+- **Widerruf des App-Passworts (KO-03, KO-04, KO-06, "Server Nr. 3"):** nicht Teil des Servercheck; deckt die Handprüfung Nr. 14 und Nr. 15 ab.
+- Login Flow v2 hinter dem Proxy, Zwei-Faktor, Pünktlichkeit, alles auf dem Gerät: Handprüfungen Abschnitt 4.
+- Erinnerungen pro Nutzer in geteilten Kalendern mit drei Nutzern (ER-11, ER-12), `x-nc-scheduling: false` beim Import (Server Nr. 9, 10 in 14.2): nicht geprüft.
+- Anonymisierte echte ICS-Dateien aus anderen Programmen (Outlook mit Windows-Zone): nicht geprüft.
