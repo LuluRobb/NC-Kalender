@@ -68,6 +68,9 @@ class FakeDavServer : DavClient {
     /** Outcomes the next PUTs return without storing anything (for 409 and the like). */
     private val putOutcomes = ArrayDeque<PutOutcome>()
 
+    /** Outcomes the next DELETEs return without deleting anything (a 412 whose cause is not worth a real second writer). */
+    private val deleteOutcomes = ArrayDeque<DeleteOutcome>()
+
     /** PUT stores the object but answers without a usable ETag (7.5 step 3.3, `Stored(null)`). */
     var putReturnsNoEtag = false
 
@@ -86,6 +89,10 @@ class FakeDavServer : DavClient {
 
     fun scriptPut(outcome: PutOutcome) {
         putOutcomes.addLast(outcome)
+    }
+
+    fun scriptDelete(outcome: DeleteOutcome, times: Int = 1) {
+        repeat(times) { deleteOutcomes.addLast(outcome) }
     }
 
     /** The next [call] takes effect at the server and then fails (the answer is lost). */
@@ -273,6 +280,7 @@ class FakeDavServer : DavClient {
 
     override suspend fun delete(href: String, etag: String): DavResult<DeleteOutcome> {
         begin("delete", href)?.let { return it }
+        deleteOutcomes.removeFirstOrNull()?.let { return DavResult.Ok(it) }
         val calendar = owner(href) ?: return DavResult.Failed(RemoteFailure.NotFound)
         val outcome = calendar.deleteFromClient(href, etag)
         lostAnswers["delete"]?.removeFirstOrNull()?.let { return DavResult.Failed(it) }

@@ -15,6 +15,7 @@ import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.remote.dav.PutOutcome
+import de.lulurobb.nckalender.remote.dav.DeleteOutcome as RemoteDeleteOutcome
 import de.lulurobb.nckalender.remote.dav.RemoteRights
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 import kotlinx.coroutines.flow.first
@@ -285,21 +286,35 @@ class SyncUploadTest {
     }
 
     @Test
-    fun `M4 a tombstone without ETag whose object cannot be parsed is dropped without a DELETE`() = runTest {
+    fun `M4 a tombstone without ETag whose object cannot be parsed is bounded and ends REJECTED, never dropped silently`() = runTest {
         withUploadSync { s ->
-            s.tombstoneWithoutEtag()
+            val id = s.tombstoneWithoutEtag()
             s.work.put("a.ics", "this is not an iCalendar text")
 
-            s.run()
+            // The second notice is the download's: it cannot read the object either.
+            s.assertBoundedUntilRejected(id, rejectNotices = 2)
+        }
+    }
 
-            assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is gone")
-            assertTrue(s.work.has("a.ics"), "the unverifiable object stays")
+    @Test
+    fun `M4 a tombstone without ETag whose object carries no UID is counted, not dropped and not deleted`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.work.put("a.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:No uid\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, report.outcome)
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
+            assertNotNull(s.local("a.ics"), "the tombstone is not dropped")
             assertEquals(0, s.server.callCount("delete"))
+            assertTrue(s.work.has("a.ics"))
         }
     }
 
     /** Runs until the tombstone is REJECTED: four runs keep it (attempts counted), the fifth rejects it with a notice. */
-    private suspend fun SyncEnv.assertBoundedUntilRejected(id: ObjectId) {
+    private suspend fun SyncEnv.assertBoundedUntilRejected(id: ObjectId, waiting: String? = null, rejectNotices: Int = 1) {
         for (attempt in 1..4) {
             val report = run()
             assertEquals(SyncOutcome.PARTIAL, report.outcome)
@@ -307,11 +322,13 @@ class SyncUploadTest {
             assertEquals(attempt.toLong(), attempts(id), "attempt $attempt is counted")
             assertNotNull(local("a.ics"), "the tombstone is kept")
             assertEquals(ObjectState.PENDING, state("a.ics"))
+            if (waiting != null) assertFalse(work.has("$waiting.ics"), "$waiting waits behind the tombstone while attempts 1-4 run")
         }
         val fifth = run()
         assertEquals(1, fifth.newRejected)
         assertEquals(ObjectState.REJECTED, state("a.ics"))
-        assertEquals(NoticeKind.OBJECT_REJECTED.name, notices().single().kind)
+        if (waiting != null) assertTrue(work.has("$waiting.ics"), "after the rejection the next item is uploaded")
+        assertEquals(rejectNotices, notices().count { it.kind == NoticeKind.OBJECT_REJECTED.name })
         assertTrue(work.has("a.ics"), "nothing was deleted at the server")
         assertEquals(0, server.callCount("delete"))
         assertEquals(0, server.callCount("objectEtags"), "never a listing of the whole calendar")
@@ -364,6 +381,123 @@ class SyncUploadTest {
             assertTrue(s.work.has("a.ics"))
             assertNotNull(s.local("a.ics"), "the tombstone is not dropped")
             assertEquals(1L, s.attempts(id), "the attempt is counted")
+        }
+    }
+
+    @Test
+    fun `M4 a second queued item waits behind a failing tombstone and is uploaded after it is REJECTED`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.newLocal("b")
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.ServerError(500), times = 50)
+
+            s.assertBoundedUntilRejected(id, waiting = "b")
+        }
+    }
+
+    @Test
+    fun `M4 offline and 401 on the multiget of a tombstone still end the run and count nothing`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.newLocal("b")
+            s.auth.outcome = AuthRejectionOutcome.MARKED_INVALID
+            val failures = listOf(RemoteFailure.Unreachable to SyncOutcome.OFFLINE, RemoteFailure.AuthInvalid to SyncOutcome.AUTH_INVALID)
+            for ((failure, outcome) in failures) {
+                s.server.failOn("multiget:${s.work.href}", failure)
+                val report = s.run()
+                assertEquals(outcome, report.outcome, failure.toString())
+                assertEquals(0L, s.attempts(id), "nothing is counted")
+                assertEquals(ObjectState.PENDING, s.state("a.ics"))
+                assertFalse(s.work.has("b.ics"))
+            }
+            assertEquals(0, s.server.callCount("delete"))
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag whose calendar is gone (REPORT 404) is removed`() = runTest {
+        withUploadSync { s ->
+            s.tombstoneWithoutEtag()
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.NotFound)
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.SUCCESS, report.outcome)
+            assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is gone")
+            assertEquals(0, s.server.callCount("delete"))
+            assertEquals(0, s.notices().size)
+        }
+    }
+
+    @Test
+    fun `M4 a 403 on the REPORT of a tombstone is bounded and never reaches the write revocation`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.work.rights = RemoteRights.NONE
+            s.server.listingStaleRights = true
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.Forbidden, times = 50)
+
+            s.assertBoundedUntilRejected(id)
+
+            assertEquals(403, s.local("a.ics")!!.reject_status?.toInt())
+            assertEquals(0, s.server.callCount("calendarRights"), "a read says nothing about the write rights")
+            assertTrue(s.row().can_modify, "the calendar rights are untouched")
+            assertEquals(listOf(NoticeKind.OBJECT_REJECTED.name), s.notices().map { it.kind })
+        }
+    }
+
+    @Test
+    fun `M4 a client error on the REPORT of a tombstone is bounded, not rejected at once`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.Rejected(400), times = 50)
+
+            s.assertBoundedUntilRejected(id)
+
+            assertEquals(400, s.local("a.ics")!!.reject_status?.toInt())
+        }
+    }
+
+    @Test
+    fun `M4 a DELETE with 412 followed by an unreadable GET is bounded and ends REJECTED`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            // The multiget shows the object, then it is replaced by text that cannot be read before our DELETE arrives.
+            s.server.onCall = { call -> if (call == "delete") s.work.put("a.ics", "this is not an iCalendar text") }
+
+            val first = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, first.outcome)
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
+            assertEquals(1, s.server.callCount("get"), "the text was read back after the 412")
+            s.server.onCall = {}
+            for (attempt in 2..4) {
+                assertEquals(SyncOutcome.PARTIAL, s.run().outcome)
+                assertEquals(attempt.toLong(), s.attempts(id))
+            }
+            assertEquals(1, s.run().newRejected)
+            assertEquals(ObjectState.REJECTED, s.state("a.ics"))
+            assertTrue(s.work.has("a.ics"), "nothing was deleted at the server")
+        }
+    }
+
+    @Test
+    fun `M4 a DELETE with 412 followed by a failing GET with a protocol problem is counted, it does not abort the run`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.newLocal("b")
+            // The DELETE answers 412 (the object changed in between), the read-back then fails (too large, bad encoding).
+            s.server.scriptDelete(RemoteDeleteOutcome.PreconditionFailed)
+            s.server.failOn("get:${s.work.hrefOf("a.ics")}", RemoteFailure.Protocol("too_large"))
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, report.outcome, "a run level abort would be FAILED")
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
+            assertNotNull(s.local("a.ics"), "the tombstone is not dropped")
+            assertTrue(s.work.has("a.ics"), "nothing was deleted at the server")
+            assertFalse(s.work.has("b.ics"), "the order is kept")
         }
     }
 

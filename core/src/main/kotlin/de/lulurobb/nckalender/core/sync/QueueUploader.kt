@@ -43,6 +43,13 @@ import de.lulurobb.nckalender.store.db.NextOps
  * that the phase ends and the order stays; 507 ends the phase without counting (problem STORAGE_FULL). Object level: 400,
  * 405, 409 (other), 413, 415, 422 reject the object at once, a 403 does so unless the calendar rights say that write access
  * is gone (then the waiting changes are given up as in 7.5 step 2); a rejected object never blocks the rest.
+ *
+ * **Tombstones (delete).** With an ETag the DELETE is sent with it. Without one, one multiget of the href is read first and
+ * the UID is checked: ours is deleted with the ETag of that same answer, a foreign non-empty UID or a missing object drops
+ * the tombstone without a DELETE. Reads that give no answer (unparseable text, empty UID, no usable ETag, 403, 4xx, 5xx, a
+ * document problem) count one attempt like a server error: the fifth makes the object REJECTED with a notice and the queue
+ * behind it goes on. Only the failures that end the run (offline, certificate, 401, 429, 503) abort. The write-rights
+ * check (WriteRevocation) is never entered from a read.
  */
 class QueueUploader(
     private val store: LocalStore,
@@ -283,10 +290,10 @@ class QueueUploader(
             // that is sent belong to the same content (an edit by another device in between gives 412, never a lost version).
             val calendar = calendars.selectCalendarById(item.row.calendar_id).executeAsOneOrNull() ?: return Next.Continue
             return when (val result = dav.multiget(calendar.href, listOf(item.row.href))) {
-                // A run-level failure of this single read is no reason to end every upload run for good: it counts like a
-                // server error (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with a notice). Offline, 401 and the like still end the run.
-                is DavResult.Failed ->
-                    if (result.failure is RemoteFailure.Protocol) transientFailure(item, STATUS_UNREADABLE) else failure(item, result.failure)
+                // This REPORT only reads. Its failures are no verdict on the write rights or on the object: 404 (the collection
+                // is gone) means nothing of ours is there; only offline, 401 and the like end the run; everything else counts
+                // one attempt (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with a notice).
+                is DavResult.Failed -> readFailure(item, result.failure)
                 is DavResult.Ok -> when (val entry = result.value.firstOrNull()) {
                     is MultigetEntry.Found -> deleteIfOurs(item, entry.value)
                     // Same meaning as a 404 on the GET: the server has nothing of ours under this address.
@@ -299,10 +306,10 @@ class QueueUploader(
         }
 
         private suspend fun deleteIfOurs(item: Item, fetched: FetchedObject): Next {
-            val server = readServerText(fetched.ics, reader)
-                // The text cannot be parsed, so its UID cannot be verified: nothing provably ours is there. The tombstone is
-                // removed without a DELETE (a foreign or damaged object is never deleted on a guess).
-                ?: return removeTombstone(item)
+            // The text cannot be parsed or carries no UID: nothing is known about what is there. The tombstone is neither dropped
+            // (the event could come back) nor deleted on a guess. The attempt is counted: the fifth makes the object REJECTED.
+            val server = readServerText(fetched.ics, reader)?.takeIf { it.uid.isNotEmpty() }
+                ?: return transientFailure(item, STATUS_UNREADABLE)
             // Someone else's object under this address: nothing of ours to delete.
             if (server.uid != item.row.uid) return removeTombstone(item)
             // Ours, but no usable ETag (proxy suffix): never drop the tombstone silently, the event would come back. Bounded retry.
@@ -315,16 +322,32 @@ class QueueUploader(
                 is DavResult.Failed -> failure(item, result.failure)
                 is DavResult.Ok -> when (result.value) {
                     DeleteOutcome.Deleted, DeleteOutcome.NotFound -> removeTombstone(item)
-                    DeleteOutcome.PreconditionFailed ->
-                        dav.get(item.row.href).then(item) { fetched ->
+                    // The object changed. Read it back; this GET only reads, so its failures are handled like those of the multiget.
+                    DeleteOutcome.PreconditionFailed -> when (val read = dav.get(item.row.href)) {
+                        is DavResult.Failed -> readFailure(item, read.failure)
+                        is DavResult.Ok -> {
+                            val fetched = read.value
                             val server = fetched?.let { readServerText(it.ics, reader) }
                             when {
                                 fetched == null -> removeTombstone(item)
-                                server == null -> Next.Continue
+                                // Unreadable text: the conflict cannot be shown. Counted, so that it ends REJECTED, not in a silent loop.
+                                server == null -> transientFailure(item, STATUS_UNREADABLE)
                                 else -> conflict(item, ConflictKind.MODIFIED_ON_SERVER, server.text, fetched.etag)
                             }
                         }
+                    }
                 }
+            }
+
+        /** A failure of a request that only reads (REPORT or GET before or after a DELETE), see [processDelete]. */
+        private fun readFailure(item: Item, failure: RemoteFailure): Next =
+            when {
+                failure == RemoteFailure.NotFound -> removeTombstone(item)
+                failure.endsRun() -> Next.Abort(failure)
+                failure is RemoteFailure.ServerError -> transientFailure(item, failure.status)
+                failure is RemoteFailure.Rejected -> transientFailure(item, failure.status)
+                failure == RemoteFailure.Forbidden -> transientFailure(item, 403)
+                else -> transientFailure(item, STATUS_UNREADABLE)
             }
 
         private fun removeTombstone(item: Item): Next {
