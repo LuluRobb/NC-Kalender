@@ -1,13 +1,10 @@
 package de.lulurobb.nckalender.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,8 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
-import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -98,7 +94,14 @@ fun NcButton(
             .background(shownContainer)
             .then(if (shownBorder != null) Modifier.border(1.dp, shownBorder, shape) else Modifier)
             .ncFocusRing(shape, if (style == NcButtonStyle.Filled) colors.label else colors.accent)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                // The ripple takes the text colour: the default (label) is nearly invisible on the accent fill.
+                indication = ripple(color = shownContent),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = horizontalPadding, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -146,7 +149,7 @@ fun NcTextButton(
 }
 
 /**
- * An icon button: 48 touch target, 24 icon, a round state layer of 40 while pressed (DESIGN 4). [tint] is the
+ * An icon button: 48 touch target, 24 icon, a round ripple of 40 while pressed (DESIGN 4). [tint] is the
  * label colour of the second level; in bars the caller passes the label colour. Keyboard focus shows a ring.
  */
 @Composable
@@ -160,13 +163,6 @@ fun NcIconButton(
     filled: Boolean = false,
 ) {
     val colors = NcTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val layer by animateColorAsState(
-        targetValue = if (pressed) colors.press else Color.Transparent,
-        animationSpec = tween(NcMotion.DUR_1),
-        label = "iconButtonPress",
-    )
     Box(
         modifier = modifier
             .size(NcTheme.dimens.touchTarget)
@@ -174,8 +170,8 @@ fun NcIconButton(
             .clip(NcShapes.circle)
             .ncFocusRing(NcShapes.circle)
             .clickable(
-                interactionSource = interaction,
-                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = NcTheme.dimens.iconButtonState / 2),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -185,8 +181,7 @@ fun NcIconButton(
         Box(
             modifier = Modifier
                 .size(NcTheme.dimens.iconButtonState)
-                .then(if (filled) Modifier.background(colors.fill2, NcShapes.circle) else Modifier)
-                .background(layer, NcShapes.circle),
+                .then(if (filled) Modifier.background(colors.fill2, NcShapes.circle) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             NcIcon(icon, contentDescription, tint = tint)
@@ -210,7 +205,12 @@ fun NcFab(
             .clip(NcShapes.fab)
             .background(colors.accentFill)
             .ncFocusRing(NcShapes.fab, colors.label)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = colors.onAccent),
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         NcIcon(icon, contentDescription, tint = colors.onAccent)

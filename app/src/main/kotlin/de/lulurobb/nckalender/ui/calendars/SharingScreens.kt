@@ -1,5 +1,8 @@
 package de.lulurobb.nckalender.ui.calendars
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -274,11 +278,13 @@ private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Uni
         }
         // S2-5 review m5: a team or e-mail share is only changeable in the web calendar, so it has no rights chip.
         if (share.type == ShareeType.OTHER) return@Row
+        // The 48 dp row is the touch target; the ripple is drawn on the 32 dp chip inside it, clipped to the chip shape.
+        val chipInteraction = remember { MutableInteractionSource() }
         Row(
             Modifier
                 .heightIn(min = 48.dp)
                 .ncFocusRing(NcShapes.chip)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onAccess)
+                .clickable(interactionSource = chipInteraction, indication = null, enabled = enabled, role = Role.Button, onClick = onAccess)
                 .semantics { contentDescription = chipDescription }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -287,6 +293,8 @@ private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Uni
             Row(
                 Modifier
                     .heightIn(min = NcTheme.dimens.chip)
+                    .clip(NcShapes.chip)
+                    .indication(chipInteraction, ripple())
                     .border(1.dp, colors.outline, NcShapes.chip)
                     .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

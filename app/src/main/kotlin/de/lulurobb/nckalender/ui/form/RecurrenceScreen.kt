@@ -1,5 +1,9 @@
 package de.lulurobb.nckalender.ui.form
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -233,7 +237,14 @@ private fun WeekdayCircles(selected: Set<DayOfWeek>, texts: EventTexts, onToggle
                 Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle(day) })
+                    // A round ripple on the circle instead of a rectangle over the whole 48 dp cell.
+                    .toggleable(
+                        value = on,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(bounded = false, radius = 20.dp),
+                        role = Role.Checkbox,
+                        onValueChange = { onToggle(day) },
+                    )
                     .semantics { contentDescription = name },
                 contentAlignment = Alignment.Center,
             ) {
@@ -379,26 +390,39 @@ private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onSt
 @Composable
 private fun StepButton(@DrawableRes icon: Int, description: String, enabled: Boolean, onStep: () -> Unit) {
     val current by rememberUpdatedState(onStep)
+    // The gesture below is hand made, so it reports the press to the interaction source itself for the ripple.
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .size(width = 48.dp, height = 48.dp)
             .clip(NcShapes.circle)
+            .indication(interaction, ripple(bounded = false, radius = 20.dp))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 coroutineScope {
                     val scope = this
                     awaitEachGesture {
-                        awaitFirstDown()
-                        current()
-                        val repeating = scope.launch {
-                            delay(REPEAT_DELAY_MILLIS)
-                            while (true) {
-                                current()
-                                delay(REPEAT_INTERVAL_MILLIS)
+                        val down = awaitFirstDown()
+                        val press = PressInteraction.Press(down.position)
+                        interaction.tryEmit(press)
+                        var released = false
+                        try {
+                            current()
+                            val repeating = scope.launch {
+                                delay(REPEAT_DELAY_MILLIS)
+                                while (true) {
+                                    current()
+                                    delay(REPEAT_INTERVAL_MILLIS)
+                                }
                             }
+                            try {
+                                released = waitForUpOrCancellation() != null
+                            } finally {
+                                repeating.cancel()
+                            }
+                        } finally {
+                            interaction.tryEmit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
                         }
-                        waitForUpOrCancellation()
-                        repeating.cancel()
                     }
                 }
             }

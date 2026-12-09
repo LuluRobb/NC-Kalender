@@ -5,9 +5,11 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
@@ -34,7 +36,8 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
  * The app theme (9.3): the NC tokens through [NcTheme], a derived Material 3 colour scheme so that Material
- * building blocks (cursor, progress) match, and the press state layer as the indication of every `clickable`.
+ * building blocks (cursor, progress) match, and the Material ripple as the press feedback of every `clickable`
+ * (the pressed layer has the alpha of the `press` token, no layer for focus: the focus ring shows it).
  *
  * @param dark light or dark, from the setting via [isDarkTheme]
  * @param accentTones the system accent, null = default blue
@@ -52,14 +55,16 @@ fun NcTheme(
 ) {
     val colors = remember(dark, accentTones) { NcColors.of(dark, AccentPalette.derive(dark, accentTones)) }
     val typography = remember { NcTypography() }
-    val indication = remember(colors.press) { PressIndication(colors.press) }
+    val ripple = remember(colors.press) {
+        RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0f, focusedAlpha = 0f, hoveredAlpha = 0f, pressedAlpha = colors.press.alpha))
+    }
     MaterialTheme(colorScheme = remember(colors) { materialColorScheme(colors) }) {
         CompositionLocalProvider(
             LocalNcColors provides colors,
             LocalNcTypography provides typography,
             LocalBarMaterial provides barMaterial,
             LocalReducedMotion provides reducedMotion,
-            LocalIndication provides indication,
+            LocalRippleConfiguration provides ripple,
             LocalContentColor provides colors.label,
         ) {
             ProvideTextStyle(typography.body, content)

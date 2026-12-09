@@ -1,5 +1,9 @@
 package de.lulurobb.nckalender.ui.components
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.indication
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -7,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -54,7 +57,7 @@ import de.lulurobb.nckalender.viewlogic.color.ColorMath
  * The Android switch of DESIGN 4: 52 x 32. Off: track `fill-2` with a 2 px `outline` ring and a 16 dp `outline`
  * knob. On: track `accent-fill`, white 24 dp knob. The knob moves in 200 ms (`ease-out`) with `graphicsLayer`
  * (translation and scale), never through layout (DESIGN 2: no animating of width, height or position). While pressed a
- * round state layer of 40 dp shows behind the knob. [onCheckedChange] null makes it a pure display: put it in a row
+ * round ripple of 40 dp shows around the knob. [onCheckedChange] null makes it a pure display: put it in a row
  * that is `toggleable` (see [NcSwitchRow]), which then owns the semantics.
  */
 @Composable
@@ -71,7 +74,6 @@ fun NcSwitch(
         label = "switch",
     )
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val track = if (checked) colors.accentFill else colors.fill2
     Box(
         modifier = modifier
@@ -100,18 +102,6 @@ fun NcSwitch(
                 .background(track)
                 .then(if (checked) Modifier else Modifier.border(2.dp, colors.outline, NcShapes.capsule)),
         ) {
-            if (pressed) {
-                // State layer: 40 dp circle centred on the knob (knob centre: 16 + 16 * progress from the left).
-                Box(
-                    Modifier
-                        .size(NcTheme.dimens.iconButtonState)
-                        .graphicsLayer {
-                            translationX = (16f + 16f * progress).dp.toPx() - 20.dp.toPx()
-                            translationY = 16.dp.toPx() - 20.dp.toPx()
-                        }
-                        .background(colors.press, NcShapes.circle),
-                )
-            }
             Box(
                 Modifier
                     .size(24.dp)
@@ -125,6 +115,17 @@ fun NcSwitch(
                         translationY = (8f - 4f * progress).dp.toPx()
                     }
                     .background(if (checked) Color.White else colors.outline, NcShapes.circle),
+            )
+        }
+        if (onCheckedChange != null) {
+            // The ripple follows the knob: an unbounded 20 dp circle in a box outside the clip of the track (knob centre:
+            // 16 + 16 * progress from the left). The toggle above takes the touch (indication = null), this box only shows it.
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset(x = (16f + 16f * progress).dp.roundToPx() - 20.dp.roundToPx(), y = 0) }
+                    .size(NcTheme.dimens.iconButtonState)
+                    .indication(interaction, ripple(bounded = false, radius = 20.dp)),
             )
         }
     }
@@ -279,10 +280,27 @@ private fun ChipFrame(
     dot: Color? = null,
 ) {
     val colors = NcTheme.colors
+    // The ripple takes the content colour of a selected chip: the default (label) is weak on the accent container.
+    val interaction = remember { MutableInteractionSource() }
+    val rippleIndication = ripple(color = if (selected) selectedContent else Color.Unspecified)
     val action = if (multiSelect) {
-        Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+        Modifier.toggleable(
+            value = selected,
+            interactionSource = interaction,
+            indication = rippleIndication,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onValueChange = { onClick() },
+        )
     } else {
-        Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interaction,
+            indication = rippleIndication,
+            enabled = enabled,
+            role = Role.RadioButton,
+            onClick = onClick,
+        )
     }
     Row(
         modifier = modifier

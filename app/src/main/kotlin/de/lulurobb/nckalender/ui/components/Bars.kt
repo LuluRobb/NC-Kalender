@@ -1,10 +1,12 @@
 package de.lulurobb.nckalender.ui.components
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.indication
+import androidx.compose.ui.draw.clip
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -233,7 +234,6 @@ fun navigationBarHeight(): Dp = NcTheme.dimens.navBar + WindowInsets.navigationB
 private fun NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = NcTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -251,14 +251,10 @@ private fun NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit, mo
         Box(
             Modifier
                 .size(NcTheme.dimens.navIndicatorWidth, NcTheme.dimens.navIndicatorHeight)
-                .background(
-                    when {
-                        selected -> colors.accentSoft
-                        pressed -> colors.press
-                        else -> Color.Transparent
-                    },
-                    NcShapes.fab,
-                ),
+                // The ripple lives on the indicator pill (the item itself takes the touch, indication = null above).
+                .clip(NcShapes.fab)
+                .indication(interaction, ripple())
+                .background(if (selected) colors.accentSoft else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             NcIcon(item.icon, contentDescription = null, tint = if (selected) colors.accentInk else colors.label2)

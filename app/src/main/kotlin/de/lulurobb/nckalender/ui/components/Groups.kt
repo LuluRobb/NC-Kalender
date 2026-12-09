@@ -69,7 +69,7 @@ fun NcSeparator(modifier: Modifier = Modifier) {
 /**
  * A row of a group (DESIGN 4): at least 56 high (72 with a [subtitle]), 16 at the sides, an optional 24 dp
  * [icon] in `label-2` ([iconTint] `danger` for a destructive row) with 16 to the text, [trailing] at the end. [onClick] makes the row tappable with the press
- * state layer.
+ * ripple.
  */
 @Composable
 fun NcListRow(

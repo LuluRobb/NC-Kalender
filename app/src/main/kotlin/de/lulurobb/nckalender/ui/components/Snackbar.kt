@@ -1,5 +1,8 @@
 package de.lulurobb.nckalender.ui.components
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -81,7 +84,13 @@ fun NcSnackbar(
                     .alpha(if (actionEnabled) 1f else DISABLED_ALPHA)
                     .clip(NcShapes.capsule)
                     .ncFocusRing(NcShapes.capsule, colors.inverseAccent)
-                    .clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = colors.inverseAccent),
+                        enabled = actionEnabled,
+                        role = Role.Button,
+                        onClick = onAction,
+                    )
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

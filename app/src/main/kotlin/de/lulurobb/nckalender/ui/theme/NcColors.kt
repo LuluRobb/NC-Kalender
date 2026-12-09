@@ -41,7 +41,7 @@ data class NcColors(
     val fill: Color,
     val fill2: Color,
     val fill3: Color,
-    /** State layer while pressing (100 ms, no ripple). */
+    /** Alpha of the ripple while pressing (10 % light, 12 % dark); the ripple colour is the content colour. */
     val press: Color,
     val accent: Color,
     val accentFill: Color,
