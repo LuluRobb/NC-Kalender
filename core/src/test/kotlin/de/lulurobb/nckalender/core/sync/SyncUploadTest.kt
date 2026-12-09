@@ -575,6 +575,91 @@ class SyncUploadTest {
         }
     }
 
+    /** Four runs keep the object (an attempt each, the queue behind it waits), the fifth rejects it, then the next item goes on. */
+    private suspend fun SyncEnv.assertReadBackBounded(id: ObjectId, name: String, waiting: String) {
+        for (attempt in 1..4) {
+            val report = run()
+            assertEquals(SyncOutcome.PARTIAL, report.outcome, "attempt $attempt is no run level abort")
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(attempt.toLong(), attempts(id), "attempt $attempt is counted")
+            assertEquals(ObjectState.PENDING, state("$name.ics"))
+            assertFalse(work.has("$waiting.ics"), "$waiting waits behind $name")
+        }
+        val fifth = run()
+        assertEquals(1, fifth.newRejected)
+        assertEquals(ObjectState.REJECTED, state("$name.ics"))
+        assertTrue(work.has("$waiting.ics"), "after the rejection the next item is uploaded")
+        assertEquals(1, notices().count { it.kind == NoticeKind.OBJECT_REJECTED.name })
+    }
+
+    @Test
+    fun `7-5 a Protocol failure on the read back after a PUT without ETag is bounded and does not block the queue`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.newLocal("b")
+            // The PUT of a answers "stored" without an ETag in each of the five runs (b is sent normally after the rejection).
+            repeat(5) { s.server.scriptPut(PutOutcome.Stored(null)) }
+            s.server.failOn("get:${s.work.hrefOf("a.ics")}", RemoteFailure.Protocol("too_large"), times = 50)
+
+            s.assertReadBackBounded(id, "a", "b")
+        }
+    }
+
+    @Test
+    fun `7-5 a Protocol failure on the read back after a 412 on a PUT is bounded and does not block the queue`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            s.work.put("e.ics", event("e", "Original"))
+            s.run()
+            val id = s.localId("e.ics")
+            s.store.applyLocalEdit(id, event("e", "Mine"), ObjectDerived(), s.clock.now())
+            s.newLocal("b")
+            // The PUT of e answers 412 in each of the five runs (the object changed in between), the read-back then fails (encoding).
+            repeat(5) { s.server.scriptPut(PutOutcome.PreconditionFailed) }
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Protocol("encoding"), times = 50)
+
+            s.assertReadBackBounded(id, "e", "b")
+        }
+    }
+
+    @Test
+    fun `IM-04 a Protocol failure on the read of the address a 409 names is counted and does not abort the run`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            s.work.put("other.ics", event("same", "On the server"))
+            s.run()
+            val id = s.store.insertLocalObject(s.calendarId(), s.work.hrefOf("mine.ics"), "same", event("same", "Imported"), ObjectDerived(), s.clock.now())
+            s.newLocal("b")
+            s.server.scriptPut(PutOutcome.UidConflict(s.work.hrefOf("other.ics")))
+            s.store.removeObject(s.localId("other.ics"))
+            s.server.failOn("get:${s.work.hrefOf("other.ics")}", RemoteFailure.Protocol("truncated"))
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, report.outcome, "a run level abort would be FAILED")
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
+            assertEquals(ObjectState.PENDING, s.state("mine.ics"))
+            assertFalse(s.work.has("b.ics"), "the order is kept")
+        }
+    }
+
+    @Test
+    fun `offline on the read back after a PUT still ends the run and counts nothing`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.server.putReturnsNoEtag = true
+            s.server.failOn("get:${s.work.hrefOf("a.ics")}", RemoteFailure.Unreachable)
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.OFFLINE, report.outcome)
+            assertEquals(0L, s.attempts(id))
+        }
+    }
+
     // ---- 409 (7.5 step 3.5) ----
 
     @Test

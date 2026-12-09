@@ -42,7 +42,8 @@ import de.lulurobb.nckalender.store.db.NextOps
  * run ends. Upload phase: 500, 502, 504 and the like count one attempt for the object, five attempts make it REJECTED, below
  * that the phase ends and the order stays; 507 ends the phase without counting (problem STORAGE_FULL). Object level: 400,
  * 405, 409 (other), 413, 415, 422 reject the object at once, a 403 does so unless the calendar rights say that write access
- * is gone (then the waiting changes are given up as in 7.5 step 2); a rejected object never blocks the rest.
+ * is gone (then the waiting changes are given up as in 7.5 step 2); a rejected object never blocks the rest. A document problem
+ * of the read-back after a PUT (GET too large, bad encoding, truncated) counts one attempt like a 500, it is no run level failure.
  *
  * **Tombstones (delete).** With an ETag the DELETE is sent with it. Without one, one multiget of the href is read first and
  * the UID is checked: ours is deleted with the ETag of that same answer, a foreign non-empty UID or a missing object drops
@@ -370,10 +371,17 @@ class QueueUploader(
             return Next.Continue
         }
 
+        /**
+         * The read-back (GET) after a PUT: a document problem of this one object (too large, bad encoding, truncated) is no
+         * reason to end every upload run for good. It counts one attempt (the fifth makes the object REJECTED with a notice,
+         * the queue behind it goes on). Every other failure is handled as for the PUT itself, so offline, 401 and the like
+         * still end the run.
+         */
         private suspend inline fun <T> DavResult<T>.then(item: Item, onOk: (T) -> Next): Next =
             when (this) {
                 is DavResult.Ok -> onOk(value)
-                is DavResult.Failed -> failure(item, failure)
+                is DavResult.Failed ->
+                    if (failure is RemoteFailure.Protocol) transientFailure(item, STATUS_UNREADABLE) else failure(item, failure)
             }
 
         private suspend fun failure(item: Item, failure: RemoteFailure): Next =
