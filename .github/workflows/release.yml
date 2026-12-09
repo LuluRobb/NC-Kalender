@@ -36,9 +36,11 @@ env:
 # Releases run one after another, a running release is never cancelled. GitHub keeps only
 # one waiting run per group, though: when a third push arrives while one release runs and
 # another run waits, the waiting run is cancelled and replaced by the newest. The commit of
-# the cancelled run gets no release of its own. That is harmless: the release is named by
-# the base version, so the newest commit publishes it ("Check version" of that run sees the
-# version as new). A cancelled run can also be started again with "Re-run" if needed.
+# the cancelled run gets no release of its own. That only matters when its base version was
+# bumped and the newer commit did not bump it again: the newer run then publishes that
+# version under its own commit. When the cancelled run carried a bump that is lost this way,
+# the version has to be bumped again with the next push, as for any release. A cancelled
+# run can also be started again with "Re-run" if needed.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -46,7 +48,7 @@ concurrency:
 jobs:
   # Fails fast when the base version is already released or lower than the last release.
   # Re-running the release of the same commit is allowed. Needs the tag list of the repo
-  # (git ls-remote), which works with the default read access of the checkout.
+  # (git ls-remote), which works anonymously because the repository is public.
   version:
     name: Check version
     runs-on: ubuntu-latest
@@ -60,11 +62,19 @@ jobs:
           # The token is not needed after the checkout and stays out of .git/config.
           persist-credentials: false
 
-      # The checkout keeps no token (persist-credentials: false); the repository is public, so
-      # git ls-remote needs none.
+      # The checkout keeps no token (persist-credentials: false); git ls-remote works
+      # anonymously because the repository is public. The tags are read into a variable first:
+      # in a pipe a failing git ls-remote would give the script an empty list, and the version
+      # check would pass without any tag to compare with.
       - name: Check that the base version is new
         id: check
-        run: git ls-remote --tags origin | bash .github/scripts/check-release-version.sh app/build.gradle.kts
+        run: |
+          set -euo pipefail
+          tags=$(git ls-remote --tags origin)
+          if [ -z "$tags" ]; then
+            echo "::notice::No tags in the repository yet"
+          fi
+          bash .github/scripts/check-release-version.sh app/build.gradle.kts <<< "$tags"
 
   test:
     name: Test
@@ -309,6 +319,8 @@ jobs:
           # already points to this commit (re-run). An existing release is therefore updated
           # in place and never deleted: its page, notes and tag stay as they are.
           if exists "repos/$GH_REPO/releases/tags/$tag"; then
+            # Not atomic: --clobber removes the old APK before the new one is complete. A failed
+            # upload leaves the release without an APK until a re-run; the step fails visibly.
             gh release upload "$tag" "$apk" --clobber
             # Keep exactly one APK: delete every asset except the new one.
             assets=$(gh release view "$tag" --json assets --jq '.assets[].name')

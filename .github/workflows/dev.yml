@@ -305,6 +305,9 @@ jobs:
           done
 
           if exists "repos/$GH_REPO/releases/tags/dev"; then
+            # Not atomic: --clobber removes an old asset of the same name before the new one is
+            # complete. A failed upload leaves the release without this APK until a re-run; the
+            # step fails visibly.
             gh release upload dev "dist/$APK_NAME" --clobber
             # Keep exactly one APK: delete every asset except the new one.
             assets=$(gh release view dev --json assets --jq '.assets[].name')
