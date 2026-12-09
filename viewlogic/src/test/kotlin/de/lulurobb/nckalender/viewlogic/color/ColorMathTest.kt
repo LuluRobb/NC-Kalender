@@ -30,14 +30,26 @@ class ColorMathTest {
     }
 
     @Test
-    fun `DA-06 the ink is the better of the two over the whole colour cube and never below 4,1 to 1`() {
-        val steps = listOf(0, 32, 64, 96, 128, 160, 192, 224, 255)
-        for (r in steps) for (g in steps) for (b in steps) {
+    fun `DA-06 the ink has at least 4,5 to 1 over the whole colour cube in steps of 5`() {
+        for (r in 0..255 step 5) for (g in 0..255 step 5) for (b in 0..255 step 5) {
             val color = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-            val chosen = ColorMath.contrastRatio(ColorMath.inkFor(color), color)
-            val other = ColorMath.contrastRatio(if (ColorMath.inkFor(color) == ColorMath.INK_LIGHT) ColorMath.INK_DARK else ColorMath.INK_LIGHT, color)
-            assertTrue(chosen >= other, "rgb($r,$g,$b)")
-            assertTrue(chosen >= 4.1, "rgb($r,$g,$b) has contrast $chosen")
+            val ink = ColorMath.inkFor(color)
+            val chosen = ColorMath.contrastRatio(ink, color)
+            assertTrue(chosen >= 4.5, "rgb($r,$g,$b) has contrast $chosen")
+            if (ink != ColorMath.INK_BLACK) {
+                val other = ColorMath.contrastRatio(if (ink == ColorMath.INK_LIGHT) ColorMath.INK_DARK else ColorMath.INK_LIGHT, color)
+                assertTrue(chosen >= other, "rgb($r,$g,$b)")
+            }
+        }
+    }
+
+    @Test
+    fun `DA-06 the tie band between white and dark ink gives black`() {
+        // Mid-tone colours: the better of white and #1C1C1E stays below 4.5 to 1, black reaches it.
+        for (color in listOf(0xFF7A7A7A.toInt(), 0xFF7C7C7C.toInt(), 0xFF808080.toInt())) {
+            val better = maxOf(ColorMath.contrastRatio(ColorMath.INK_LIGHT, color), ColorMath.contrastRatio(ColorMath.INK_DARK, color))
+            assertTrue(better < 4.5, "precondition: $better")
+            assertEquals(ColorMath.INK_BLACK, ColorMath.inkFor(color))
         }
     }
 

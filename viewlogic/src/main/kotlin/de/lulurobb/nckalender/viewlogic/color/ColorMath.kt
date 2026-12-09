@@ -12,6 +12,12 @@ object ColorMath {
     /** Text colour on light backgrounds (`#1C1C1E`). */
     const val INK_DARK: Int = 0xFF1C1C1E.toInt()
 
+    /** Pure black: the text colour where neither white nor [INK_DARK] reaches 4.5:1 (mid-tone colours). */
+    const val INK_BLACK: Int = 0xFF000000.toInt()
+
+    /** Minimum contrast of the text on an event fill (WCAG AA for normal text). */
+    private const val MIN_INK_CONTRAST: Double = 4.5
+
     /** Share of the surface colour mixed into past events (AN-15, DESIGN 3.1). */
     const val PAST_FADE: Double = 0.35
 
@@ -33,11 +39,17 @@ object ColorMath {
 
     /**
      * The text colour for an event filled with [background] (DA-06): white or `#1C1C1E`, whichever has the
-     * better contrast, white on a tie. Like `inkFor()` of the click-dummy. The contrast is at least 4.1:1 for any
-     * colour and 4.5:1 or better on all palette colours ([CalendarPalette]).
+     * better contrast, white on a tie. If even the better of the two stays below 4.5:1 (mid-tone colours, the worst
+     * case is about 4.1:1) the text is black ([INK_BLACK]). So the contrast is at least 4.5:1 for every colour, and
+     * the results on all palette colours ([CalendarPalette]) are the same as with the plain two-way choice.
      */
-    fun inkFor(background: Int): Int =
-        if (contrastRatio(INK_LIGHT, background) >= contrastRatio(INK_DARK, background)) INK_LIGHT else INK_DARK
+    fun inkFor(background: Int): Int {
+        val light = contrastRatio(INK_LIGHT, background)
+        val dark = contrastRatio(INK_DARK, background)
+        val best = if (light >= dark) INK_LIGHT else INK_DARK
+        if (maxOf(light, dark) >= MIN_INK_CONTRAST) return best
+        return INK_BLACK
+    }
 
     /** Linear mix in sRGB of all four channels: [fraction] 0 gives [from], 1 gives [to]. */
     fun mix(from: Int, to: Int, fraction: Double): Int {
