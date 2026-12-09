@@ -8,10 +8,15 @@ import kotlin.test.assertTrue
 class CalendarNamesTest {
 
     @Test
-    fun `a calendar is the same by name, also when the local copy still carries the owner suffix`() {
+    fun `a calendar is the same only by exact name`() {
         assertTrue(CalendarNames.sameCalendar("Family", "Family"))
-        assertTrue(CalendarNames.sameCalendar("Family (Anna Example)", "Family"))
-        assertTrue(CalendarNames.sameCalendar("Family (Owner) (Anna Example)", "Family (Owner)"))
+        assertTrue(CalendarNames.sameCalendar("Family (Owner)", "Family (Owner)"))
+    }
+
+    @Test
+    fun `an own calendar with a bracket group is not mistaken for another calendar`() {
+        assertFalse(CalendarNames.sameCalendar("Work (Other)", "Work"))
+        assertFalse(CalendarNames.sameCalendar("Family (Anna Example)", "Family"))
     }
 
     @Test

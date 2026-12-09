@@ -21,7 +21,7 @@ import java.time.format.DateTimeParseException
  * @property atMillis the time of the entry (`datetime`), epoch milliseconds; null if missing or unreadable.
  * @property actorId the user who made the change (`user`, else the rich parameter `actor`), null if unknown.
  * @property actorName the display name of the actor from the rich parameters, null if the server sends none.
- * @property eventUids the UIDs of all events of the entry (rich parameters `event`, `event1`, ... or `object`, `object1`, ..., field `id`), empty if unknown.
+ * @property eventUids the UIDs of all events of the entry (rich parameters `event`, `event1`, ..., or `object`, `object1`, ... only if there is no event parameter, field `id`), empty if unknown.
  * @property eventName the title of the first event as the server shows it.
  * @property calendarId the numeric id of the first calendar parameter, null if not sent.
  * @property calendarNames the names of all calendar parameters (`calendar`, `calendar1`, ...), empty if not sent.
@@ -59,7 +59,8 @@ class ActivityEntry(
             val id = (o["activity_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return null
             val rich = ((o["subject_rich"] as? JsonArray)?.getOrNull(1) as? JsonObject)
             val actor = rich?.objectOrNull("actor")
-            val events = rich?.numbered(EVENT_KEY).orEmpty()
+            // object* is only the fallback of older servers: it is read when the entry has no event* parameter at all.
+            val events = rich?.numbered(EVENT_KEY).orEmpty().ifEmpty { rich?.numbered(OBJECT_KEY).orEmpty() }
             val calendars = rich?.numbered(CALENDAR_KEY).orEmpty()
             return ActivityEntry(
                 id = id,
@@ -74,7 +75,8 @@ class ActivityEntry(
         }
 
         /** Parameter names of the events and calendars: the plain name or the name with a number (aggregated entries, single updates). */
-        private val EVENT_KEY = Regex("""(?:event|object)(\d*)""")
+        private val EVENT_KEY = Regex("""event(\d*)""")
+        private val OBJECT_KEY = Regex("""object(\d*)""")
         private val CALENDAR_KEY = Regex("""calendar(\d*)""")
 
         /** The object parameters whose name matches [key], plain name first, then by number. */

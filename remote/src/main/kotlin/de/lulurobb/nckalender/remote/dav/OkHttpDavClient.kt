@@ -333,16 +333,18 @@ internal class OkHttpDavClient(
             .header("Accept-Encoding", "identity")
             .header(DavClient.WEBCAL_CACHING_HEADER, "On").build()
         client.perform(request) { response ->
-            val encoding = response.header("Content-Encoding")?.trim()?.lowercase()
+            // All Content-Encoding lines joined: a list of codings ("gzip, br") or a repeated header never counts as plain gzip.
+            val encoding = response.headers("Content-Encoding").joinToString(",").trim().lowercase().ifEmpty { null }
+            val gzip = encoding == "gzip" || encoding == "x-gzip"
             when {
                 response.code == 404 -> DavResult.Ok(null)
                 response.code != 200 -> DavResult.Failed(
                     if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response),
                 )
                 response.body.contentLength() > DavClient.MAX_OBJECT_BYTES -> failed(ProtocolIssue.TOO_LARGE)
-                encoding != null && encoding != "identity" && encoding != "gzip" -> failed(ProtocolIssue.ENCODING)
+                encoding != null && encoding != "identity" && !gzip -> failed(ProtocolIssue.ENCODING)
                 else -> {
-                    val body = if (encoding == "gzip") {
+                    val body = if (gzip) {
                         GZIPInputStream(response.body.byteStream()).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
                     } else {
                         response.peekBody(DavClient.MAX_OBJECT_BYTES + 1).bytes()

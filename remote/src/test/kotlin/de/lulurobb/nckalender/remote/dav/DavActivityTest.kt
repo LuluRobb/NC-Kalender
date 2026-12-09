@@ -168,6 +168,22 @@ class DavActivityTest {
     }
 
     @Test
+    fun `event parameters win over object parameters, object is only the fallback`() = runBlocking {
+        TestServer().use { server ->
+            val both = """{"object":{"id":"uid-old","name":"Old"},"event":{"id":"uid-new","name":"New"},"object1":{"id":"uid-old1"}}"""
+            server.enqueue(200, envelope(realEntry(7, "bob", both)), "Content-Type" to "application/json")
+            val entry = davClient(server).calendarActivity(50).okValue().single()
+            assertEquals(listOf("uid-new"), entry.eventUids)
+            assertEquals("New", entry.eventName)
+        }
+        TestServer().use { server ->
+            val onlyObjects = """{"object1":{"id":"uid-b","name":"B"},"object":{"id":"uid-a","name":"A"}}"""
+            server.enqueue(200, envelope(realEntry(8, "bob", onlyObjects)), "Content-Type" to "application/json")
+            assertEquals(listOf("uid-a", "uid-b"), davClient(server).calendarActivity(50).okValue().single().eventUids)
+        }
+    }
+
+    @Test
     fun `204 and 304 are an empty stream`() = runBlocking {
         for (code in listOf(204, 304)) {
             TestServer().use { server ->

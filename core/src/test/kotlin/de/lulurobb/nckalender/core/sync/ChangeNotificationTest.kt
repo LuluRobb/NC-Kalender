@@ -241,11 +241,11 @@ class ChangeNotificationTest {
     }
 
     @Test
-    fun `an aggregated entry with numbered events matches each of its UIDs, the shared copy name matches the owner's name`() {
+    fun `an aggregated entry with numbered events matches each of its UIDs, the stored name of a shared copy matches the owner's name`() {
         val at = java.time.Instant.parse("2026-01-15T10:30:00Z").toEpochMilli()
         fun change(uid: String, n: Long) = DetectedChange(de.lulurobb.nckalender.model.ObjectId(n), uid, ChangeKind.CHANGED, "T$uid", null, "")
         val batch = CalendarChanges(
-            de.lulurobb.nckalender.model.CalendarId(1), "Family (Anna Example)", "/remote.php/dav/calendars/user/family_shared_by_anna/",
+            de.lulurobb.nckalender.model.CalendarId(1), "Family", "/remote.php/dav/calendars/user/family_shared_by_anna/",
             java.time.Instant.parse("2026-01-15T10:00:00Z"), listOf(change("a", 1), change("b", 2), change("c", 3)),
         )
         val aggregated = ActivityEntry(5, at, "anna", "Anna Example", listOf("a", "b"), "Ta", "7", listOf("Family"))

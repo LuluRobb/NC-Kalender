@@ -18,10 +18,9 @@ object CalendarNames {
     }
 
     /**
-     * True if a calendar stored as [localName] is the one the server calls [serverName] (for example in an Activity entry). The
-     * local name may still carry the owner suffix of a shared copy (stored before the suffix was removed), so a trailing
-     * bracket group after the server's name counts as the same calendar.
+     * True if a calendar stored as [localName] is the one the server calls [serverName] (for example in an Activity entry).
+     * Exact match only: shared copies are stored without the owner suffix (see [stripOwnerSuffix]), and a prefix rule would
+     * confuse an own calendar `Work (Other)` with `Work`.
      */
-    fun sameCalendar(localName: String, serverName: String): Boolean =
-        localName == serverName || (localName.startsWith("$serverName (") && localName.endsWith(")"))
+    fun sameCalendar(localName: String, serverName: String): Boolean = localName == serverName
 }
