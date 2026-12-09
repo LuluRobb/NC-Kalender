@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
@@ -65,6 +67,75 @@ fun NcTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    NcTextFieldFrame(modifier, label, placeholder, error, note, singleLine, enabled, trailing, isEmpty = value.isEmpty()) { fieldModifier, interaction, textStyle, decorationBox ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(NcTheme.colors.accent),
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 4,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            interactionSource = interaction,
+            decorationBox = decorationBox,
+        )
+    }
+}
+
+/**
+ * The same field with a [TextFieldValue]: the caller sees and sets the selection too, so a text that is changed while typing
+ * (filtered, upper-cased) can keep the cursor where it belongs. Everything else is as for the [String] overload.
+ */
+@Composable
+fun NcTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    error: String? = null,
+    note: String? = null,
+    singleLine: Boolean = true,
+    enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    NcTextFieldFrame(modifier, label, placeholder, error, note, singleLine, enabled, trailing, isEmpty = value.text.isEmpty()) { fieldModifier, interaction, textStyle, decorationBox ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(NcTheme.colors.accent),
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 4,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            interactionSource = interaction,
+            decorationBox = decorationBox,
+        )
+    }
+}
+
+/** Label, field frame, error and note of [NcTextField]; [input] puts the matching `BasicTextField` into the frame. */
+@Composable
+private fun NcTextFieldFrame(
+    modifier: Modifier,
+    label: String?,
+    placeholder: String?,
+    error: String?,
+    note: String?,
+    singleLine: Boolean,
+    enabled: Boolean,
+    trailing: (@Composable () -> Unit)?,
+    isEmpty: Boolean,
+    input: @Composable (Modifier, MutableInteractionSource, TextStyle, @Composable (@Composable () -> Unit) -> Unit) -> Unit,
+) {
     val colors = NcTheme.colors
     val type = NcTheme.type
     val interaction = remember { MutableInteractionSource() }
@@ -88,10 +159,8 @@ fun NcTextField(
                     .clearAndSetSemantics { },
             )
         }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
+        input(
+            Modifier
                 .fillMaxWidth()
                 .alpha(if (enabled) 1f else DISABLED_ALPHA)
                 .background(colors.group, NcShapes.field)
@@ -100,33 +169,26 @@ fun NcTextField(
                     if (label != null) contentDescription = label
                     if (error != null) semanticsError(error)
                 },
-            enabled = enabled,
-            textStyle = type.body.copy(color = if (hasError) colors.danger else colors.label),
-            cursorBrush = SolidColor(colors.accent),
-            singleLine = singleLine,
-            minLines = if (singleLine) 1 else 4,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            interactionSource = interaction,
-            decorationBox = { inner ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = if (singleLine) NcTheme.dimens.field else NcTheme.dimens.fieldMultiline)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
-                ) {
-                    Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                        if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = type.body, color = colors.label3, maxLines = 1)
-                        }
-                        inner()
+            interaction,
+            type.body.copy(color = if (hasError) colors.danger else colors.label),
+        ) { inner ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (singleLine) NcTheme.dimens.field else NcTheme.dimens.fieldMultiline)
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+                    if (isEmpty && placeholder != null) {
+                        Text(placeholder, style = type.body, color = colors.label3, maxLines = 1)
                     }
-                    if (trailing != null) Box(Modifier.align(Alignment.CenterVertically)) { trailing() }
+                    inner()
                 }
-            },
-        )
+                if (trailing != null) Box(Modifier.align(Alignment.CenterVertically)) { trailing() }
+            }
+        }
         if (error != null) {
             Text(
                 error,

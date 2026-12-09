@@ -394,6 +394,24 @@ class CalendarAdminModelTest {
     }
 
     @Test
+    fun `a cancellation right after a single call leaves no pending colour`() = withModel { e ->
+        val job = kotlinx.coroutines.Job(backgroundScope.coroutineContext[kotlinx.coroutines.Job])
+        val cancelling = object : AppPlatform by e.platform {
+            override suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult {
+                val result = e.platform.setCalendarServerColor(id, color)
+                job.cancel()
+                return result
+            }
+        }
+        val model = CalendarAdminModel(cancelling, e.controller, kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + job))
+
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5])
+
+        assertFalse(model.busy.value)
+        assertTrue(model.pendingColors.value.isEmpty())
+    }
+
+    @Test
     fun `a pick on a calendar without colour change does nothing`() = withModel { e ->
         e.platform.calendars.value = e.platform.calendars.value + testCalendar(4, "Geburtstage", readOnly = true)
         for (id in listOf(4L, 99L)) {

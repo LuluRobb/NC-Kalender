@@ -49,7 +49,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -96,15 +98,11 @@ data class ColorPickerState(val hue: Float, val saturation: Float, val value: Fl
     fun withValue(newValue: Float): ColorPickerState = fromSliders(hue, saturation, newValue.coerceIn(0f, 1f))
 
     /**
-     * The user typed or pasted [text] into the hex field: only hex digits and a `#` at the first place stay, upper case (the
-     * length does not change by that, so the cursor stays where it is). More than 6 digits, for example a pasted `#RRGGBBAA`,
-     * are cut to the first 6, so the text is at most 7 characters.
+     * The user typed or pasted [text] into the hex field: only hex digits and a `#` at the first place stay, upper case. More
+     * than 6 digits, for example a pasted `#RRGGBBAA`, are cut to the first 6, so the text is at most 7 characters.
      */
     fun withHex(text: String): ColorPickerState {
-        val kept = text.filter { it == '#' || it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-        val hash = kept.startsWith("#")
-        val digits = kept.filter { it != '#' }.take(HEX_DIGITS)
-        val clean = ((if (hash) "#" else "") + digits).uppercase(java.util.Locale.ROOT)
+        val clean = cleanHex(text)
         val parsed = ColorHsv.parseHex(clean) ?: return copy(hex = clean)
         val hsv = ColorHsv.toHsv(parsed)
         val grey = hsv[1] == 0f
@@ -123,8 +121,19 @@ data class ColorPickerState(val hue: Float, val saturation: Float, val value: Fl
         const val MAX_HUE = 360f
         const val HEX_DIGITS = 6
 
-        /** Length of a complete `#RRGGBB`: the hex field shows its error from this length on. */
-        const val HEX_COMPLETE = 7
+        /** [text] as the hex field keeps it (see [withHex]). The rules work on the beginning of the text, so a prefix of the input stays a prefix. */
+        fun cleanHex(text: String): String {
+            val kept = text.filter { it == '#' || it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+            val digits = kept.filter { it != '#' }.take(HEX_DIGITS)
+            return ((if (kept.startsWith("#")) "#" else "") + digits).uppercase(java.util.Locale.ROOT)
+        }
+
+        /**
+         * Where a cursor at [cursor] of the typed [text] stands in the cleaned text: after the characters of the part before
+         * it that were kept (a dropped character before the cursor moves it one place to the left).
+         */
+        fun cleanCursor(text: String, cursor: Int): Int =
+            cleanHex(text.substring(0, cursor.coerceIn(0, text.length))).length.coerceAtMost(cleanHex(text).length)
 
         fun of(argb: Int): ColorPickerState {
             val hsv = ColorHsv.toHsv(argb)
@@ -220,6 +229,13 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
     val focus = LocalFocusManager.current
     // The error shows at 7 characters, or once the field was left or Done was pressed while the text is invalid.
     var hexTouched by rememberSaveable { mutableStateOf(false) }
+    // The text field value (with the cursor) follows the state; it is set again when a slider changes the hex.
+    var hexField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(state.hex, TextRange(state.hex.length))) }
+    fun update(next: ColorPickerState) {
+        state = next
+        if (next.hex != hexField.text) hexField = TextFieldValue(next.hex, TextRange(next.hex.length))
+        if (next.color != null) hexTouched = false
+    }
     val picked = state.color
     NcDialog(
         title = stringResource(R.string.calsettings_color_custom),
@@ -251,7 +267,7 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                 value = state.hue,
                 range = 0f..ColorPickerState.MAX_HUE,
                 track = HUE_STOPS,
-                onChange = { state = state.withHue(it) },
+                onChange = { update(state.withHue(it)) },
             )
             val saturationPercent = (state.saturation * 100f).roundToInt()
             PickerSlider(
@@ -261,7 +277,7 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                 value = state.saturation,
                 range = 0f..1f,
                 track = listOf(Color(ColorHsv.fromHsv(state.hue, 0f, state.value)), Color(ColorHsv.fromHsv(state.hue, 1f, state.value))),
-                onChange = { state = state.withSaturation(it) },
+                onChange = { update(state.withSaturation(it)) },
             )
             val valuePercent = (state.value * 100f).roundToInt()
             PickerSlider(
@@ -271,19 +287,26 @@ internal fun ColorPickerDialog(initial: Int, onPick: (Int) -> Unit, onDismiss: (
                 value = state.value,
                 range = 0f..1f,
                 track = listOf(Color.Black, Color(ColorHsv.fromHsv(state.hue, state.saturation, 1f))),
-                onChange = { state = state.withValue(it) },
+                onChange = { update(state.withValue(it)) },
             )
             NcTextField(
-                value = state.hex,
-                onValueChange = { state = state.withHex(it) },
+                value = hexField,
+                onValueChange = {
+                    val next = state.withHex(it.text)
+                    state = next
+                    hexField = TextFieldValue(
+                        next.hex,
+                        TextRange(ColorPickerState.cleanCursor(it.text, it.selection.start), ColorPickerState.cleanCursor(it.text, it.selection.end)),
+                    )
+                    if (next.color != null) hexTouched = false
+                },
                 label = stringResource(R.string.colorpicker_hex),
                 placeholder = stringResource(R.string.colorpicker_hex_placeholder),
-                error = if (state.hexInvalid && (state.hex.length >= ColorPickerState.HEX_COMPLETE || hexTouched)) {
-                    stringResource(R.string.colorpicker_hex_error)
-                } else {
-                    null
+                error = if (state.hexInvalid && hexTouched) stringResource(R.string.colorpicker_hex_error) else null,
+                modifier = Modifier.onFocusChanged {
+                    // The error waits until the field is left (or Done is pressed); it goes when the field is entered again.
+                    if (it.hasFocus) hexTouched = false else if (state.hexInvalid) hexTouched = true
                 },
-                modifier = Modifier.onFocusChanged { if (!it.hasFocus && state.hexInvalid) hexTouched = true },
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
                     autoCorrectEnabled = false,
@@ -337,21 +360,27 @@ private fun PickerSlider(
                     stateDescription = stateText
                 },
             thumb = {
-                // The same 2 dp accent ring as the other controls while the slider has keyboard focus.
+                // The thumb keeps its size (the travel of the slider stays); the 2 dp accent ring for keyboard focus is drawn around it.
                 Box(
                     Modifier
-                        .size(THUMB + 8.dp)
-                        .then(if (ring) Modifier.border(2.dp, colors.accent, NcShapes.circle) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(THUMB)
-                            .shadow(NcTheme.elevation.el1, NcShapes.circle)
-                            .background(colors.bg, NcShapes.circle)
-                            .border(2.dp, colors.label, NcShapes.circle),
-                    )
-                }
+                        .size(THUMB)
+                        .then(
+                            if (ring) {
+                                Modifier.drawBehind {
+                                    drawCircle(
+                                        colors.accent,
+                                        radius = size.minDimension / 2f + 5.dp.toPx(),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .shadow(NcTheme.elevation.el1, NcShapes.circle)
+                        .background(colors.bg, NcShapes.circle)
+                        .border(2.dp, colors.label, NcShapes.circle),
+                )
             },
             track = {
                 val shape = RoundedCornerShape(TRACK_HEIGHT / 2)

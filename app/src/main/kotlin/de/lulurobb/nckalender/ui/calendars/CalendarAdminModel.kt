@@ -221,6 +221,11 @@ class CalendarAdminModel(
 
     /** What follows a finished colour call: the next change of that calendar, or the prompt on a failure. */
     private fun afterColor(id: CalendarId, color: Int, result: CalendarActionResult) {
+        if (!scope.isActive) {
+            // The scope was cancelled while the call ran: nothing started from here would ever run.
+            resetColorState()
+            return
+        }
         if (result == CalendarActionResult.DONE) {
             // Only a change for the calendar of this call can follow it directly; the others are drained afterwards.
             val next = queuedColors.remove(id)

@@ -100,6 +100,18 @@ class ColorPickerStateTest {
     }
 
     @Test
+    fun `the cursor follows the characters that were kept`() {
+        // Typed "#12Z|34" (cursor behind the Z, which is dropped): the cursor stands behind "#12".
+        assertEquals(3, ColorPickerState.cleanCursor("#12Z34", 4))
+        assertEquals(3, ColorPickerState.cleanCursor("#12Z34", 3), "before the dropped character")
+        assertEquals(5, ColorPickerState.cleanCursor("#12Z34", 6), "behind everything")
+        assertEquals(2, ColorPickerState.cleanCursor("1#2", 3), "a hash that is not first is dropped")
+        assertEquals("#1B", ColorPickerState.cleanHex("#1b"))
+        assertEquals(7, ColorPickerState.cleanCursor("#12345678", 9), "cut to six digits")
+        assertEquals(0, ColorPickerState.cleanCursor("", 0))
+    }
+
+    @Test
     fun `the confirmed colour is exactly the typed hex`() {
         // The sliders round, the hex does not: 7 digit steps of the sliders would give a neighbour colour.
         for (hex in listOf("#123457", "#FEDCBA", "#010203", "#7F7F80")) {
