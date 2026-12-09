@@ -1460,6 +1460,8 @@ Keine dieser Meldungen enthält Ausnahmetexte, Adressen oder Termininhalte (SE-0
 | "Jetzt synchronisieren" | `runUntilIdle(MANUAL)` im App-Bereich, Ergebnis als Snackbar |
 | Netz kommt zurück (nur im Vordergrund) | `ConnectivityManager.registerDefaultNetworkCallback`, solange eine Activity läuft: Lauf, wenn Änderungen warten oder der letzte Lauf "offline" war (z. B. VPN eingeschaltet) |
 
+**Stand der Umsetzung (AP-26):** Der Start-Auslöser ist `NcPlatform.onAppForeground()`, aufgerufen aus `MainActivity.onStart` (über `NcPlatformAdapter`). Die Methode läuft nur, wenn der letzte Versuch älter als 5 Minuten ist oder Änderungen warten (7.9, Tabelle); schnelles Wechseln zwischen Apps löst keinen Abgleich aus. Die Update-Prüfung beim Start (UP-01, höchstens einmal in 24 Stunden) ist davon getrennt.
+
 **Keine verlorenen Weckrufe (m10):** `request(trigger)` setzt zuerst `rerun = true` (atomar) und startet dann einen Läufer. Der Läufer macht `mutex.withLock { while (rerun.getAndSet(false)) run() }`. Jede Anfrage, die während eines Laufs kommt, wird nach dessen Ende unter derselben Sperre gesehen; eine Anfrage nach der letzten Prüfung startet ihren eigenen Läufer, der auf die Sperre wartet. WorkManager-Worker rufen `runUntilIdle` im selben Prozess auf; `KEEP` verwirft eine doppelte Arbeit, der Merker trägt die Anfrage trotzdem.
 
 Kein Worker wiederholt sich bei "nicht erreichbar" selbst (`Result.success()`), damit Hintergrundarbeit nur im eingestellten Intervall läuft (Abschnitt 16, Akku). `AuthInvalid` beendet ebenfalls ohne Wiederholung.
@@ -1487,6 +1489,8 @@ Sync-Details (SY-10, Einstellungen > Synchronisation): letzter erfolgreicher Syn
 5. Datenbank schließen und über `LocalDataWiper` löschen (`nckalender.db`, `-wal`, `-shm`, `objects/`), Zugangsdaten und Keystore-Schlüssel löschen, laufenden Login löschen, `cacheDir/updates` leeren.
 6. Geräte-Einstellungen (Darstellung, Wochenbeginn, KW, Dauer, Standarderinnerungen, Intervall) bleiben (Annahme 14.1 Nr. 12).
 7. Route wechselt zur Einrichtung.
+
+**Stand der Umsetzung (AP-26):** Der Dialog erscheint immer, auch bei 0 wartenden Änderungen (Abweichung von Schritt 1, Annahme in `PROJEKTSTAND.md` Abschnitt 5); bei Anzahl größer 0 nennt er sie. Nach dem Abmelden und nach einem Fern-Wipe startet die App den Prozess neu: `RestartActivity` (nicht exportiert, `android:process=":restart"`, ohne Oberfläche) startet die Start-Activity und beendet den alten Prozess; bleibt das aus, beendet ein Notfall-Beenden den alten Prozess nach einer Frist (Rückfall). Bleibt das Löschen der lokalen Daten unvollständig, zeigt die App "Erneut versuchen" (`NcPlatform.retryTeardown`).
 
 ### 7.12 Netzwerk und Sicherheit (SE-01 bis SE-03)
 
@@ -1864,6 +1868,15 @@ Liefert Rückgängig selbst einen Konflikt oder eine Abweisung, gelten die norma
 
 **Stand der Umsetzung (AP-15 nach Review):** Das Rückgängig-Fenster ist 10 Sekunden lang (nicht 8 s wie oben), und Rückgängig geht nur, solange der Termin unverändert ist. Speichern im Formular führt gegen den gemerkten Ausgangsstand des Formulars zusammen (`form base`), sodass zwischenzeitliche Änderungen (z. B. durch den Sync) nicht überschrieben werden. Teilen einer Serie und Verschieben in einen anderen Kalender gehen erst, wenn ein Konflikt am Objekt gelöst ist.
 
+### 9.10a Start der App (Stand der Umsetzung, AP-26)
+
+Der Startablauf liegt in `:platform` (`startup/StartupSequence`, `StartController`, `NcPlatform.start`), die Anzeige in `MainActivity` (`StartupGate`, geteilt mit `ExternalEventActivity`).
+
+- **`StartController`** führt den Ablauf genau einmal aus und lässt jeden Aufrufer darauf warten. Ein Aufruf während des Starts wartet auf den laufenden, nie läuft der Ablauf doppelt. Der Lauf hängt am Bereich der Plattform, nicht am Aufrufer. Nach einem Fehler steht der Zustand wieder auf `NotStarted`, der nächste Aufruf beginnt neu ("Erneut versuchen"). In anderen Prozessen als dem Hauptprozess (z. B. `:restart`) startet nichts.
+- **Fehlerbildschirm.** Lässt sich die lokale Datenbank nicht öffnen oder wirft der Start, zeigt `MainActivity` eine Meldung mit "Erneut versuchen" (kein Löschen von Daten). Ebenso bei einem unvollständigen Abmelden oder Wipe (7.11).
+- **`accountLoaded`.** `AppPlatform.accountLoaded` meldet, dass der Konto-Zustand gelesen ist. Bis dahin und bis die Datenbank offen ist zeigt die App nur den Fensterhintergrund; erst danach folgt der erste Bildschirm. So sieht ein angemeldeter Nutzer nie kurz die Serveradresse oder die Anmeldung. Ein ausfallender Konto-Strom zeigt den Fehlerbildschirm.
+- **Sync beim Öffnen** nach 7.9 (`onAppForeground`, nicht Teil des Startablaufs).
+
 ### 9.10 Debug-Galerie
 
 `app/src/debug/kotlin/.../ui/gallery/` mit `GalleryActivity`, `Scenarios.kt`, `FakeData.kt` (nur erfundene Termine, Namen wie "Anna Muster", keine echten Daten), Start per `adb shell am start -n de.lulurobb.nckalender/.ui.gallery.GalleryActivity -e scenario <id> -e theme dark`, dazu Extra `glass off`. Jedes UI-Arbeitspaket ergänzt Szenarien für **jeden** Bildschirm und Zustand, mindestens: Login (leer, Fehler HTTPS, nicht erreichbar, Hinweis nach Remote-Wipe), Warten, Berechtigungen (erlaubt/nicht erlaubt), Arbeitswoche/Woche (leer, normal, Überlappung 3 Spuren, Ganztagsleiste mehrreihig, Entwurf mit Hinweis, Auswahl, nur lesbar, vergangen, Konflikt), Monat (normal, "+N", ausgewählter Tag, heute ausgewählt), Tagesansicht (heute mit Jetzt-Markierung, leerer Tag, mehrtägig, lange Texte), Seitenleiste, Sync-Hinweis (offline mit Zahl, Anmeldung abgelehnt, Konflikt), Detail (normal, nur lesbar, Einladung, nicht hochgeladen, Serie), Formular (neu, bearbeiten, "Nur dieser Termin", Fehler), Wiederholung (alle Arten, benutzerdefiniert), Erinnerungs-Sheet, Serienfrage, Konfliktdialog (geändert, gelöscht), Import (neu, schon vorhanden, mehrere, Fehler), Einstellungen (Wurzel und alle Unterseiten, Sync-Details mit Notizen und abgewiesenen Terminen), Abmelden-Dialog, Updates (verfügbar, Download, nicht eingerichtet), Lizenzen. Querformat-Varianten für Woche, Monat und Formular.
@@ -1894,6 +1907,13 @@ Ablauf:
 "Zum Kalender hinzufügen": `InsertIntentMapper` (`:core`, rein) liest `title`, `description`, `eventLocation`, `beginTime`, `endTime` (Millisekunden), `allDay` (dann Beginn und Ende als UTC-Datum wie im Kalenderspeicher üblich), `rrule` (nur wenn abbildbar). Fehlt das Ende: Beginn plus ES-04; fehlt der Beginn: wie Plus-Button. Öffnet das Formular "Neuer Termin" mit Standarderinnerung; nach dem Speichern zurück zur aufrufenden App.
 
 Import aus der Seitenleiste (IM-05): `ActivityResultContracts.OpenDocument` mit den .ics-Typen und `application/octet-stream`, dann derselbe Ablauf in `MainActivity` (Route `Import`).
+
+**Stand der Umsetzung (AP-24, Review-Korrekturen in 762c337):**
+
+- **Nur `content`-Adressen.** Das Schema `file` ist nicht unterstützt und steht in keinem Intent-Filter (die Tabelle oben nennt es noch). Der Ablauf liest nur die Datei, die der Aufrufer übergibt (`ExternalIntents`, `ImportFiles`).
+- **Grenze und Zeichensatz wie im Kern (6.2):** höchstens 10 MB (`ImportFiles.MAX_BYTES`, gleich `IcsImportSplitter.MAX_BYTES`, nicht 5 MB wie in Schritt 2), UTF-8 mit Rückfall auf windows-1252 (nicht ISO-8859-1) je ungültiger Zeile; Byte-Order-Marken für UTF-8 und UTF-16 werden erkannt.
+- **Eigene Activity.** `ExternalEventActivity` ist exportiert, hat `android:taskAffinity=""` und läuft deshalb in der Aufgabe der aufrufenden App (Zurück führt dorthin). Sie wartet auf den Start der Plattform (`StartupGate`, wie `MainActivity`), läuft auch während einer erneuten Anmeldung weiter und zeigt ohne Konto einen Hinweis, zuerst in NC Kalender anzumelden. Der Aufruf wird nicht gemerkt: Nach der Einrichtung ruft man erneut auf.
+- Ausgeblendete Kalender stehen für Import, neue Termine und Kalenderwechsel nicht zur Auswahl. Die Snackbar nach dem Import nennt übersprungene ältere Fassungen.
 
 ### 10.2 Einstellungen (ES-01 bis ES-06)
 

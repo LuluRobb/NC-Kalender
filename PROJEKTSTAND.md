@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026, früher Nachmittag (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: Pakete bis AP-20 committet, AP-01 bis AP-19b mit Durchsicht-Korrekturen; erste Emulator-Prüfung erledigt; Oberfläche ab AP-21 und Verdrahtung in Arbeit)
+# NC Kalender - Projektstand vom 09.12.2026, abends (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: alle Arbeitspakete AP-01 bis AP-26 committet, mit Durchsicht und Korrekturen, AP-11 zurückgestellt; App an die echten Dienste verdrahtet, Import und Aufrufe von außen vorhanden; zweite Emulator-Prüfung erledigt; Endkontrolle AP-27 läuft, Gerätetests in Korrektur)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -19,6 +19,8 @@
 | 9. Projektgerüst (AP-01) | gebaut, getestet, committet und durchgesehen (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`, Quelltext- und Lizenzprüfung). Die Debug-APK baut mit dem Paketnamen `de.lulurobb.nckalender`, minSdk 33, targetSdk 36 |
 | 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen. Die AVDs anderer Projekte wurden nicht angefasst |
 | 11. Erste Emulator-Prüfung | erledigt am 09.12.2026 auf `nck_api36`: 126 Screenshots der Debug-Galerie (Angabe des Orchestrators, nicht aus einer Commit-Meldung). Urteil: "wirkt wie der Klickdummy und wie eine ruhige Android-App". Die gefundenen Abweichungen sind seitdem behoben (Commits 3aab439 und 934251c): Schichtung der Sheets (jetzt über der Navigationsleiste, immer deckend gemalt), Farbwolken in den durchscheinenden Flächen (keine Sättigungsverstärkung mehr, Seitenleiste und Sheets 94 % / 92 % deckend), fehlende Zeitzeile und Umbruch mitten im Wort in den Wochenblöcken, Einzelheiten an Chipzeile und Feldbeschriftung. Weitere Prüfungen folgen mit der Verdrahtung |
+| 12. Verdrahtung und zweite Emulator-Prüfung | Stand 09.12.2026 abends: alle Arbeitspakete AP-01 bis AP-26 sind committet, jeweils mit unabhängiger Durchsicht und Korrekturen (AP-11 zurückgestellt, Stufe 2). Die App ist an die echten Dienste verdrahtet (Commits c1e5476 und 762c337), Import und Aufrufe anderer Apps ("Mit NC Kalender öffnen", "Zum Kalender hinzufügen") sind vorhanden. Zweite Emulator-Prüfung auf `nck_api36` erledigt: 137 Screenshots hell und 29 dunkel (Angabe des Orchestrators, nicht aus einer Commit-Meldung); der echte Start erreicht im Hoch- und im Querformat die Einrichtung (Serveradresse). Die Design-Durchsicht dieser Screenshots läuft noch |
+| 13. Gerätetests (AP-27) | In Arbeit. Erster Lauf der instrumentierten Tests auf dem Emulator: 10 Fehlschläge, werden behoben. Ergebnis der Gerätetests: wird vom Orchestrator nachgetragen (hier eintragen: Anzahl Tests, Anzahl grün, offene Fehlschläge) |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
 
@@ -73,7 +75,7 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-**Was es pro Modul gibt (Stand der Commits am 09.12.2026 früh nachmittags, jeweils letzte Testzahl aus den Commit-Meldungen, sonst gekennzeichnet):**
+**Was es pro Modul gibt (Stand der Commits am 09.12.2026 abends, jeweils letzte Testzahl aus den Commit-Meldungen, sonst gekennzeichnet):**
 
 | Modul | Inhalt | Tests |
 |---|---|---|
@@ -82,11 +84,11 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 | `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, APK-Download (nur https und GitHub-Hosts), CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 299 (Commit e21fa33) |
 | `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 91 laut letzter Commit-Meldung (aca1be5); ca. 102 laut Zählung des Orchestrators, nicht aus dem Log |
 | `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 (Commit 94384f4) |
-| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 665 laut Commit 4c07435 ("665 Tests im Kern"); der Orchestrator nannte ca. 765, das Log widerspricht, spätere Core-Commits nennen keine Zahl |
-| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18) | 144 (Commit 8c61727) |
-| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Debug-Galerie; Platzhalter-Activity, noch nicht verdrahtet | ca. 350 (nicht aus einer Commit-Meldung, Zählung des Orchestrators) |
+| `:core` | Ports, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen, Sync-Engine mit Herunterladen, Hochladen und Konflikten (AP-13a, AP-13b), Termin-Dienst mit Rückgängig und Import (AP-15), Erinnerungsplanung und Update-Dienst (AP-16) | 665 laut Commit 4c07435 ("665 Tests im Kern"); danach kamen Termin-Dienst, Erinnerungen und Update-Dienst hinzu, spätere Core-Commits nennen keine Zahl: ca. 765 laut Zählung des Orchestrators, nicht aus dem Log |
+| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17), Hintergrund-Sync, genaue Alarme, Erinnerungs-Benachrichtigungen, Update-Installer (AP-18), Fassade `NcPlatform` mit Startablauf, Neustart nach Abmelden und Wipe, Sync beim Öffnen (Verdrahtung, AP-26) | 187 (Commit a6fe684) |
+| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche mit Gesten (AP-19a, AP-19b), Monat und Tagesansicht mit Gesten (AP-20), Anmeldung und Berechtigungen (AP-21), Hauptansicht, Seitenleiste, Konfliktdialog (AP-22), Detail, Formular, Wiederholung (AP-23), Import und Aufrufe von außen (AP-24), Einstellungen (AP-25), Verdrahtung mit `NcPlatformAdapter` (AP-26), Debug-Galerie; `MainActivity` und `ExternalEventActivity` an den echten Diensten | 818 (Commit 762c337) |
 
-Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht zum großen Teil, die Bildschirme ab AP-21 und die Verdrahtung in AP-26 sind in Arbeit bzw. offen).
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App ist verdrahtet und startet auf dem Emulator bis zur Einrichtung; ob die Anmeldung und der Abgleich gegen einen echten Nextcloud-Server funktionieren, ist nicht geprüft (Abschnitt 11, Liste "Was den echten Server oder ein Gerät braucht"). Zähler in Commit-Meldungen sind Zahlen je Modul zum Zeitpunkt des Commits, die Zahlen für `:model`, `:store` und `:core` sind wie angegeben nicht (alle) aus dem Log.
 
 ## 2. Dateien
 
@@ -198,6 +200,32 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - Erinnerungen: Annahme: Termine, die das Handy erst nach der Erinnerungszeit erfährt (z. B. offline), erinnern noch, solange sie laufen, wenn sie vor der Erinnerungszeit angelegt wurden (CREATED, DTSTAMP, LAST-MODIFIED). Geänderte Einzeltermine einer Serie ohne eigene Erinnerung erben die Erinnerung der Serie nicht (RFC). Frage: Ist das Erben doch gewünscht? Verpasste Erinnerungen bei Terminen ohne Dauer werden bis 30 Minuten danach noch gezeigt. Höchstens 10 Erinnerungen einzeln, der Rest als eine Sammelmeldung. Erinnerungen vibrieren.
   - Updates: Annahme: Vor der Installation prüft die App Paket, höhere Versionsnummer und gleiche Signatur. Ist die App beim Download im Hintergrund, kommt die Bestätigung als Benachrichtigung "Update bereit". Eine gefundene neue Version bleibt über einen Neustart sichtbar.
   - Abmelden und Fern-Wipe: Annahme: Beide starten den App-Prozess neu (wie schon oben unter "Neustart nach Abmelden").
+  - **Annahmen der Verdrahtung und der Oberfläche (AP-21 bis AP-26, 09.12.2026):**
+  - Abmelden-Dialog (KO-06, 7.11): Soll er auch bei 0 wartenden Änderungen erscheinen? - Annahme: ja, er erscheint immer (Abweichung von 7.11, dort nur bei Anzahl größer 0), damit Abmelden nie versehentlich geschieht.
+  - "Server-Fassung übernehmen" bei einem abgewiesenen Termin, den der Server nie kannte: Annahme: Der Termin wird lokal entfernt, der Dialog sagt das vorher ausdrücklich.
+  - Abgewiesene Termine: Zeigen die Zeilen den HTTP-Grund? - Annahme: nein, nur eine verständliche Beschreibung ohne HTTP-Code.
+  - Anmeldeprüfung nach der Freigabe im Browser: Was bewirkt Zurück? - Annahme: nichts, solange die Prüfung läuft.
+  - Erneute Anmeldung mit geändertem Servernamen: Annahme: Es gibt nur "Später", keine Anmeldung an einem anderen Server (KO-01); anderer Server heißt Abmelden und neu einrichten.
+  - Berechtigungen (ER-07): Annahme: Die Systemeinstellung öffnet sich erst beim Tippen, nachdem der Nutzer die Abfrage einmal abgelehnt hat (vorher fragt Android selbst).
+  - Ausgeblendete Kalender als Ziel (TE-16, IM-02, Kalenderwechsel): Dürfen ausgeblendete Kalender als Ziel für neue Termine, Kalenderwechsel und Importe angeboten werden? - Annahme: nein, sie werden nicht angeboten (so auch TE-15).
+  - Formular: Annahme: Speichern ohne Änderung schließt nur das Formular, es wird nichts geschrieben und nichts hochgeladen.
+  - Formular: Annahme: Das Umschalten auf ganztägig (und zurück) rechnet die Erinnerungen um (ES-05 nach ES-06 und umgekehrt), statt sie zu behalten oder zu löschen.
+  - Einladungen: Annahme: Die Detailansicht nennt den Organisator einer Einladung (Commit d34210f).
+  - Anzahl bei Wiederholungen: Annahme: Der Zähler hat Plus und Minus mit Wiederholen bei langem Drücken.
+  - Geöffnetes Formular bei Prozessende durch Android: Annahme: Es geht verloren (nur Tab und Kalenderansicht werden wiederhergestellt, siehe oben).
+  - Aufrufe anderer Apps ("Mit NC Kalender öffnen", "Zum Kalender hinzufügen"): Annahme: Sie warten auf den Start der App, laufen auch während einer erneuten Anmeldung weiter und werden ohne Konto mit einem Hinweis abgewiesen; der Aufruf wird nicht gemerkt, man ruft nach der Einrichtung erneut auf.
+  - `file://`-Adressen beim Import: Annahme: nicht unterstützt, nur `content`-Adressen (Commit 762c337: kein `file`-Schema mehr).
+  - Import-Snackbar: Annahme: Sie nennt, wie viele ältere Fassungen übersprungen wurden.
+  - Sync beim Start der App (7.9): Annahme: nur wenn der letzte Versuch älter als 5 Minuten ist oder Änderungen warten, damit schnelles Wechseln zwischen Apps keinen Abgleich auslöst.
+  - Datenbank, die sich nicht öffnen lässt: Annahme: Die App zeigt einen Fehlerbildschirm mit "Erneut versuchen".
+
+- **Fragen an dich (offen, Stand 09.12.2026 abends; gesammelt, jeweils mit gesetzter Annahme):**
+  - Ausgeblendete Kalender als Ziel für neue Termine, Kalenderwechsel und Importe verbieten - in Ordnung? (Annahme: ja, verboten.)
+  - Sollen geänderte Einzeltermine einer Serie die Erinnerungen der Serie erben, wenn sie keine eigenen haben? (Annahme: nein, wie im RFC; siehe Punkt "Erinnerungen" oben.)
+  - Sollen fremde Einladungen auch nach dem Import nur lesbar bleiben? (Annahme: ja, bis Stufe 2 mit TN-03; siehe oben.)
+  - Soll `x-nc-scheduling` auch bei eigenen Terminen mit Teilnehmern gesetzt werden (Import, Kalenderwechsel), damit der Server keine Mails verschickt? (Annahme: nein, nur bei fremden Einladungen.)
+  - Abmelden-Dialog auch bei 0 wartenden Änderungen zeigen? (Annahme: ja, immer.)
+  - Weiter offen aus der Nachtsitzung: Spuren bei drei überlappenden Terminen (oben), Kennzeichnung nur lesbarer Termine in der Tagesliste (oben), erster Termin einer Serie mit zwei gleichwertigen Optionen (oben), Entwicklerverifizierung von Google (oben), Layout-Befund im Panel "Bedienhilfe" (oben).
 
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
@@ -261,7 +289,7 @@ Entwicklungsrechner (geprüft am 08.12.2026):
 
 ## 9. Nachtsitzung 09.12.2026: Arbeitspakete
 
-Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: 09.12.2026, früher Nachmittag, nach dem Commit 06d7e47 zum Termin-Dienst). "Committet mit Korrekturen" heißt: Paket und die Korrekturen aus der unabhängigen Durchsicht sind committet (Abschnitt 5 (c)). "Korrekturen in Arbeit" heißt: Durchsicht abgeschlossen, Korrekturen noch nicht committet. AP-11 ist zurückgestellt (Stufe 2). Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
+Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: 09.12.2026, abends, nach dem Commit 762c337 zur Verdrahtung). "Committet mit Korrekturen" heißt: Paket und die Korrekturen aus der unabhängigen Durchsicht sind committet (Abschnitt 5 (c)). "Korrekturen in Arbeit" heißt: Durchsicht abgeschlossen, Korrekturen noch nicht committet. AP-11 ist zurückgestellt (Stufe 2). Abschnitt 11 listet jede MUSS-Anforderung der Stufe 1 mit ihrem Stand.
 
 | AP | Titel | Modul | Stand |
 |---|---|---|---|
@@ -288,17 +316,17 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | erledigt, committet, Korrekturen committet (144 Tests im Modul) |
 | 19a | Arbeitswoche und Woche: Darstellung | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
 | 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | erledigt, committet, Wochenansichten nach Review korrigiert |
-| 20 | Monat und Tagesansicht | `:app` | committet, Korrekturen in Arbeit |
-| 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | in Arbeit (Bildschirme; der Adapter `NcPlatformAdapter` kommt mit der Verdrahtung) |
-| 22a | Hauptansicht und Datenanbindung | `:app` | offen |
-| 22b | Seitenleiste, Farbe, Konfliktdialog, Notizen | `:app` | in Arbeit (Seitenleiste, Konfliktdialog, Notizen) |
-| 23a | Detailansicht, Serienumfang, Löschen, Rückgängig | `:app` | in Arbeit |
-| 23b | Formular, Wiederholung, Erinnerungen | `:app` | in Arbeit |
-| 24 | Import und Aufrufe von außen | `:app` | offen |
-| 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | in Arbeit |
-| 25b | Updates, Über die App, Lizenzen | `:app` | in Arbeit |
-| 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen (Plattform-Verdrahtung aller Dienste in Arbeit) |
-| 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | offen |
+| 20 | Monat und Tagesansicht | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (58bb848) |
+| 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | erledigt, committet (a104b1b), Korrekturen committet (c1e5476, 762c337) |
+| 22a | Hauptansicht und Datenanbindung | `:app` | erledigt, mit der Verdrahtung committet (c1e5476), Korrekturen committet |
+| 22b | Seitenleiste, Farbe, Konfliktdialog, Notizen | `:app` | erledigt, committet (14f6375, 64 Tests), Korrekturen committet |
+| 23a | Detailansicht, Serienumfang, Löschen, Rückgängig | `:app` | erledigt, committet (ee097d2), Korrekturen committet (c1e5476, d34210f) |
+| 23b | Formular, Wiederholung, Erinnerungen | `:app` | erledigt, committet (ee097d2), Korrekturen committet (c1e5476) |
+| 24 | Import und Aufrufe von außen | `:app` | erledigt, committet (c1e5476), Korrekturen committet (762c337) |
+| 25a | Einstellungen, Konto/Abmelden, Darstellung, Sync-Details | `:app` | erledigt, committet (9f8862a), Korrekturen committet (c1e5476) |
+| 25b | Updates, Über die App, Lizenzen | `:app` | erledigt, committet (9f8862a), Korrekturen committet (c1e5476) |
+| 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | erledigt, committet (9174b20, c1e5476), Korrekturen committet (a6fe684, 762c337) |
+| 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | in Arbeit (Gerätetests: erster Lauf 10 Fehlschläge, werden behoben; Design-Durchsicht der Screenshots läuft; Lint und Release-Build stehen noch aus) |
 
 ## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht) - historisch
 
@@ -308,6 +336,149 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 - **Nicht committet, unfertig und ungeprüft im Arbeitsbaum** (angehaltene Agenten): `ical/` (AP-10b sowie Review-Korrekturen zu AP-07 und AP-10a), `remote/` (Review-Korrekturen zu AP-08), `core/` (AP-12 Teil 2, Review-Korrekturen zu AP-14, dabei Ergänzungen in `model/`), `platform/` (AP-17), `app/` (AP-19a, Anpassung von `SourceRulesTest`). Inzwischen erledigt, siehe oben.
 - **Offene Review-Befunde ohne Korrektur:** AP-07 (u. a. Endlosschleife bei bösartigen Regeln, falscher Sommerzeit-Versatz bei unbekannter VTIMEZONE), AP-08 (Blocker: abgeschnittene Multistatus-Antwort wird als vollständig gelesen), AP-10a (Wochentagsregel bei abweichender Zone, abgesagte Einzeltermine), AP-14 (zwei Blocker: geschlossene Datenbank nach Abmelden, Abmelden nicht absturzfest). Die Reviews zu AP-06 (Code) liefen noch. Alle inzwischen korrigiert und committet.
 - **Emulator:** Das AVD `nck_api36` wurde einmal gestartet (Start in 67 s), die Screenshot- und Designprüfung des UI-Grundgerüsts wurde aber abgebrochen. Die Oberfläche ist damit **noch nicht** im Emulator geprüft. Der Emulator läuft nicht mehr.
-- **Nicht begonnen** (damals): Sync-Engine (AP-13a/b), Termin-Dienst und Import (AP-15), Erinnerungen und Update (AP-16), Hintergrund/Alarme/Benachrichtigungen (AP-18), alle Bildschirme ab AP-19b, Verdrahtung, Endkontrolle. Davon sind AP-13a, AP-16, AP-18 und AP-19b jetzt begonnen. Noch keine MUSS-Anforderung der Stufe 1 ist in der App benutzbar. Die Tabelle je MUSS-Anforderung fehlt noch.
+- **Nicht begonnen** (damals): Sync-Engine (AP-13a/b), Termin-Dienst und Import (AP-15), Erinnerungen und Update (AP-16), Hintergrund/Alarme/Benachrichtigungen (AP-18), alle Bildschirme ab AP-19b, Verdrahtung, Endkontrolle. Davon sind AP-13a, AP-16, AP-18 und AP-19b jetzt begonnen. Noch keine MUSS-Anforderung der Stufe 1 ist in der App benutzbar. Die Tabelle je MUSS-Anforderung steht jetzt in Abschnitt 11.
 - **Offen am Werkzeug:** Härtung von `tools/gradle-locked.sh` (seltenes Überlappen zweier Läufe, `--stop` nie verwenden). Die im Netzwerkmodul zur Laufzeit zusammengesetzten XML-Namensräume sollen durch feste Konstanten ersetzt werden. Ein Commit (d251137) hat die Quelltext-Regel für DAV- und XmlPull-Bezeichner angepasst.
 - **Weitere Annahmen dieser Nacht:** jetzt in Abschnitt 5 (abgesagte Termine, Neustart nach Abmelden, erneute Anmeldung, Widerruf des App-Passworts).
+
+## 11. Stand der MUSS-Anforderungen (Stufe 1)
+
+Stand: 09.12.2026, abends, nach Commit 762c337. Grundlage: `ANFORDERUNGEN.md` (Spalte "Prio" = MUSS, Stufe 1 nach Abschnitt 18; IDs und Einstufung unverändert übernommen). Die Tabelle hat 107 Zeilen, eine je MUSS-Anforderung.
+
+**Bedeutung von "Stand":**
+
+- **umgesetzt und getestet:** Die Funktion ist implementiert und mindestens ein automatischer Test (JVM-Test in `src/test`) prüft ihr Verhalten. Für die Gesten heißt das: Die Zustandsmaschine in `:viewlogic` und die Steuerung in `:app` sind getestet. Ob die echten Touch-Ereignisse auf dem Gerät dazu passen, prüfen die instrumentierten Tests (`src/androidTest`).
+- **umgesetzt, Test nur mit Gerät/Server möglich:** Die Funktion ist implementiert, der Kern gegen Mocks oder Attrappen getestet, aber der entscheidende Teil lässt sich nur mit dem echten Nextcloud-Server, einem Gerät oder per Screenshot prüfen. Er ist **nicht** geprüft.
+- **teilweise / offen:** wie ausgeschrieben.
+
+Alle Tests laufen ohne Server (Abschnitt 6: kein Zugriff). Kein Test hat je einen echten Nextcloud-Server gesehen. Ergebnis der Gerätetests: siehe Abschnitt 1, Zeile Gerätetests. Zurückgestellt nach dem freigegebenen Umfang (Abschnitt 6) ist kein Eintrag dieser Tabelle: AP-11 (Teilen und Activity) gehört zu Stufe 2 (FR-01, FR-02, ER-08, ER-09), diese Anforderungen sind SOLL und stehen deshalb hier nicht.
+
+| ID | Kurztitel | Stand | Nachweis | Grund, falls offen |
+|---|---|---|---|---|
+| KO-01 | Ein Konto pro Installation | umgesetzt und getestet | `AccountRepository` / `AccountRepositoryTest` | - |
+| KO-02 | Einrichtung mit Login Flow v2 | umgesetzt, Test nur mit Gerät/Server möglich | `SetupFlow`, `LoginFlowClient` / `SetupFlowTest`, `LoginFlowClientTest` (nur gegen Mock) | Ablauf gegen einen echten Nextcloud-Server (mit Zwei-Faktor) und Rückkehr aus dem Browser auf dem Gerät nicht geprüft (Server Nr. 2, Gerät Nr. 13) |
+| KO-03 | App-Passwort im Keystore | umgesetzt, Test nur mit Gerät/Server möglich | `KeystoreCredentialStore`, `EncryptedFile` / `CredentialStoresTest`, `EncryptedFileTest`, `KeystoreDeviceTest` | Echter Android Keystore nur auf Gerät oder Emulator; Gerätetests siehe Abschnitt 1, Zeile Gerätetests |
+| KO-04 | Ungültiges App-Passwort, erneute Anmeldung | umgesetzt und getestet | `AccountRepository`, `FailureClassifier` / `AccountServiceTest`, `FailureClassifierTest` | Der echte 401 nach Widerruf in Nextcloud ist nicht geprüft (Server Nr. 3) |
+| KO-05 | Server nicht erreichbar bei Einrichtung | umgesetzt und getestet | `SetupFlow` / `SetupFlowTest`, `SetupTextsTest` | - |
+| KO-06 | Abmelden löscht alle lokalen Daten | umgesetzt und getestet | `LogoutService`, `AccountTeardown` / `LogoutServiceTest`, `AccountTeardownTest`, `AndroidLocalDataWiperTest` | Widerruf des App-Passworts am echten Server nicht geprüft (Server Nr. 3); Neustart des Prozesses nur auf dem Gerät (`WiringDeviceTest`) |
+| SY-01 | Abgleich aller Kalender, vollständige Kopie | umgesetzt, Test nur mit Gerät/Server möglich | `SyncEngine`, `CalendarDownloader` / `SyncEngineDownloadTest` (gegen `FakeDavServer`) | Echtes CalDAV gegen Nextcloud (`sync-collection`, ETag, Dauer des ersten Abgleichs) nicht geprüft (Server Nr. 5 bis 8) |
+| SY-02 | Alle Termine, auch vergangene | umgesetzt und getestet | `CalendarDownloader` / `SyncEngineDownloadTest` | - |
+| SY-03 | Offline-first | umgesetzt und getestet | `EventQueries`, `LocalStore` / `EventQueriesTest`, `LocalStoreObjectsTest` | - |
+| SY-04 | Warteschlange, übersteht Neustart | umgesetzt und getestet | `LocalStore`, `QueueUploader` / `LocalStoreQueueTest`, `SyncUploadTest`, `UploadEndToEndTest` | Neustart des Handys nur auf dem Gerät |
+| SY-05 | Wann abgeglichen wird | umgesetzt und getestet | `SyncCoordinator`, `ForegroundSync` / `SyncCoordinatorTest`, `StartupSequenceTest` | - |
+| SY-06 | Intervall des Hintergrund-Syncs | umgesetzt, Test nur mit Gerät/Server möglich | `WorkManagerSyncScheduler`, `SettingsService` / `SyncWorkTest`, `SettingsServiceTest`, `BackgroundDeviceTest` | Tatsächlicher Takt von WorkManager über Nacht nur auf dem Gerät (Gerät Nr. 4 und 10) |
+| SY-07 | Nicht erreichbar ist der Normalfall | umgesetzt und getestet | `FailureClassifier`, `SyncCoordinator` / `FailureClassifierTest`, `SyncCoordinatorTest` | Echte Zeitüberschreitungen im Heimnetz und per VPN nicht geprüft (Server Nr. 2) |
+| SY-08 | Konflikte, beide Fassungen zur Wahl | umgesetzt und getestet | `ConflictService`, `ConflictDialog` / `SyncUploadTest`, `ConflictFlowTest`, `ConflictModelTest` | - |
+| SY-09 | Dezenter Sync-Hinweis | umgesetzt und getestet | `SyncHintBar`, `syncHint` / `SyncHintTest`, `SyncHintClockTest` | - |
+| SY-10 | Sync-Details in den Einstellungen | umgesetzt und getestet | `SyncDetailsScreen` / `SyncDetailsModelTest` | - |
+| AN-01 | Umschalter Arbeitswoche, Woche, Monat | umgesetzt, Test nur mit Gerät/Server möglich | `CalendarMode`, `Controls` / `CalendarModeTest` | Darstellung des Segmentbuttons nur per Screenshot und Gerätetest prüfbar |
+| AN-02 | Arbeitswoche Montag bis Freitag | umgesetzt und getestet | `Periods` / `PeriodsTest` | - |
+| AN-03 | Woche mit Wochenbeginn | umgesetzt und getestet | `Periods` / `PeriodsTest` | - |
+| AN-04 | Monat mit Balken und "+N" | umgesetzt und getestet | `MonthWeekLayout` / `MonthWeekLayoutTest`, `MonthGridTest` | - |
+| AN-05 | Tagesansicht als Terminliste | umgesetzt und getestet | `AgendaBuilder`, `BackDispatch` / `AgendaBuilderTest`, `AppScreensTest`, `BackDispatchTest` | - |
+| AN-06 | Start in der zuletzt genutzten Ansicht | umgesetzt und getestet | `CalendarModel`, `CalendarMode` / `CalendarModelBrowseTest` | - |
+| AN-07 | Zeitachse, Scroll auf aktuelle Uhrzeit | umgesetzt und getestet | `TimeAxis`, `TimeAxisState` / `TimeAxisTest`, `TimeAxisStateTest` | - |
+| AN-08 | Zoom mit zwei Fingern | umgesetzt und getestet | `PinchZoom` / `PinchAndAutoScrollTest` | Zusammenspiel mit echten Touch-Ereignissen: Gerätetests (Abschnitt 1, Zeile Gerätetests) |
+| AN-09 | Kalenderwochen | umgesetzt und getestet | `IsoWeeks`, `CalendarTitle` / `IsoWeeksTest`, `CalendarTitleTest` | - |
+| AN-10 | Überlappende Termine nebeneinander | umgesetzt und getestet | `LaneLayout`, `AgendaBuilder` / `LaneLayoutTest`, `AgendaBuilderTest` | - |
+| AN-11 | Querformat in allen Ansichten | umgesetzt, Test nur mit Gerät/Server möglich | `TimeAxisState`, `MonthGeometry` / `MonthGeometryTest` | Drehen des Geräts nur auf Gerät oder Emulator; Screenshots im Querformat vorhanden, Urteil läuft in der Design-Durchsicht |
+| AN-12 | Ganztägige und mehrtägige Balken | umgesetzt und getestet | `AllDayPacking` / `AllDayPackingTest` | - |
+| AN-13 | Jetzt-Linie und Jetzt-Markierung | umgesetzt und getestet | `TimeAxis`, `AgendaBuilder` / `TimeAxisTest`, `AgendaBuilderTest` | - |
+| AN-14 | Wochenende hinterlegt | umgesetzt, Test nur mit Gerät/Server möglich | `GridLayers` (Zeichnung) | Reine Darstellung, kein Test; nur per Screenshot prüfbar |
+| AN-15 | Vergangene Termine abgeschwächt | umgesetzt und getestet | `ColorMath`, `AgendaBuilder` / `ColorMathTest`, `AgendaBuilderTest` | - |
+| AN-16 | Tab-Leiste Kalender, Suche, Einstellungen | umgesetzt, Test nur mit Gerät/Server möglich | `AppContent`, `AppRoute` / `AppRootTest` (nur Schichtung), `AppRouteTest` | Aussehen und Verhalten der Leiste nur per Screenshot und Gerätetest prüfbar |
+| AN-17 | Kopfzeile der Hauptansicht | umgesetzt, Test nur mit Gerät/Server möglich | `CalendarTitle`, `Bars` / `CalendarTitleTest` | Titel getestet, Aufbau der Leiste nur per Screenshot prüfbar |
+| AN-18 | Zurück-Reihenfolge | umgesetzt und getestet | `BackDispatch` / `BackDispatchTest` | - |
+| AN-19 | Tagesansicht, Inhalt und Bedienung | umgesetzt und getestet | `AgendaBuilder`, `AgendaTexts` / `AgendaBuilderTest`, `AgendaTextsTest` | - |
+| GE-01 | Tippen auf freie Zeit, keine Gesten in der Tagesansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureSelectionTest` | - |
+| GE-02 | Neuer Termin per Entwurf | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureSelectionTest`, `WeekGestureTouchTest` | - |
+| GE-03 | Termin auswählen, verschieben, Dauer ändern | umgesetzt und getestet | `WeekGestureMachine`, `EventService` / `WeekGestureSelectionTest`, `EventServiceUndoTest` | - |
+| GE-04 | Tippen öffnet Detailansicht | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest`, `WeekGestureReviewTest` | - |
+| GE-05 | Monat: Tag auswählen | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
+| GE-06 | Monat: erneutes Tippen öffnet Tag oder Formular | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
+| GE-07 | Monat: langes Drücken legt Termin an | umgesetzt und getestet | `MonthGestureMachine` / `MonthAndDayGestureTest` | - |
+| GE-08 | Plus-Button | umgesetzt und getestet | `NewEventDefaults` / `NewEventDefaultsTest` | - |
+| GE-09 | Ganztägige Balken verschieben | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureBarAndZoomTest` | - |
+| GE-10 | Blättern per Wischen | umgesetzt und getestet | `DaySwipeMachine`, `CalendarPager` / `MonthAndDayGestureTest`, `CalendarPagerTest` | - |
+| GE-11 | Button "Heute" | umgesetzt und getestet | `TodayState` / `TodayStateTest` | - |
+| GE-12 | Anzahl der Tage ändern | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureBarAndZoomTest` | - |
+| GE-13 | Automatisches Scrollen | umgesetzt und getestet | `AutoScroll` / `PinchAndAutoScrollTest` | - |
+| GE-14 | Vibration | umgesetzt, Test nur mit Gerät/Server möglich | `WeekGestureMachine` (Rückmeldungs-Ereignisse) / `WeekGestureSelectionTest` | Das Ereignis ist getestet, die tatsächliche Vibration nur auf dem Gerät |
+| GE-15 | Doppeltippen legt Termin an | umgesetzt und getestet | `WeekGestureMachine` / `WeekGestureTouchTest` | - |
+| TE-01 | Felder des Termins | umgesetzt und getestet | `EventService`, `NewEventBuilder` / `EventServiceTest`, `NewEventBuilderTest` | - |
+| TE-02 | Beschreibung | umgesetzt und getestet | `EventEditor` / `EventEditorTest` | - |
+| TE-03 | Ort mit Karten-Symbol | umgesetzt und getestet | `MapLinks` / `EventTextsTest`, `EventEditorTest` | Öffnen der Karten-App nur auf dem Gerät |
+| TE-07 | Erinnerungen und Wiederholung im Formular | umgesetzt und getestet | `FormModel` / `FormModelTest` | - |
+| TE-08 | Detailansicht mit Bearbeiten und Löschen | umgesetzt und getestet | `DetailModel` / `DetailModelTest`, `EventScreensTest` | - |
+| TE-11 | Löschen mit Rückfrage und Serienauswahl | umgesetzt und getestet | `EventService`, `DetailModel` / `EventServiceTest`, `DetailModelTest` | - |
+| TE-12 | Zeitzonen | umgesetzt und getestet | `TimeZoneResolver`, `EventReader` / `TimeZoneResolverTest`, `EventReaderTest` | Windows-Zeitzonen aus Outlook-Einladungen auf dem Gerät (`android.icu`, Gerät Nr. 12) und gegen echte Dateien (Server Nr. 15) nicht geprüft |
+| TE-13 | Nichts geht verloren | umgesetzt und getestet | `EditEngine`, `IcsWriter` / `EventEditorTest`, `IcsRoundTripTest` | Rückschreiben gegen den echten Server (Server Nr. 7, 14, 15) nicht geprüft |
+| TE-14 | Nur lesbare Kalender | umgesetzt und getestet | `CalendarListSync`, `EventService` / `DavDiscoveryTest`, `EventServiceTest` | Rechte-Darstellung echter Freigaben nicht geprüft (Server Nr. 5) |
+| TE-15 | Vorausgewählter Kalender | umgesetzt und getestet | `DefaultCalendarChooser` / `DefaultCalendarChooserTest` | - |
+| TE-16 | Kalenderauswahl über Chips | umgesetzt und getestet | `FormModel` / `FormModelTest`, `EventServiceTest` | - |
+| IM-01 | .ics-Dateien öffnen | umgesetzt, Test nur mit Gerät/Server möglich | `ExternalEventActivity`, `ExternalIntents` / `ExternalIntentsTest`, `ImportFilesTest` | Welche Apps tatsächlich Dateien an die App geben, nur auf dem Gerät (Gerät Nr. 8); nur `content`-Adressen |
+| IM-02 | Vorschau und Import | umgesetzt und getestet | `ImportService`, `ImportModel` / `ImportServiceTest`, `ImportModelTest` | - |
+| IM-03 | "Zum Kalender hinzufügen" | umgesetzt, Test nur mit Gerät/Server möglich | `InsertIntentMapper` / `InsertIntentMapperTest`, `ExternalIntentsTest` | Aufruf durch andere Apps nur auf dem Gerät (Gerät Nr. 8) |
+| IM-04 | Schon vorhanden, aktualisieren | umgesetzt und getestet | `IcsImportSplitter`, `ImportService` / `IcsImportSplitterTest`, `ImportServiceTest` | - |
+| IM-05 | Import aus der Seitenleiste | umgesetzt, Test nur mit Gerät/Server möglich | `AppContent` (System-Dateiauswahl), `ImportService` / `ImportServiceTest` | Die Dateiauswahl von Android nur auf dem Gerät |
+| WH-01 | Täglich, wöchentlich, monatlich, jährlich | umgesetzt und getestet | `RecurrenceCodec` / `RecurrenceCodecTest`, `NewEventBuilderTest` | - |
+| WH-02 | Wochentage | umgesetzt und getestet | `RecurrenceCodec` / `RecurrenceCodecTest` | - |
+| WH-03 | Monatlich nach Datum oder Wochentag | umgesetzt und getestet | `RecurrenceCodec` / `RecurrenceCodecTest` | - |
+| WH-04 | Ende: nie, Datum, Anzahl | umgesetzt und getestet | `RecurrenceCodec` / `RecurrenceCodecTest`, `RecurrenceExpanderTest` | - |
+| WH-05 | Ändern und Löschen einer Serie mit Auswahl | umgesetzt und getestet | `SeriesEditor`, `EventService` / `SeriesEditingTest`, `EventServiceTest` | - |
+| WH-06 | Ausnahmen | umgesetzt und getestet | `EventEditor`, `OccurrenceMaterializer` / `RecurrenceOverrideTest`, `OccurrenceMaterializerTest` | Ausnahmen aus dem Nextcloud-Webkalender nicht gegen echte Dateien geprüft (Server Nr. 14) |
+| WH-07 | Nicht abbildbare Regeln bleiben | umgesetzt und getestet | `EditEngine`, `RecurrenceCodec` / `EventEditorTest`, `RecurrenceCodecTest` | - |
+| KA-01 | Eigene, geteilte, Gruppenkalender anzeigen | umgesetzt und getestet | `CalendarListSync`, `CalendarRepository` / `CalendarRepositoryTest`, `SyncEngineCalendarsTest` | Gruppen und Freigaben vom echten Server nicht geprüft (Server Nr. 5, 11) |
+| KA-02 | Kalender ein- und ausblenden | umgesetzt und getestet | `CalendarRepository` / `CalendarRepositoryTest`, `DrawerModelTest` | - |
+| KA-03 | Kalenderfarbe ändern | umgesetzt und getestet | `CalendarRepository`, `ColorSheet` / `CalendarRepositoryTest`, `ColorSheetTest` | - |
+| KA-07 | Seitenleiste mit den Kalendern | umgesetzt und getestet | `DrawerModel`, `DrawerContent` / `DrawerModelTest`, `ColorSheetTest` | Überschrift "Gruppen" entfällt im MVP (Abschnitt 5, Nr. 1) |
+| ER-01 | Erinnerungen pro Termin | umgesetzt und getestet | `AlarmCodec` / `AlarmCodecTest`, `EventServiceTest` | - |
+| ER-02 | Standarderinnerungen | umgesetzt und getestet | `EventService`, `AlarmCodec` / `EventServiceTest`, `NewEventBuilderTest` | - |
+| ER-03 | Erinnerungen als eigene Benachrichtigung, pünktlich | umgesetzt, Test nur mit Gerät/Server möglich | `ReminderService`, `AndroidAlarmScheduler` / `ReminderServiceTest`, `AlarmMethodTest`, `BackgroundDeviceTest` | Pünktlichkeit zur Minute und Verhalten unter Samsung-Akkuoptimierung nur auf einem echten Gerät (Gerät Nr. 1, 4) |
+| ER-04 | Tippen öffnet die Detailansicht | umgesetzt, Test nur mit Gerät/Server möglich | `AndroidReminderNotifier`, `MainActivity` / `NotificationContractTest` | Tippen auf die echte Benachrichtigung nur auf dem Gerät |
+| ER-05 | Neuplanung nach Neustart, Zeit-, Zonenwechsel, Update | umgesetzt, Test nur mit Gerät/Server möglich | `SystemEventsReceiver`, `ReminderRefresher` / `CorePlatformHooksTest`, `ReminderServiceTest` | Neustart des Handys, Zeitumstellung und App-Update nur auf dem Gerät (Gerät Nr. 3) |
+| ER-06 | Keine Erinnerungen für ausgeblendete Kalender | umgesetzt und getestet | `ReminderPlanner` / `ReminderPlannerTest`, `CalendarRepositoryTest` | - |
+| ER-07 | Hinweise auf Berechtigungen mit Buttons | umgesetzt, Test nur mit Gerät/Server möglich | `PermissionFlow`, `AndroidPermissionReader` / `PermissionsModelTest`, `SetupRouteTest` | Die Systemeinstellungen und die Abfrage `POST_NOTIFICATIONS` nur auf dem Gerät (Gerät Nr. 2, 5) |
+| ER-10 | Erinnerungsart DISPLAY | umgesetzt und getestet | `AlarmCodec`, `NewEventBuilder` / `AlarmCodecTest`, `NewEventBuilderTest` | - |
+| ER-11 | Erinnerungen immer mit dem Termin auf dem Server | umgesetzt, Test nur mit Gerät/Server möglich | `EventService`, `FormModel` / `EventServiceTest`, `FormModelTest` | Persönliche Erinnerungen pro Nutzer in geteilten Kalendern: Verhalten des Servers nicht geprüft (Server Nr. 9) |
+| ER-12 | Erinnerungen in nur lesbaren Kalendern und Abonnements | umgesetzt, Test nur mit Gerät/Server möglich | `ReminderPlanner` / `ReminderPlannerTest` | Ob der Server dort Erinnerungen liefert, nicht geprüft (Server Nr. 9, 10) |
+| DA-01 | Android-Gestaltung mit Transparenz | umgesetzt, Test nur mit Gerät/Server möglich | `BarSurface`, `AccentPalette` / `AccentPaletteTest`, `SystemPartsTest` | Unschärfe (Haze) auf dem Zielgerät, Akzentfarbe aus dem Hintergrundbild auf Samsung und Gesamteindruck nur per Screenshot und Gerät prüfbar (Gerät Nr. 6, 7); Design-Durchsicht läuft |
+| DA-02 | Hell, Dunkel, System | umgesetzt und getestet | `ThemeSelection`, `NcPlatformAdapter` / `ThemeSelectionTest`, `AdapterMappingTest` | - |
+| DA-03 | Texte in Sprachdateien | teilweise | `app/src/main/res/values/strings_*.xml`, `SetupTextsTest`, `DetailTextsTest` | Texte liegen in Ressourcen, aber keine Prüfung auf fest eingebaute Texte; Lint in AP-27 steht aus |
+| DA-05 | Sheets per Ziehen schließen | umgesetzt und getestet | `Overlays` / `DragRulesTest` | - |
+| DA-06 | Termine voll gefärbt, Schriftfarbe automatisch | umgesetzt und getestet | `ColorMath` / `ColorMathTest` | - |
+| ES-01 | Einstellungen mit Unterseiten | umgesetzt und getestet | `SettingsModel`, `SettingsScreens` / `SettingsModelTest`, `PrefsSettingsStoreTest` | - |
+| ES-02 | Wochenbeginn | umgesetzt und getestet | `SettingsService`, `Periods` / `SettingsServiceTest`, `PeriodsTest` | - |
+| ES-03 | Kalenderwochen an/aus | umgesetzt und getestet | `SettingsService` / `SettingsServiceTest`, `IsoWeeksTest` | - |
+| ES-04 | Standarddauer | umgesetzt und getestet | `SettingsService`, `EventService` / `SettingsServiceTest`, `EventServiceTest` | - |
+| ES-05 | Standarderinnerung mit Uhrzeit | umgesetzt und getestet | `AlarmCodec`, `EventService` / `AlarmCodecTest`, `EventServiceTest` | - |
+| ES-06 | Standarderinnerung ganztägig | umgesetzt und getestet | `AlarmCodec`, `EventService` / `AlarmCodecTest`, `AppSettingsTest` | - |
+| UP-01 | Update-Prüfung bei GitHub Releases | umgesetzt, Test nur mit Gerät/Server möglich | `UpdateService`, `GitHubReleasesApi` / `UpdateServiceTest`, `GitHubReleasesApiTest` | Es gibt noch kein öffentliches GitHub-Repository (Abschnitt 6), die Prüfung meldet "nicht eingerichtet"; Name des Repositories ist Entscheidung des Projektinhabers |
+| UP-02 | Hinweis, Herunterladen, Installation | umgesetzt, Test nur mit Gerät/Server möglich | `ApkDownloader`, `PackageInstallerApkInstaller` / `UpdateServiceTest`, `GitHubApkDownloaderTest` | Installation einer signierten Release-APK über eine vorhandene Version nur auf dem Gerät; Release-Schlüssel wie bei KeyPass Mobile gibt es noch nicht (Abschnitt 6), Entwicklerverifizierung von Google offen (Gerät Nr. 9) |
+| UP-03 | Erlaubnis "Unbekannte Apps installieren" | umgesetzt, Test nur mit Gerät/Server möglich | `ApkInstaller`, `UpdateModel` / `UpdateModelTest` | Die Systemeinstellung und die Abfrage nur auf dem Gerät (Gerät Nr. 9) |
+| UP-04 | Nur fertige Releases | umgesetzt und getestet | `GitHubReleasesApi`, `AppVersion` / `GitHubReleasesApiTest`, `AppVersionTest` | - |
+| UP-05 | Fehler bei Download oder Installation | umgesetzt, Test nur mit Gerät/Server möglich | `ApkPreCheck`, `InstallStatus` / `GitHubApkDownloaderTest`, `InstallStatusTest` | Download-Fehler getestet; ein echter Installationsfehler und "installierte Version bleibt" nur auf dem Gerät |
+| SE-01 | Nur HTTPS mit gültigem Zertifikat | umgesetzt und getestet | `OkHttpFactory`, `ServerAddress`, `network_security_config.xml` / `TlsAndCancellationTest`, `ServerAddressTest` | - |
+| SE-02 | Keine Zugangsdaten und Inhalte in Logs | umgesetzt und getestet | `SourceRulesTest` (kein Logging im Quelltext) | Inhalte in Absturzberichten des Systems nicht prüfbar |
+| SE-03 | Netzzugriffe nur zu Nextcloud, GitHub, Abonnements | umgesetzt und getestet | `SourceRulesTest`, `SourceHardeningTest`, `GitHubDownloadApi` / `GitHubDownloadApiTest` | - |
+| SE-04 | Keine Android-Datensicherung | umgesetzt, Test nur mit Gerät/Server möglich | `AndroidManifest.xml` (`allowBackup="false"`, `data_extraction_rules.xml`) | Kein automatischer Test; nur per Prüfung des gebauten Manifests oder auf dem Gerät (`bmgr`) feststellbar |
+
+**Zählung:** 81 umgesetzt und getestet, 25 umgesetzt, Test nur mit Gerät/Server möglich, 1 teilweise.
+
+**Nicht "umgesetzt und getestet" (Kurzgrund):**
+
+- **teilweise:** DA-03 (Texte liegen in Sprachdateien, aber keine Prüfung auf fest eingebaute Texte).
+- **offen:** keine.
+- **Nur mit dem echten Server prüfbar:** KO-02, SY-01, ER-11, ER-12, UP-01 (dort zusätzlich kein GitHub-Repository).
+- **Nur mit einem Gerät prüfbar:** KO-03, SY-06, AN-01, AN-11, AN-14, AN-16, AN-17, GE-14, IM-01, IM-03, IM-05, ER-03, ER-04, ER-05, ER-07, DA-01, UP-03, SE-04.
+- **Nur mit Gerät und signierter Release-APK prüfbar:** UP-02, UP-05 (Installation, Fehlerfall; Release-Schlüssel gibt es noch nicht).
+
+Weitere Einschränkungen bei Zeilen mit "umgesetzt und getestet" stehen in der Spalte "Grund" (z. B. echter 401 nach Widerruf, Rückschreiben gegen den Server).
+
+### Was den echten Server oder ein Gerät braucht
+
+Die vollständigen Listen mit Prüfanweisungen stehen in `docs/prototyp-ergebnisse.md` ("Was den echten Server braucht", 17 Punkte, und "Was ein Gerät braucht", 13 Punkte); sie werden hier nicht wiederholt. Für die MUSS-Anforderungen kommt diese Zuordnung dazu (Nummern = Punkte in jener Datei):
+
+- **Server:** Login Flow v2 (Nr. 2) für KO-02, KO-04, KO-06, SE-01; CalDAV-Abgleich und Schreiben (Nr. 4 bis 8, 16) für SY-01, SY-04, SY-07, SY-08; Kalenderliste und Rechte (Nr. 5, 11) für KA-01, TE-14; Serien und Fremdprogramme (Nr. 14, 15) für TE-12, TE-13, WH-06; persönliche Erinnerungen in geteilten Kalendern (Nr. 9, 10) für ER-11, ER-12.
+- **Gerät:** genaue Alarme, Neuplanung, Akku (Nr. 1 bis 5) für ER-03 bis ER-05, ER-07; Unschärfe und Akzentfarbe (Nr. 6, 7) für DA-01; .ics und "Zum Kalender hinzufügen" (Nr. 8) für IM-01, IM-03, IM-05; Update per PackageInstaller (Nr. 9) für UP-02, UP-03, UP-05; WorkManager-Takt (Nr. 10) für SY-06; Zeitzonennamen (Nr. 12) für TE-12; Rückkehr aus dem Browser (Nr. 13) für KO-02.
+- **Zusätzlich, nicht in jener Datei:** Keystore auf dem Gerät (KO-03, `KeystoreDeviceTest`), Datensicherung abgeschaltet (SE-04, Manifest und `bmgr`), Gesten mit echten Touch-Ereignissen (AN-08, GE-01 bis GE-15, `*GesturesInstrumentedTest`), Querformat und Drehen (AN-11), Neustart nach Abmelden und Wipe im eigenen Prozess (KO-06, `WiringDeviceTest`).
+- **Entscheidung des Projektinhabers nötig:** Name des öffentlichen GitHub-Repositories (UP-01), Release-Schlüssel und Signierung wie bei KeyPass Mobile (UP-02), Entwicklerverifizierung von Google (Abschnitt 5).
