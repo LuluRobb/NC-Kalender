@@ -26,6 +26,7 @@ import de.lulurobb.nckalender.remote.dav.ShareSet
 import de.lulurobb.nckalender.remote.dav.Precondition
 import de.lulurobb.nckalender.remote.dav.PutOutcome
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
+import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.servercheck.Xml.all
 import de.lulurobb.nckalender.servercheck.Xml.first
 import de.lulurobb.nckalender.servercheck.Xml.kids
@@ -471,9 +472,25 @@ class WriteChecks {
             throw ServerCheckError("Server-Cache des Abos nicht lesbar (SERVER_CACHE geht nicht)")
         }
         expect(!cached.rights.canCreate && !cached.rights.canModify && !cached.rights.canDelete, "Abo ist beschreibbar: ${cached.rights}")
-        val delta = runBlocking { s1().dav.syncCollection(path, null) }.need("sync-collection auf dem Abo")
-        add("ERGEBNIS: SERVER_CACHE geht (Kalender, nur lesen, sync-token=${cached.syncToken != null}, Termine jetzt ${delta.changed.size}; " +
-            "der Server laedt die Adresse im Hintergrund, 0 direkt nach dem Anlegen ist moeglich)")
+        // The server fills the cache with a background job (cron), not at MKCOL: look for events for a short while.
+        var events = 0
+        var reads = 0
+        val failures = ArrayList<String>()
+        for (attempt in 1..6) {
+            when (val r = runBlocking { s1().dav.syncCollection(path, null) }) {
+                is DavResult.Ok -> {
+                    reads++
+                    events = r.value.changed.size
+                }
+                is DavResult.Failed -> failures += r.failure.toString()
+            }
+            if (events > 0) break
+            Thread.sleep(5000)
+        }
+        expect(reads > 0, "sync-collection auf dem Abo nie erfolgreich: $failures")
+        if (failures.isNotEmpty()) add("einzelne Lesefehler des Servers beim Abo: $failures (Leseversuche ok: $reads)")
+        add("ERGEBNIS: SERVER_CACHE geht technisch (Kalender, nur lesen, sync-token=${cached.syncToken != null}); Termine im Server-Cache nach bis zu 30 s: $events" +
+            (if (events == 0) " (0: der Hintergrundjob des Servers hat das Abo noch nicht geladen, das ist Sache des Servers und kein Fehler der App)" else ""))
         // Removing a subscription is the app's DELETE of the collection (cleanup does it again as a safety net).
         val removed = runBlocking { s1().dav.deleteCalendar(path) }.need("DELETE Abo (App)")
         expect(removed == DeleteOutcome.Deleted, "DELETE Abo: $removed")
