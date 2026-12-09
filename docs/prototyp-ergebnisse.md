@@ -330,7 +330,7 @@ Quellen: Nextcloud `apps/dav/lib/DAV/Sharing/Plugin.php`, `Backend.php`, `Xml/Sh
 
 **Ergebnis**
 
-Quellen: Maven-Central-Dateien (POM, `.module`, Größen) von `org.mnode.ical4j:ical4j:4.5.0`, `net.sf.biweekly:biweekly:0.6.8`, `org.dmfs:lib-recur:0.17.1`, `org.dmfs:rfc5545-datetime:0.3`; GitHub: ical4j/ical4j (`README.md`, GitHub-Releases 4.4.0 und 4.5.0, `openspec/` Änderungsbeschreibungen), dmfs/lib-recur (`README.md`), nextcloud-libraries/calendar-js (`src/components/root/abstractRecurringComponent.js`, `src/values/recurValue.js`), https://developer.android.com/reference/android/icu/util/TimeZone. **Ich habe keine der Bibliotheken ausgeführt oder gemessen.** Aussagen zur Rundlauf-Treue sind aus den Bibliotheksmodellen abgeleitet, nicht getestet.
+Quellen: Maven-Central-Dateien (POM, `.module`, Größen) von `org.mnode.ical4j:ical4j:4.5.0`, `net.sf.biweekly:biweekly:0.6.8`, `org.dmfs:lib-recur:0.17.1`, `org.dmfs:rfc5545-datetime:0.3`; GitHub: ical4j/ical4j (`README.md`, GitHub-Releases 4.4.0 und 4.5.0, `openspec/` Änderungsbeschreibungen), dmfs/lib-recur (`README.md`), nextcloud-libraries/calendar-js (`src/components/root/abstractRecurringComponent.js`, `src/values/recurValue.js`), https://developer.android.com/reference/android/icu/util/TimeZone. **Ich habe keine der Bibliotheken ausgeführt oder gemessen.** Aussagen zur Rundlauf-Treue sind aus den Bibliotheksmodellen abgeleitet, nicht getestet. (Stand 09.12.2026: Der gewählte eigene Textbaum und die lib-recur-Aufteilung sind inzwischen mit JVM-Tests belegt, siehe "Code-Prototypen" unten; die Aussagen zu ical4j und biweekly bleiben ungetestet.)
 
 | | ical4j 4.5.0 | dmfs lib-recur 0.17.1 | biweekly 0.6.8 |
 |---|---|---|---|
@@ -436,21 +436,92 @@ Quellen: Maven-Central-Dateien (POM, `.module`, Größen) von `org.mnode.ical4j:
 
 ## Code-Prototypen (JVM-Tests gegen Mocks)
 
-Dieser Abschnitt wird gefüllt, sobald das Projektgerüst steht (ein späterer Schritt). Dann kommen hier die Ergebnisse der Tests. Ohne Server und ohne Gerät lassen sich per JVM-Test gegen Mocks (OkHttp `MockWebServer`, gespeicherte Testdateien) prüfen:
+Stand 09.12.2026, nach den Arbeitspaketen AP-01 bis AP-05, AP-07 bis AP-09 und AP-12 Teil 1. Alle Tests laufen auf der JVM ohne Server und ohne Gerät, gegen synthetische Dateien und einen lokalen Mock-Webserver. **Was hier steht, belegt nur das Verhalten des eigenen Codes gegen die Annahmen, die in den Tests stecken.** Ob der echte Server und das Zielgerät sich genauso verhalten, zeigen erst die Listen "Was den echten Server braucht" und "Was ein Gerät braucht" weiter unten. Die Zahlen sind die Testanzahlen der jeweiligen Module nach den Durchsichten.
 
-- **Login Flow v2** (Frage 1): `POST /login/v2`, Polling mit 404 bis 200, Einmaligkeit der 200-Antwort, Zeitfenster, Timeouts, Fehlerklassen (nicht erreichbar, Zertifikat, 401, 429, 503).
-- **Abgleich** (Frage 2): Parser für `PROPFIND` (Kalenderliste, auch Papierkorb-, Abo-, Geburtstagskalender), `sync-collection`-Antworten (neu, geändert, 404 gelöscht, 403 ungültiger Token, 507 bei Limit im Erstabgleich), `calendar-multiget`; Schreibpfad mit `If-Match` und `If-None-Match`, 412, 409 (`no-uid-conflict`), Antwort ohne ETag-Header; Vollabgleich nach Token-Verlust; Konfliktablauf aus SY-08.
-- **Rechte** (Frage 3): Ableitung `canCreate`/`canModify`/`canDelete` aus synthetischen `current-user-privilege-set`-Antworten (Eigentümer, Lese-Freigabe, Lese-Schreib-Freigabe, Abo, Geburtstagskalender).
-- **Erinnerungen** (Frage 4, 5): reine Logik "nächste Erinnerung", Neuplanung nach Zeit- und Zeitzonenwechsel, ganztägige Termine, VALARM-Auswertung (relativ und absolut, `RELATED=END`, wiederholte Alarme), Erinnerungen nur bei beschreibbaren Kalendern.
-- **iCalendar** (Frage 8): Rundlauf (lesen, wenige Felder ändern, schreiben, Rest unverändert) über eine Sammlung von Testdateien: Webkalender, Outlook mit Windows-Zeitzone, Serien mit Ausnahmen, `EXDATE`, `RDATE`, `BYDAY` mit Ordnungszahlen, `BYSETPOS`, `COUNT`/`UNTIL`, `RECURRENCE-ID;RANGE=THISANDFUTURE`, Anhänge, Teilnehmer, fremde `X-`-Eigenschaften; Vergleich der RRULE-Entfaltung mit lib-recur; Serienteilung "dieser und alle folgenden" nach den Regeln von calendar-js (auch ganztägig).
-- **Teilen** (Frage 7): Aufbau der Freigabe-XML und Lesen von `oc:invite`, Aufbau der `principal-property-search`-Anfrage, Auswertung von Treffern (`INDIVIDUAL`, `GROUP`, `ROOM`).
-- **Activity** (9.5): Auswertung der Aktivitäten (Urheber, `_self`).
+### Frage 8 und TE-13: iCalendar lesen und unverändert zurückschreiben (Modul `:ical`, 222 Tests)
 
-**Nicht per Mock prüfbar:** alles, was nur der echte Server oder ein Gerät zeigt (Listen unten).
+**Was die Tests belegen**
+
+- Eigener, verlustfreier Textbaum (Komponenten, Eigenschaften, ein dritter Knotentyp für Zeilen, die keine Eigenschaft sind). 20 synthetische Testdateien erfüllen alle `write(parse(x)) == x` byte-genau mit CRLF:
+  - Herkunft: Nextcloud-Webkalender, Outlook mit Windows-Zeitzone, Apple.
+  - Serien: `EXDATE`, Überschreibungen, `RDATE`/`PERIOD`, `BYSETPOS`, `RANGE=THISANDFUTURE`.
+  - Alarme jeder Art, Teilnehmer, Anhänge, `X-`-Eigenschaften, unbekannte Komponenten, `VTODO`/`VJOURNAL`/`VFREEBUSY`.
+  - Zeichen und Aufbau: gefaltetes UTF-8, Tab-Faltung, Maskierungen, Müllzeilen, Text vor und nach dem Kalender, zwei Kalender in einer Datei, keine Zeilenschaltung am Ende.
+- Eine geänderte Eigenschaft schreibt nur die Zeilen dieser Eigenschaft neu, alles andere bleibt byte-gleich.
+- Dokumentierte Normalisierungen (Inhalt bleibt erhalten): Zeilenenden werden CRLF, ein BOM entfällt, ein fehlendes `END` wird ergänzt, eine geänderte Eigenschaft wird neu gefaltet.
+- **Befund der Durchsicht, behoben:** Das Entfalten geschieht jetzt auf Bytes, weil andere Erzeuger mitten in einem mehrbytigen UTF-8-Zeichen falten können. Dekodiert wird je logischer Zeile (strenges UTF-8, Rückfall windows-1252), nur eine betroffene Eigenschaft wird neu gefaltet. **Folge für die Architektur:** Das Netzwerkmodul liefert Rohbytes (`FetchedObject.ics` ist `ByteArray`).
+- Schutz vor feindlicher Eingabe: Schachtelungstiefe höchstens 32, lineare Laufzeit bei 100.000 verschachtelten `BEGIN` oder 60.000 losen `END`, Zeilen bis 1 MB.
+- Mehrere `VCALENDAR` je Datei (`parseAll`) für den Import. RFC 6868 (Parameterkodierung) ist umgesetzt.
+
+**Was sie nicht belegen:** Das Verhalten mit echten Dateien aus dem Webkalender, aus Outlook und von Apple. Die 20 Dateien sind nach Beschreibung und Kenntnis der Formate nachgebaut, keine echten Exporte. Echte, anonymisierte Dateien bleiben unter "Was den echten Server braucht" (Punkt 14 und 15).
+
+### Fragen TE-12 und WH-01 bis WH-07: Zeitzonen und Wiederholungen (Modul `:ical`)
+
+**Was die Tests belegen**
+
+- Aufteilung: dmfs lib-recur 0.17.1 iteriert nur **eine** `RRULE` als Ortszeiten. `UNTIL`, `EXDATE`, `RDATE`, mehrere Regeln, Überschreibungen (`RECURRENCE-ID`, auch `RANGE=THISANDFUTURE`), Sommerzeit-Lücken und -Überlappungen sind eigener Code auf `java.time`. Die erwarteten Werte der Tests wurden unabhängig berechnet.
+- Korrekt für: täglich und wöchentlich mit `INTERVAL` und `COUNT`; wöchentlich `BYDAY` mit `WKST`; monatlich `BYDAY` mit Ordnungszahlen (erster, letzter); negatives `BYMONTHDAY`; jährlich `BYMONTH`; `BYSETPOS` (letzter Arbeitstag); Freitag der 13.; `BYWEEKNO`; `HOURLY`; Schalttag und der 31.; `UNTIL` als Datum, schwebend und UTC. Das Entfalten in einem Fenster gleicht dem Ausschnitt aus der vollständigen Entfaltung. Grenze von 5.000 Vorkommen mit Merker.
+- Grenzen von lib-recur: Es wirft bei Regeln, die nie zutreffen; unbekanntes oder fehlendes `FREQ` wird abgewiesen (die App meldet "ungültige Regel", der Master wird trotzdem gezeigt); `RSCALE` ist ungetestet; ein `DTSTART`, das nicht zur Regel passt, behandelt eigener Code. **Es war weder nötig, die Bibliothek zu übernehmen (vendoring), noch auf ical4j zurückzufallen.**
+- Sommerzeit: Serien mit Zone behalten die Uhrzeit über beide Umstellungen; eine Zeit in der Lücke rückt vor; in der Überlappung gilt der frühere Versatz; `P1D` ist ein Kalendertag, `PT24H` genau 24 Stunden.
+- Windows-Zonennamen: die Zuordnung über ICU (ICU4J in den Tests, auf dem Gerät `android.icu` hinter einer Schnittstelle) stimmt für die 19 getesteten Namen. `VTIMEZONE` wird über den Vergleich der Versatzwechsel des Terminjahres mit den Plattformzonen zugeordnet. Nicht auflösbare Zonen ergeben einen festen Versatz oder die Gerätezone und sind als "nicht exakt" markiert.
+- Erzeugung von `VTIMEZONE` für 19 Zonen, auch unregelmäßige, stimmt genau mit den Erwartungen überein.
+
+**Was sie nicht belegen**
+
+- Gerät: Ob `android.icu` dieselben Zonen-IDs wie ICU4J liefert; echte Outlook-Dateien mit langen Anzeigenamen als `TZID`.
+- Server: Wie der Webkalender `UNTIL` bei ganztägigen Serien schreibt (Abschnitt 8, weiterhin offen).
+
+### Fragen KO-02 bis KO-05: Login Flow v2 (Modul `:remote`, nur gegen lokalen Mock-Webserver)
+
+**Was die Tests belegen**
+
+- Form der Anfragen für Start und Abfrage (Formularpost mit Token); Abfragefolge 404, 404, 200, 404 wird richtig behandelt; Abfrage alle 2 s; Ablauf genau 20 Minuten nach dem Start (aus einem gespeicherten Start fortsetzbar).
+- Die Abfrage geht immer an die geprüfte Basisadresse. Eine Anmeldeadresse mit anderem Host oder Port wird auf die Basis umgeschrieben. `http` wird überall abgelehnt, bevor eine Verbindung geöffnet wird.
+- `status.php`: Weiterleitungen nur von `https` nach `https` (höchstens 5), Sprung für Sprung vom eigenen Code gefolgt. Basic-Auth geht nur an den Ursprung des Kontos, fremde Ursprünge werden verweigert.
+- Widerruf des App-Passworts und Wipe-Abfrage (Anfrageform); GitHub-Release-Abfrage (nur endgültige Versionen, genau eine APK, Positivliste der Hosts, gekürzter User-Agent nur mit App-Name und Version).
+- **Korrekturen aus der Durchsicht:** Ein TLS-Fehler gilt nur dann als Zertifikatsproblem, wenn wirklich ein Zertifikat abgelehnt wurde; eine während des Handshakes abgebrochene Verbindung ist "nicht erreichbar". Die einmalige Zustellung der 200-Abfrageantwort ist gegen Abbruch geschützt, ein verlorener Antwortkörper beendet den Ablauf mit einem klaren Fehler. `Retry-After` und Backoff werden beachtet.
+- **Konkreter Befund:** OkHttp probiert alle Adressen eines Hosts und meldet nur den letzten Fehler. Ein Zertifikatsfehler kann sich daher hinter "Verbindung abgelehnt" verstecken (z. B. IPv6 zuerst, dann IPv4). Der Klassifizierer prüft deshalb die unterdrückten Ausnahmen mit.
+- Die Tests erzeugen ein Wegwerf-TLS-Zertifikat im Speicher (Bibliothek `okhttp-tls`, nur Test). Es gibt keinen Schlüssel, nichts wird auf die Platte geschrieben.
+
+**Was sie nicht belegen und noch den echten Server braucht:** den ganzen Ablauf Ende zu Ende im Heimnetz und per VPN; die Adressen hinter dem AIO-Proxy; den Statuscode bei widerrufenem App-Passwort; die Antwort der Wipe-Abfrage; den Gerätenamen in den Sicherheitseinstellungen.
+
+### Fragen SY-01 bis SY-08: CalDAV `sync-collection` und ETags (Modul `:remote`, nur gegen Mock)
+
+**Was die Tests belegen**
+
+- Entdeckung (Principal, Home, Standardkalender, Nutzeradressen). Kalenderliste mit Rechten aus dem Privilegien-Satz (Nur-lesen-Freigabe hat keine, Lese-Schreib-Freigabe alle). Filter für Inbox, Outbox, Papierkorb, gelöschte Kalender und Abonnements; Kalender ohne `sync-token` werden markiert.
+- `sync-collection` ohne Limit; Erstabgleich mit leerem Token; Löschungen als 404-Einträge; ein 507-Eintrag wird als gekürzt gemeldet und nie angewendet; 403 mit `valid-sync-token` ist ein ungültiger Token; ein nicht unterstützter REPORT wird erkannt.
+- Vollständige ETag-Liste und `calendar-multiget` in Paketen zu 50 (ein fehlender Eintrag wird nie als Löschung gelesen). Der Objektinhalt kommt als Rohbytes.
+- `PUT` mit `If-None-Match: *` oder `If-Match`; 412 als Vorbedingung verfehlt; 409 `no-uid-conflict` mit der vorhandenen Adresse; ein ETag aus der `PUT`-Antwort wird nur übernommen, wenn er stark ist, in Anführungszeichen steht und kein Proxy-Suffix trägt (sonst lädt der Aufrufer neu); Ergebnisse von `DELETE`. Adressen werden normalisiert. Kein Fehlertext enthält einen Antwortkörper oder Termininhalt.
+
+**Was sie nicht belegen und noch den echten Server braucht:** echte `PROPFIND`-Antworten je Kalenderart; das Verhalten bei erfundenen Token; Dauer und Größe des ersten Abgleichs; ob `PUT` bei Terminen mit Teilnehmern einen ETag liefert; ob der Proxy ETags verändert; Obergrenzen bei `multiget`; der XML-Parser der Plattform auf Android (die Tests nutzen `kxml2`).
+
+### Fragen GE-01 bis GE-15: Gestenlogik (Modul `:viewlogic`, reine Zustandsmaschinen, 252 Tests im Modul)
+
+**Was die Tests belegen (in der Logik gelöst)**
+
+- Die erste Bewegung über die Berührungsschwelle entscheidet zwischen waagerechtem Blättern und senkrechtem Scrollen; langes Drücken feuert nur, wenn keins von beiden eintrat.
+- Bei einer Auswahl blättert eine seitliche Bewegung nie, senkrechtes Scrollen und Pinch gehen weiter. Pinch wird nur während eines Ziehens ignoriert.
+- Ein Druck auf den ausgewählten Block oder einen Ziehpunkt zieht sofort. Doppeltippen wird von allem dazwischen abgebrochen.
+- Ein Zieh-Zustand deckt Anlegen, Verschieben, Größe ändern und Balken verschieben ab, mit 15-Minuten-Raster, Mindestdauer, Grenze der sichtbaren Tage und Vibrationsimpulsen. Das automatische Scrollen folgt dem gehaltenen Finger.
+
+**Was nur ein Gerät zeigt:** ob Compose-Zeigerverarbeitung plus senkrechtes Scrollen die Maschine ohne Ruck übernehmen lässt; die Zuverlässigkeit des zweiten Fingers; das Gefühl von Auto-Scroll-Geschwindigkeit und Vibration; das Aussehen des Blocks in voller Spaltenbreite beim Ziehen; die Ziehpunkte in schmalen Spuren.
+
+### Datenbank (Modul `:store`) und Werkzeugkette
+
+- SQLDelight 2.4.1 mit dem SQLite-3.30-Dialekt baut mit Gradle 9.9.1, AGP 9.5.3 und Kotlin 2.4.21 auf JDK 17. Die DAO-Tests laufen auf der JVM gegen echtes SQLite über sqlite-jdbc unter Windows (90 Tests).
+- **Nicht lokal belegbar:** die SQLite-3.32-Laufzeit von Android 13 (dafür braucht es ein Gerät oder ein API-33-Abbild).
+- Das Projekt baut ohne das Gradle Plugin Portal. Die Debug-APK hat den Paketnamen `de.lulurobb.nckalender`, minSdk 33, targetSdk 36.
+
+### Nicht als Code prototypisiert (bleibt wie recherchiert)
+
+Genaue Alarme, Haze, Teilen und Activity-API (Stufe 2, Arbeitspaket AP-11 zurückgestellt), Widgets, Installation von Updates.
 
 ---
 
 ## Was den echten Server braucht
+
+Stand nach den Code-Prototypen: Die Mock-Tests haben Parser, Ablauflogik und Fehlerklassen geprüft, aber **keinen** der folgenden Punkte geklärt. Alles, was ein Verhalten des echten Servers betrifft, bleibt offen.
 
 Jeder Punkt mit einer Prüfanweisung für den Projektinhaber (später, nicht jetzt). Zum Prüfen genügt `curl` im Heimnetz oder per VPN. Keine Zugangsdaten in Dateien im Repo ablegen. Antworten ohne private Inhalte als Testdaten sichern.
 
@@ -487,5 +558,5 @@ Zielgerät mit Samsung One UI, Test-APK oder `adb`.
 9. **Update per PackageInstaller:** Test-APK, Erlaubnis "Unbekannte Apps installieren", Installation über eine vorhandene Version. Verhalten bei Android-Entwicklerverifizierung beachten (9.2).
 10. **WorkManager-Takt:** 15-Minuten-Sync über Nacht beobachten (Protokoll der Abgleichzeitpunkte), mit und ohne "Nie schlafende Apps".
 11. **Widgets (Stufe 2):** ein Glance-Wochen-Widget und ein Monats-Widget (Raster oder Bitmap) auf One UI, Größen und Aktualisierung.
-12. **Zeitzonennamen aus Outlook:** `android.icu.util.TimeZone.getIDForWindowsID` mit einigen Namen aus echten Einladungen (Prüfung der Namenstabelle).
+12. **Zeitzonennamen aus Outlook:** `android.icu.util.TimeZone.getIDForWindowsID` mit einigen Namen aus echten Einladungen (Prüfung der Namenstabelle). Auf der JVM ist die Zuordnung mit ICU4J für 19 Namen belegt (Code-Prototypen); offen bleibt, ob `android.icu` auf dem Gerät dieselben IDs liefert und wie echte Dateien mit langen Anzeigenamen als `TZID` aussehen.
 13. **Login-Wechsel Browser und App:** Wird der App-Prozess beim Anmelden im Browser beendet, setzt sich der Ablauf mit gespeichertem Poll-Token fort?

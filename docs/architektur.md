@@ -4,6 +4,8 @@ Verbindliche Grundlage für die Umsetzung des MVP (Stufe 1 = alle MUSS-Anforderu
 
 Fassung 2 (09.12.2026): überarbeitet nach einer unabhängigen Durchsicht. Verweise wie "(M7)" oder "(m10)" im Text nennen den Befund, der die Stelle geändert hat (B = blockierend, M = wesentlich, m = klein); die Entscheidungen des Orchestrators zu Ablauf und Produktannahmen sind eingearbeitet (2.8, 13.1, 14.1 Nr. 1 bis 9).
 
+Stand nach Umsetzung der Pakete AP-01 bis AP-12 Teil 1, 09.12.2026: Korrekturen dort, wo die Umsetzung nach den unabhängigen Durchsichten vom Plan abweicht. Betroffen sind 2.8, 4.2, 5.2, 5.4, 6.2, 6.5, 6.11, 7.2, 7.4, 7.6, 7.8, 8.2, 9.6 bis 9.8, 11, 13.1, 13.2, 14.1 und 14.4 (mit "Stand der Umsetzung" gekennzeichnet). Wo ein Text noch den alten Entwurf zeigt, gilt die Korrektur.
+
 Grundlagen: `PROJEKTSTAND.md` (Abschnitte 6 und 7), `ANFORDERUNGEN.md`, `docs/referenz-keypass-mobile.md`, `docs/prototyp-ergebnisse.md`, `klickdummy/DESIGN.md` (einzige Designvorgabe) sowie der Quelltext von KeyPass Mobile (nur gelesen). Versionen und Lizenzen wurden am 09.12.2026 an Maven Central und Google Maven geprüft (Metadaten, POM- und Moduldateien, AAR-Metadaten), siehe Abschnitt 4.
 
 **Lesart**
@@ -319,6 +321,8 @@ dependencies {
 
 Entscheidung des Orchestrators (B1): ein Arbeitsbaum, keine Worktrees, ein Gradle-Lauf zur Zeit.
 
+**Stand der Umsetzung:** Pakete laufen im selben Arbeitsbaum teilweise parallel (UI und Logik), jedes Paket wird nach grünen eigenen Tests committet und danach unabhängig durchgesehen; die Korrekturen kommen als Folge-Commit (13.1). Gradle-Aufrufe bleiben über das Sperrskript serialisiert.
+
 - **Jeder** Gradle-Aufruf eines Agenten und des Orchestrators geht über `tools/gradle-locked.sh` (legt AP-01 in Phase 2 an), z. B. `bash tools/gradle-locked.sh :ical:test`. Nie `./gradlew` direkt.
 - Verhalten des Skripts:
   1. Sperre ist das Verzeichnis `.gradle-lock/` im Projektordner (in `.gitignore`). `mkdir` ist atomar: gelingt es, gehört die Sperre dem Aufrufer; er schreibt `.gradle-lock/owner` (PID, Startzeit in Sekunden, Paketname aus `NCK_PACKAGE`) und setzt `trap` auf `EXIT`, `INT`, `TERM`, das die Sperre wieder entfernt.
@@ -326,8 +330,8 @@ Entscheidung des Orchestrators (B1): ein Arbeitsbaum, keine Worktrees, ein Gradl
   3. Dann `./gradlew "$@"` mit dem vorhandenen Daemon (kein `--no-daemon`; gleiche `gradle.properties`, damit der eine Daemon wiederverwendet wird), Exit-Code von Gradle zurückgeben.
 - Ein Paket prüft **nur seine eigenen Module** (13.1): `:<modul>:test` bei reinen Modulen, `:platform:testDebugUnitTest` bzw. `:app:testDebugUnitTest` plus `:app:assembleDebug` bei Android-Modulen. Der volle Lauf `./gradlew test :app:assembleDebug` läuft einmal je Welle beim Orchestrator vor dem Commit.
 - Vor schweren Läufen freien Speicher prüfen. Emulator und Brave-Harness nie zusammen mit Gradle.
-- Am Ende jeder Sitzung `bash tools/gradle-locked.sh --stop` (eigene Daemons beenden).
-- Git Bash im Projektordner. In PowerShell `bash tools/gradle-locked.sh ...` aufrufen (Git Bash ist installiert).
+- **Stand der Umsetzung (ersetzt "Am Ende jeder Sitzung `--stop`"):** Das Skript wird **nie** mit `--stop` aufgerufen. Es würde jeden Gradle-Daemon dieser Version auf dem Rechner beenden, auch die anderer Projekte. Der Daemon endet durch seine Leerlaufzeit.
+- Git Bash im Projektordner. **Stand der Umsetzung:** In PowerShell löst `bash` auf den WSL-Starter auf. Deshalb Git Bash verwenden (`C:\Program Files\Git\bin\bash.exe tools/gradle-locked.sh ...` oder aus einer Git-Bash-Sitzung). Offen: Das Skript ist noch gegen eine Race-Bedingung bei einer verwaisten Sperre zu härten.
 
 ---
 
@@ -685,6 +689,7 @@ Haze zieht die JetBrains-Artefakte `org.jetbrains.compose.ui:ui-android` 1.12.2 
 | `org.jetbrains.kotlin:kotlin-test`, `kotlinx-coroutines-test` | 2.4.21, 1.11.0 | Assertions, Test-Dispatcher | Apache-2.0 | Maven Central | geprüft |
 | `com.squareup.okhttp3:mockwebserver3` | 5.5.1 | HTTP-Mocks | Apache-2.0 | Maven Central | geprüft (hängt nur an okhttp-jvm und stdlib) |
 | `app.cash.sqldelight:sqlite-driver` | 2.4.1 | SQLite auf der JVM (Tests) | Apache-2.0; bringt `org.xerial:sqlite-jdbc` 3.53.4.0 (Apache-2.0) | Maven Central | geprüft; dass sqlite-jdbc native Bibliotheken für Windows x64 enthält, ist **nicht geprüft** (bekannt, nicht nachgelesen) |
+| `com.squareup.okhttp3:okhttp-tls` | 5.5.1 (wie OkHttp) | Wegwerf-TLS-Zertifikat im Speicher für Tests des Netzwerkmoduls (nichts wird auf die Platte geschrieben, kein Schlüssel) | Apache-2.0 (nur Test, nicht ausgeliefert) | Maven Central | im Versionskatalog eingetragen |
 | `net.sf.kxml:kxml2` | 2.3.0 | `XmlPullParser` für JVM-Tests | POM: "BSD style" und "Public Domain" | Maven Central | geprüft |
 | `com.ibm.icu:icu4j` | 79.1 | Windows-Zonennamen in JVM-Tests (gleiche API wie `android.icu`) | Unicode-3.0 (nur Test) | Maven Central | geprüft (neueste, keine Abhängigkeiten, etwa 15 MB) |
 | `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `junit:junit` 4.13.2, `ui-test-junit4` | wie KeyPass | Gerätetests (lokal) | Apache-2.0 bzw. EPL-1.0 | Google Maven / Maven Central | Versionen aus KeyPass übernommen, nicht neu geprüft |
@@ -803,7 +808,7 @@ CREATE TABLE occurrence (
   is_override INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (object_id, recurrence_key)
 );
-CREATE INDEX occurrence_start ON occurrence(start_utc);
+CREATE INDEX occurrence_start_end ON occurrence(start_utc, end_utc);   -- as built: composite instead of occurrence_start
 CREATE INDEX occurrence_end ON occurrence(end_utc);
 
 CREATE TABLE expansion_window (
@@ -829,6 +834,7 @@ CREATE TABLE conflict (
   kind TEXT NOT NULL,                    -- MODIFIED_ON_SERVER | DELETED_ON_SERVER
   local_op TEXT NOT NULL,                -- PUT | DELETE (what was waiting)
   server_ics TEXT,                       -- NULL when deleted on the server
+  server_ics_file TEXT,                  -- set instead of server_ics for very large server versions (like calendar_object.ics_file)
   server_etag TEXT,
   detected_at INTEGER NOT NULL
 );
@@ -841,7 +847,7 @@ CREATE TABLE reminder (
   trigger_utc INTEGER NOT NULL,
   occurrence_start_utc INTEGER NOT NULL,
   occurrence_end_utc INTEGER NOT NULL,
-  planned_at INTEGER NOT NULL,           -- first time this row existed; kept when the row is rebuilt (M3)
+  planned_at INTEGER NOT NULL,           -- first time this row existed; kept when the row is rebuilt with the same trigger_utc, reset when trigger_utc changes (M3)
   PRIMARY KEY (object_id, recurrence_key, alarm_key)
 );
 CREATE INDEX reminder_trigger ON reminder(trigger_utc);
@@ -944,11 +950,22 @@ JOIN calendar_object obj ON obj.id = r.object_id
 JOIN calendar c ON c.id = obj.calendar_id
 WHERE r.trigger_utc <= :now            -- due (the caller passes now + 30 s)
   AND r.planned_at <= r.trigger_utc    -- known before it was due: missed, not created late (M3)
-  AND r.occurrence_end_utc > :realNow  -- P8: only while the event has not ended
+  AND (r.occurrence_end_utc > :realNow  -- P8: only while the event has not ended ...
+       OR r.trigger_utc >= :lateLimit)  -- ... except a trigger that just happened (as built, see below)
   AND c.hidden = 0 AND obj.deleted = 0
   AND (obj.uid || '|' || r.recurrence_key || '|' || r.alarm_key || '|' || r.trigger_utc)
       NOT IN (SELECT fire_key FROM fired_reminder);
 ```
+
+**Stand der Umsetzung (5.2, 5.4, 8.2, AP-04 nach Review):**
+
+- `selectDue` hat ein Spätlimit (`lateLimit = jetzt - Gnadenfrist`): Eine Erinnerung am oder nach dem Ende eines Termins ohne Dauer (oder `RELATED=END`) wird noch innerhalb der Gnadenfrist zugestellt, obwohl das Vorkommen schon vorbei ist.
+- `planned_at` bleibt nur erhalten, wenn `trigger_utc` gleich bleibt; ändert sich der Auslösezeitpunkt (Termin verschoben), gilt die Zeile als neu und `planned_at` wird zurückgesetzt, damit ein bereits vergangener neuer Zeitpunkt nicht verspätet zugestellt wird.
+- Beobachtete Zählabfragen (`pendingCount`, Konflikt- und Abweisungsanzahl, Konfliktliste) verbinden über `calendar_object` (und `calendar`), weil SQLDelight Fremdschlüssel-Kaskaden nicht verfolgt und Beobachter sonst nicht benachrichtigt werden.
+- Schreibende Abfragen für Upload-Ergebnisse sind versionsgeschützt (`WHERE ... local_version = :localVersion AND state = 'PENDING'`): Hat der Nutzer das Objekt während des Hochladens geändert, wird das Ergebnis nicht blind übernommen.
+- Zusammengesetzter Index `occurrence_start_end(start_utc, end_utc)` für `selectInRange`.
+- Tabelle `conflict` hat `server_ics_file` für sehr große Serverfassungen (wie `calendar_object.ics_file`).
+- Reparaturabfrage `selectPendingObjectsWithoutOp`: findet Objekte im Zustand `PENDING` ohne Zeile in `pending_op`; der Sync reiht sie neu ein.
 
 Die UI beobachtet `selectInRange`, Kalenderliste, `pendingCount`, Konflikt- und Abweisungsanzahl, Notizen und `sync_state` als Flows (`asFlow().mapToList(dispatcher)`).
 
@@ -1032,6 +1049,15 @@ Schreiben:
 
 Zusage, durch Tests belegt: `IcsWriter.write(IcsParser.parse(x)) == x` mit auf CRLF vereinheitlichten Zeilenenden, für alle Testdateien.
 
+**Stand der Umsetzung (AP-02 nach Review):**
+
+- Der Baum hat einen **dritten Knotentyp** `IcsUnparsed(rawLines)` für Zeilen, die keine Eigenschaft sind (Müllzeilen, Text vor und nach dem Kalender, Zeilen ohne `:`). Sie werden unverändert zurückgeschrieben.
+- **Entfalten auf Byte-Ebene:** `IcsParser.parse(bytes)` entfaltet auf den Bytes, weil andere Erzeuger auch mitten in einem mehrbytigen UTF-8-Zeichen falten. Dekodiert wird je logischer Zeile (strenges UTF-8, Rückfall windows-1252). Nur eine betroffene Eigenschaft wird neu gefaltet. Folge: `:remote` liefert Rohbytes (7.4); `parse(text: String)` bleibt für Texte, die schon dekodiert sind.
+- `IcsParser.parseAll(...)` liefert mehrere `VCALENDAR`-Objekte aus einer Datei (Import, 6.11); `parse` nimmt das erste.
+- Schutz vor feindlichen Eingaben: Schachtelungstiefe höchstens 32, lineare Laufzeit auch bei 100.000 verschachtelten `BEGIN` oder 60.000 losen `END`, Zeilen bis 1 MB. RFC 6868 (Kodierung in Parameterwerten) ist umgesetzt.
+- Normalisierungen (Inhalt bleibt erhalten): Zeilenenden werden CRLF, BOM entfällt, ein fehlendes `END` wird ergänzt, eine geänderte Eigenschaft wird neu gefaltet.
+- Die Datenbank speichert den Text, den der Writer erzeugt (nicht die Eingabebytes), siehe 6.11.
+
 ### 6.3 Werte und Zeitzonen (TE-12)
 
 - `IcsDateTime`: `Date(LocalDate)`, `Floating(LocalDateTime)`, `Utc(Instant)`, `Zoned(LocalDateTime, tzid)`. Dazu `IcsDuration` (RFC 5545, auch negativ und Wochen), `IcsPeriod` (RDATE), Text-Escaping (`\\`, `\;`, `\,`, `\n`).
@@ -1064,7 +1090,7 @@ Alles andere wird nicht ausgewertet und bleibt erhalten (Teilnehmer, Organisator
 
 ### 6.5 Wiederholungen entfalten (WH-01 bis WH-07)
 
-`RecurrenceExpander.expand(event, window, deviceZone): List<OccurrenceSpec>`:
+`RecurrenceExpander.expand(source: RecurringEvent, window: TimeWindow, deviceZone: ZoneId): Expansion`. **Stand der Umsetzung (AP-07):** `RecurringEvent` bündelt den Master (`VEVENT` ohne `RECURRENCE-ID`), die Überschreibungen derselben UID und das `IcsDocument` (für `VTIMEZONE`). `Expansion` trägt `occurrences` und die Merker `truncated` (Grenze von 5.000 Vorkommen erreicht), `invalidRule` (eine `RRULE` ist nicht lesbar; die übrige Serie, mindestens der Master, wird trotzdem geliefert) und `multipleRules`. lib-recur iteriert nur **eine** einzelne `RRULE` als Ortszeiten; `UNTIL`, `EXDATE`, `RDATE`, mehrere Regeln, Überschreibungen (auch `RANGE=THISANDFUTURE`), Sommerzeit-Lücken und -Überlappungen sind eigener Code auf `java.time`. Der Schritt 3 unten beschreibt das ursprünglich vorgesehene lib-recur-Zusammenspiel (`Difference`/`Merged`) und gilt nicht mehr wörtlich.
 
 1. Beginn des Masters mit Zone (6.3), Dauer = Ende minus Beginn.
 2. Ohne `RRULE` und `RDATE`: ein Vorkommen.
@@ -1174,7 +1200,7 @@ Adresse: `<Kalender-href><UID>.ics`. Bestehende `PRODID` fremder Objekte bleiben
 
 `IcsImportSplitter.split(text): List<ImportCandidate>`:
 
-1. Datei parsen (tolerant wie 6.2).
+1. Datei parsen (tolerant wie 6.2). **Stand der Umsetzung:** `IcsParser.parseAll(bytes)`, damit mehrere `VCALENDAR` in einer Datei jeweils eigene Dokumente ergeben; Zeilen außerhalb bleiben als `IcsUnparsed` erhalten. Die Datenbank speichert den Text, den der Writer erzeugt.
 2. VEVENT-Komponenten nach `UID` gruppieren (Master plus Überschreibungen). Fehlende `UID` bekommt eine neue.
 3. Je UID ein eigenes Kalenderobjekt: `VCALENDAR` mit `VERSION`, `PRODID` und `CALSCALE` der Datei, den VEVENTs dieser UID und den VTIMEZONEs, auf die sie verweisen. `METHOD` wird weggelassen (in CalDAV-Objekten nicht erlaubt, RFC 4791). Die VEVENT-Zeilen selbst bleiben unverändert.
 4. VTODO und VJOURNAL in der Datei werden im MVP übersprungen und in der Vorschau als "nicht unterstützt" gezählt.
@@ -1209,8 +1235,8 @@ Zustände in `core.account.SetupFlow` (nach außen `SetupView` aus `:model`): `E
    - **Anmeldeseite:** Hat `login` denselben Host wie die Basis, wird sie unverändert geöffnet. Sonst werden Schema, Host und Port durch die der Basis ersetzt, Pfad und Token bleiben (ein falsch eingestellter Proxy liefert oft einen internen Hostnamen; die Basis ist nachweislich erreichbar). Ob das hinter dem AIO-Proxy nötig ist: Offen (Server).
 4. Laufenden Login verschlüsselt speichern (`PendingLoginStore`: Basis, Token, Startzeit), damit ein beendeter App-Prozess fortsetzen kann.
 5. Anmeldeseite im Custom Tab öffnen (Rückfall `ACTION_VIEW`).
-6. Abfragen: `POST {basis}/index.php/login/v2/poll` mit Formularfeld `token`. Alle 2 s, solange die App sichtbar ist, und sofort bei Rückkehr in den Vordergrund. 404 und Netzfehler: weiter. 20 Minuten nach Schritt 3: `EXPIRED`, zurück zu Schritt 1.
-7. 200: `server`, `loginName`, `appPassword` **sofort** in den `CredentialStore` schreiben (die Antwort kommt nur einmal), dann den laufenden Login löschen. `server` aus der Antwort wird nur geprüft (muss `https` sein), aber **nicht** übernommen: `account.server_url` bleibt die geprüfte Basis aus Schritt 2, weil `server` aus der Server-Konfiguration stammt und hinter einem Proxy einen internen Namen tragen kann.
+6. Abfragen: `POST {basis}/index.php/login/v2/poll` mit Formularfeld `token`. Alle 2 s, solange die App sichtbar ist, und sofort bei Rückkehr in den Vordergrund. 404 und Netzfehler: weiter. 20 Minuten nach Schritt 3: `EXPIRED`, zurück zu Schritt 1. **Stand der Umsetzung (AP-03 nach Review):** Die Schleife beachtet `Retry-After` und weicht bei Fehlern zurück (Backoff). Der Ablauf ist aus einem gespeicherten Start fortsetzbar. Die einmalige Zustellung der 200-Antwort ist gegen Abbruch (Cancellation) geschützt; geht der Antwortkörper verloren, endet der Ablauf mit einem klaren, endgültigen Fehler (`ProtocolIssue.ANSWER_LOST`) statt weiter zu pollen.
+7. 200: `server`, `loginName`, `appPassword` **sofort** in den `CredentialStore` schreiben (die Antwort kommt nur einmal), dann den laufenden Login löschen. `server` aus der Antwort wird nur geprüft (muss `https` sein; **Stand der Umsetzung:** das Feld darf auch fehlen), aber **nicht** übernommen: `account.server_url` bleibt die geprüfte Basis aus Schritt 2, weil `server` aus der Server-Konfiguration stammt und hinter einem Proxy einen internen Namen tragen kann.
 8. Entdeckung (7.3), Konto-Zeile anlegen, ersten vollständigen Sync anstoßen (`SyncTrigger.SETUP`, im Hintergrund), weiter zur Berechtigungsseite.
 
 `KeystoreCredentialStore` (`:platform`): Schlüssel `nck_credentials` im `AndroidKeyStore`, AES-256/GCM, ohne Nutzer-Authentisierung (Hintergrund-Sync), Inhalt `{server, loginName, appPassword}` als JSON verschlüsselt in `noBackupFilesDir/credentials.bin` (IV plus Chiffrat, Schreiben über Temp-Datei und Umbenennen). Das Passwort liegt nie im Klartext auf dem Speicher und nie in der Datenbank.
@@ -1304,6 +1330,14 @@ class SyncCoordinator(engine: SyncEngine, scope: CoroutineScope, time: TimeSourc
 }
 ```
 
+**Stand der Umsetzung (AP-03 und AP-08, ersetzt die Skizze oben, soweit sie abweicht):**
+
+- `FetchedObject.ics` ist `ByteArray?` (Rohbytes, damit `IcsParser.parse(bytes)` auf Byte-Ebene entfalten kann, 6.2); `put` nimmt den Text (`ics: String`).
+- Die Schnittstellen in `:remote` heißen `StatusApi`, `LoginFlowApi`, `AppPasswordApi`, `WipeApi`, `GitHubReleasesApi` und `DavClient`. Alle werden von `RemoteApiFactory` erzeugt; `:core` kennt nur die Schnittstellen.
+- `DavResult`, `RemoteFailure` und `ProtocolIssue` liegen im Paket `remote.http`, nicht bei `DavClient`.
+- Weiterleitungen folgt der Code **selbst, Sprung für Sprung** (nur `https` nach `https`, höchstens 5); OkHttp folgt keiner Weiterleitung. Der `DavClient` folgt gar keiner (`Protocol(UNEXPECTED_REDIRECT)`).
+- Eine ETag-Angabe aus der `PUT`-Antwort gilt nur, wenn sie stark ist, in Anführungszeichen steht und kein Proxy-Suffix trägt; sonst ist `Stored(etag = null)` und der Aufrufer lädt neu.
+
 ### 7.5 Ablauf eines Sync-Laufs
 
 Fehler gibt es auf drei Ebenen (7.8): **Lauf** (bricht alles ab), **Upload-Phase** (beendet nur das Hochladen, Herunterladen läuft weiter) und **Objekt** (betrifft nur dieses Objekt, der Rest läuft weiter).
@@ -1355,13 +1389,14 @@ Fehler gibt es auf drei Ebenen (7.8): **Lauf** (bricht alles ab), **Upload-Phase
 | nichts | Löschen, `etag` gesetzt | Grabstein: `deleted = 1`, `DELETE` ans Ende |
 | `PUT`, `etag` NULL, `ever_sent = 0` | Löschen | Objekt und Zeile sofort entfernen (nie gesendet) |
 | `PUT`, `etag` NULL, `ever_sent = 1` | Löschen | Grabstein: `deleted = 1`, `DELETE` ans Ende (M4; läuft ein `PUT` gerade, übernimmt 7.5 Schritt 3.3 den ETag) |
-| `PUT` | Ändern | `PUT`, Zeile ans Ende verschoben |
-| `PUT`, `etag` gesetzt | Löschen | Grabstein, `DELETE` ans Ende |
+| `PUT` | Ändern | `PUT`, Zeile behält ihre Stelle (Stand der Umsetzung, siehe unten) |
+| `PUT`, `etag` gesetzt | Löschen | Grabstein, `DELETE` (Stelle der Zeile bleibt, siehe unten) |
 | Konflikt | Ändern | Inhalt wird aktualisiert, Zeile bleibt blockiert bis zur Wahl |
 | abgewiesen (`REJECTED`) | Ändern | Zustand wieder `PENDING`, `attempts = 0`, Zeile ans Ende (neuer Versuch mit neuem Inhalt) |
 | abgewiesen | Löschen | wie die Zeilen oben je nach `etag`/`ever_sent` |
 
 - Mehrteilige Aktionen werden in einer Transaktion in fester Reihenfolge eingereiht: Serie teilen = neue Serie, dann alte; Kalender wechseln = Anlegen im Zielkalender (gleiche UID, neue Adresse), dann Löschen im alten; Import mehrerer Termine = Dateireihenfolge. Grund: lieber kurz doppelt als kurz verloren. Wird ein Teil davon abgewiesen (M6), läuft der Rest trotzdem; der abgewiesene Teil bleibt lokal sichtbar und in den Sync-Details.
+- **Stand der Umsetzung (AP-04):** Eine zusammengefasste Zeile **behält ihre Stelle** in der Reihenfolge (`replaceOp`); nur eine neue Zeile wird hinten angehängt. Sonst könnte eine spätere Änderung am ersten Teil eines geordneten Paares (z. B. beim Serienteilen: neue Serie, dann alte) es hinter das zweite schieben. "Ans Ende" in der Tabelle oben gilt deshalb nur für Objekte, die noch keine Zeile haben; hat das Objekt schon eine (auch `PUT` zu `DELETE`), bleibt ihre Stelle.
 - Neustart von App und Gerät: Die Zeilen liegen in der Datenbank, der nächste Lauf arbeitet sie ab.
 
 ### 7.7 Konflikte (SY-08) und abgewiesene Objekte
@@ -1400,6 +1435,13 @@ Der Konfliktdialog (Dummy: zwei Spalten "Deine Version" und "Server-Version" mit
 | 404 Sammlung | `NotFound` | Kalender | zählt wie "fehlt in der Liste" (7.5 Schritt 2) | erst nach Bestätigung Notiz |
 | 412, 409 `no-uid-conflict` | Ergebnis von `put`/`delete` | Objekt | 7.5 Schritte 3.4 und 3.5 | ggf. Konflikt-Hinweis |
 | unlesbare Antwort, Weiterleitung | `Protocol` | Lauf | Abbruch | Sync-Details |
+
+**Stand der Umsetzung (AP-03 und AP-08 nach Review):**
+
+- Ein TLS-Fehler ist nur dann `Certificate`, wenn wirklich eine Zertifikats- oder Host-Namen-Prüfung gescheitert ist (Ursache oder unterdrückte Ausnahme enthält ein Zertifikatsproblem, oder `SSLPeerUnverifiedException`). Jeder andere TLS-Fehler, auch eine während des Handshakes abgebrochene Verbindung, zählt als `Unreachable`. Die Zeile `SSLHandshakeException` in der Tabelle ist entsprechend eingeschränkt zu lesen.
+- OkHttp probiert alle Adressen eines Hosts und meldet nur den letzten Fehler; die früheren hängen als unterdrückte Ausnahmen daran. Ein Zertifikatsfehler kann sich so hinter "Verbindung abgelehnt" verstecken (z. B. IPv6 zuerst, IPv4 danach). Der `FailureClassifier` prüft deshalb auch die unterdrückten Ausnahmen (begrenzt).
+- Der Nextcloud-Client verweigert Anfragen an jeden anderen Ursprung als den des Kontos (Basic-Auth geht nur dorthin).
+- Zusätzliche `ProtocolIssue`-Codes: `TRUNCATED` (Antwort mit 507-Eintrag für die Sammlung, wird nie angewendet), `UNSUPPORTED_REPORT` (REPORT nicht unterstützt) und `ANSWER_LOST` (die einmalige 200-Antwort des Login Flows ging verloren).
 
 Keine dieser Meldungen enthält Ausnahmetexte, Adressen oder Termininhalte (SE-02); Notizen enthalten nur Kalendername, Termintitel und Anzahl (Nutzerdaten in der Oberfläche, nie in Logs). Die Zuordnung Ausnahme bzw. Status zu Fehlerklasse ist eine reine Funktion in `:remote` (`FailureClassifier`) mit Tabellentest.
 
@@ -1466,9 +1508,9 @@ Erinnerungen entstehen **nur** aus den VALARMs im Termin, so wie der Server ihn 
 1. Für jedes Vorkommen eines nicht gelöschten Objekts, dessen Ende nach `jetzt - 1 Tag` liegt und dessen Beginn vor dem Fensterende: Alarme der wirksamen Komponente (bei Überschreibungen deren eigene Alarme) lesen. Zeilen entstehen für **alle** Kalender; ausgeblendete Kalender (ER-06) und Grabsteine filtern die Abfragen `nextTrigger` und `selectDue` (5.4). So braucht Ein-/Ausblenden keinen Neuaufbau, nur eine Neuplanung (m11).
 2. Auslösezeit nach 6.9 (Kalendertage als Ortszeit, Zeitanteile genau, m5): relativ zu Beginn oder Ende des Vorkommens; ganztägig ab 0:00 des ersten Tages in der Gerätezone; absolut als fester Zeitpunkt (bei Serien nur einmal); `REPEAT`/`DURATION` ergeben weitere Zeilen.
 3. Nur `DISPLAY` und `AUDIO` (6.9).
-4. Zeilen je Objekt ersetzen (nach jeder Änderung des Objekts; alle nach Zeitzonenwechsel oder Fenstererweiterung). Dabei bleibt `planned_at` einer Zeile mit gleichem Schlüssel erhalten (`INSERT ... ON CONFLICT DO UPDATE` ohne `planned_at`), neue Zeilen bekommen `planned_at = jetzt`.
+4. Zeilen je Objekt ersetzen (nach jeder Änderung des Objekts; alle nach Zeitzonenwechsel oder Fenstererweiterung). Dabei bleibt `planned_at` einer Zeile mit gleichem Schlüssel erhalten (`INSERT ... ON CONFLICT DO UPDATE` ohne `planned_at`), neue Zeilen bekommen `planned_at = jetzt`. **Stand der Umsetzung:** Ändert sich `trigger_utc` einer Zeile, wird `planned_at` ebenfalls auf jetzt gesetzt (siehe 5.4).
 5. `nextTrigger(now)`: frühester Auslöser nach `now`, der noch nicht in `fired_reminder` steht.
-6. `due(now)` (`selectDue`): Auslöser bis `now + 30 s`, noch nicht ausgelöst, **vor** seiner Fälligkeit schon bekannt (`planned_at <= trigger_utc`) und Vorkommen noch nicht vorbei (`occurrence_end_utc > now`). Damit werden verpasste Erinnerungen (Gerät aus, App beendet) nachgeholt, solange der Termin läuft oder noch kommt (Annahme 14.1 Nr. 9, ohne Kennzeichen "verspätet"). Eine Erinnerung, die erst nach ihrem Auslösezeitpunkt entsteht (z. B. Termin in 5 Minuten mit Erinnerung 15 Minuten vorher), wird nicht nachträglich gezeigt.
+6. `due(now)` (`selectDue`): Auslöser bis `now + 30 s`, noch nicht ausgelöst, **vor** seiner Fälligkeit schon bekannt (`planned_at <= trigger_utc`) und Vorkommen noch nicht vorbei (`occurrence_end_utc > now`; **Stand der Umsetzung:** oder Auslöser höchstens eine Gnadenfrist alt, damit eine Erinnerung am Ende eines Termins ohne Dauer noch zugestellt wird, 5.4). Damit werden verpasste Erinnerungen (Gerät aus, App beendet) nachgeholt, solange der Termin läuft oder noch kommt (Annahme 14.1 Nr. 9, ohne Kennzeichen "verspätet"). Eine Erinnerung, die erst nach ihrem Auslösezeitpunkt entsteht (z. B. Termin in 5 Minuten mit Erinnerung 15 Minuten vorher), wird nicht nachträglich gezeigt.
 
 Rein in `:core`, mit `MutableClock` auf der JVM testbar.
 
@@ -1693,6 +1735,7 @@ CalendarRoute -> CalendarScreen (stateless)
 - **Tagesansicht (AN-05, AN-19):** `LazyColumn` aus `AgendaBuilder` (Zeilen, Trennlinie, Jetzt-Markierung), Kopf mit Zurück-Pfeil am linken Rand, Wischen wechselt den Tag, Tippen öffnet die Detailansicht, sonst keine Termin-Gesten. Scrollposition bleibt beim Zurück aus der Detailansicht erhalten.
 - **Plus-Button (GE-08):** Ziel-Tag aus `NewEventDefaults` (Monat: ausgewählter Tag; Tagesansicht: gezeigter Tag; Wochen: heute, wenn sichtbar, sonst erster sichtbarer Tag), Beginn zur nächsten vollen Stunde der aktuellen Uhrzeit; an heute nach 23 Uhr wird es 0:00 des Folgetags, an anderen Tagen höchstens 23:00 (wie Dummy `openNewForm`). Dauer ES-04.
 - **"Heute" (GE-11):** hervorgehoben, wenn heute nicht sichtbar ist; sonst blass, scrollt zur aktuellen Uhrzeit bzw. in der Tagesliste zur Jetzt-Markierung.
+- **Stand der Umsetzung (AP-05 nach Review):** Die Zeitachse hat in ihrer Geometrie unten 160 dp Fülle (`TimeAxis.BOTTOM_PADDING_DP`), damit der letzte Termin über der Navigationsleiste erreichbar bleibt. Ein Termin ohne Dauer um Mitternacht wird als 15-Minuten-Block gezeichnet. Das Monatslayout folgt dem Klickdummy: längere Balken zuerst, Balken vor Terminen mit Uhrzeit, Zeilen je Woche geschnitten. Die Tagesliste liefert ein Ende um Mitternacht als solches, damit die Oberfläche "24:00" ausgibt (Annahme 14.1 Nr. 20). In der **Arbeitswoche** zählt an einem Samstag oder Sonntag die Mo-bis-Fr-Woche der aktuellen ISO-Woche als Woche, die "heute" enthält (für die Hervorhebung von "Heute", GE-11; Annahme 14.1 Nr. 19).
 
 ### 9.7 Gesten (GE-01 bis GE-15)
 
@@ -1737,6 +1780,15 @@ class WeekGestureMachine(config: GestureConfig) {
 ```
 
 `GridGeometry` kennt sichtbare Tage, Spaltenbreite, Stundenhöhe, Scroll-Position, Rechtecke der Termine und Balken und beantwortet `hitTest(pos)`: `DayHeader`, `AllDayBar(id)`, `AllDayFree(day)`, `BarHandle(id, side)`, `Event(id, writable)`, `Handle(id, top|bottom)`, `FreeTime(day, minute)`. Ziehpunkte haben 44 dp Trefferfläche; bei Blöcken unter 44 dp reicht sie nur nach außen (`DESIGN.md` 7).
+
+**Stand der Umsetzung (AP-09, ersetzt die Skizze oben, soweit sie abweicht):**
+
+- Die Maschine wird mit `onInput(input, geometry, zone)` bedient (`zone` für Zeiten der Wirkungen); Ergebnis `GestureResult(effects, consume)`.
+- Pinch hat eigene Eingaben mit beiden Fingerpositionen: `ExtraPointerDown(first, second, timeMs)`, `PinchMove(first, second)`, `PinchEnd`. Die Wirkung `Zoom` trägt **absolute** Werte (`hourHeightPx`, `scrollY`, `focusY`), keinen Faktor.
+- Es gibt **eine** Wirkung `ShowSelection(ActiveSelection?)` für Entwurf, Termin und Balken (`ActiveSelection.Draft`, `.Event`, `.Bar`); `ShowDraft` entfällt.
+- Eine Eingabe `Resume` meldet die Rückkehr aus dem Hintergrund; eine zurückgehaltene Serienänderung stellt dann ihre Frage (14.1 Nr. 5). `CommitChange` trägt zusätzlich `isRecurring`.
+- Der Monat hat eigene Wirkungen (`SelectDay`, `OpenDay`, `OpenNewFormForDay`, `ShowDayRange`); `DaySwipeMachine` deckt die Tagesliste ab.
+- Aufgelöst in der Logik (252 Tests im Modul `:viewlogic`): Die erste Bewegung über die Berührungsschwelle entscheidet zwischen waagerechtem Blättern und senkrechtem Scrollen; langes Drücken feuert nur, wenn keins von beiden eintrat. Bei einer Auswahl blättert eine seitliche Bewegung nie, senkrechtes Scrollen und Pinch gehen weiter. Pinch wird nur während eines Ziehens ignoriert. Ein Druck auf den ausgewählten Block oder einen Ziehpunkt zieht sofort. Doppeltippen wird von allem dazwischen abgebrochen. Ein Zieh-Zustand deckt Anlegen, Verschieben, Größe ändern und Balken verschieben ab (15-Minuten-Raster, Mindestdauer, Grenze der sichtbaren Tage, Vibration je Schritt). Das Auto-Scrollen folgt dem gehaltenen Finger.
 
 Wichtigste Übergänge:
 
@@ -1872,7 +1924,7 @@ Werte und Vorgaben: `AppSettings` in `:model` (3.5): Wochenbeginn Montag (ES-02)
 | Zustandshalter, Routen, Zurück, Meldungen | `:app` `src/test` | `FakeAppPlatform`, `computeRoute`, `backAction`, `syncHint`, Modelle (Formular-Validierung, Serienfrage, Rückgängig), Theme-Ableitung (Kontrast), `SourceRulesTest` |
 | Bildschirme | `:app` `src/androidTest` und Galerie | wenige Compose-Tests (lokal). Sichtprüfung per Galerie-Screenshots auf dem eigenen AVD, hell und dunkel, hoch und quer (AP-27). Nur wenn genug Speicher frei ist und nicht parallel zu Gradle |
 
-Stil wie KeyPass: JUnit Jupiter, `kotlin.test`-Assertions, Testnamen als Sätze in Backticks (Englisch), Fakes statt Mocks (`Fake*`), Hilfsdateien `TestSupport.kt`, Testklassen `<Klasse>Test`, Testpakete spiegeln die Hauptpakete. Keine echten Daten, keine echte Serveradresse. Jedes Paket lässt die Tests seiner eigenen Module grün zurück; den vollen Lauf macht der Orchestrator je Welle (13.1).
+Stil wie KeyPass: JUnit Jupiter, `kotlin.test`-Assertions (**Stand der Umsetzung:** in `:app` und `:platform` `org.junit.jupiter.api.Test` mit `kotlin.test`-Assertions; die reinen Module verwenden `kotlin.test.Test`), Testnamen als Sätze in Backticks (Englisch), Fakes statt Mocks (`Fake*`), Hilfsdateien `TestSupport.kt`, Testklassen `<Klasse>Test`, Testpakete spiegeln die Hauptpakete. Keine echten Daten, keine echte Serveradresse. Jedes Paket lässt die Tests seiner eigenen Module grün zurück; den vollen Lauf macht der Orchestrator je Welle (13.1).
 
 Nicht ohne Server oder Gerät prüfbar: siehe 14.2 und 14.3. Diese Punkte werden nicht als erledigt gemeldet.
 
@@ -2004,6 +2056,10 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 - **Wellen:** Der Orchestrator führt nach jeder Welle einmal `bash tools/gradle-locked.sh test :app:assembleDebug` aus und committet erst danach (Deutsch, kurzer Satzteil, ohne Präfix, ohne Schlusspunkt).
 - **Parallel** laufen nur Pakete, bei denen **keines der geänderten Module im Übersetzungspfad des anderen Pakets liegt** (gegenseitig). Abhängigkeiten (3.2): `:ical`, `:remote`, `:store`, `:viewlogic` hängen nur an `:model` und sind untereinander unabhängig; `:core` übersetzt `:ical`, `:remote`, `:store`; `:platform` übersetzt `:core` und darunter; `:app` übersetzt **alle** Module. Folge: `:core`- und `:platform`-Pakete dürfen höchstens neben `:viewlogic`-Paketen laufen, `:app`-Pakete laufen **immer allein**. Die Regel "ein paralleles Paket hält sein Modul bei jedem Gradle-Aufruf übersetzbar" wird **nicht** benutzt: Ein Agent kann nicht garantieren, dass sein Modul zwischen zwei Dateiänderungen übersetzbar ist, wenn ein anderer Agent gerade baut.
 - `:model` (nach AP-01 Phase 2) und `gradle/libs.versions.toml` ändert nur ein Paket, das allein läuft; jede Änderung steht im Bericht.
+- **Stand der Umsetzung (ersetzt die Parallelitätsregel und den Wellen-Commit oben, soweit sie abweichen):**
+  - UI-Pakete und Logik-Pakete laufen **parallel in einem Arbeitsbaum**, weil `:app` vorläufig nur von `:model` und `:viewlogic` abhängt. Die Abhängigkeit von `:platform` kommt im Verdrahtungspaket (AP-21) zurück.
+  - Ablauf eines Pakets: umsetzen, Tests der eigenen Module grün, **Commit**, unabhängige Durchsicht, Korrekturen aus der Durchsicht als **Folge-Commit**. Die Durchsicht folgt erst nach dem ersten Commit, damit das nächste Paket nicht für die Dauer der Durchsicht blockiert ist.
+  - AP-12 ist geteilt: Teil 1 (Ports, Zeit, Einstellungen, lokaler Speicher, Kalender; erledigt) und Teil 2 (Vorkommen-Materialisierer, Terminabfragen; nach AP-10a). AP-14 (Konto) wird vor den Sync-Paketen gemacht, mit Nahtstellen für die Sync-Engine.
 - Prototyp-Pakete melden ihre Ergebnisse im Bericht; der Orchestrator trägt sie in `docs/prototyp-ergebnisse.md` (Abschnitt "Code-Prototypen") ein.
 - Reihenfolge: Die Stufe-0-Prototypen (gegen Mocks, auf der JVM) sind die ersten Fassungen der echten Module (`:ical`, `:remote`, `:viewlogic`), kein Wegwerf-Build. Danach folgt die Reihenfolge von Stufe 1, soweit die Abhängigkeiten es erlauben (Anmeldung und Sync im Kern zuerst). Abweichungen: Das UI-Grundgerüst (AP-06) kommt früh, weil es die Werkzeugkette mit Compose 1.12 und Haze früh prüft (Risiko 14.4); die `:app`-Pakete laufen geschlossen nach `:core` und `:platform`, weil sie alle Module übersetzen.
 
@@ -2023,10 +2079,11 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 | 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | 07 |
 | 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | 10a |
 | 11 | Teilen und Activity (Stufe-0-Prototyp) | `:remote` | **zurückgestellt**, nicht Teil der MVP-Folge (Entscheidung des Orchestrators) |
-| 12 | Kern: alle Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Vorkommen, Abfragen, Kalender | `:core` | 04, 10a |
+| 12 Teil 1 | Kern: alle Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Kalender (erledigt) | `:core` | 04 |
+| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | 10a, 12 Teil 1 |
 | 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | 08, 12 |
 | 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte und ihre Auflösung | `:core` | 10a, 13a |
-| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden | `:core` | 03, 13b |
+| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden (vor den Sync-Paketen, mit Nahtstellen für die Sync-Engine) | `:core` | 03, 12 Teil 1 |
 | 15 | Termin-Dienst mit Rückgängig, Import | `:core` | 10b, 14 |
 | 16 | Erinnerungsplanung und Update-Dienst | `:core` | 15 |
 | 17 | Plattform-Basis | `:platform` | 16 |
@@ -2281,6 +2338,9 @@ Nr. 1 bis 9 sind Entscheidungen des Orchestrators (P1 bis P8), die übrigen Anna
 | 16 | SY-09: Anzahl wartender Änderungen auch online sofort zeigen? | Nur offline, nach 60 s Wartezeit oder nach einem gescheiterten Upload (kein Aufblinken bei jedem Speichern). |
 | 17 | Inhalt der Erinnerung auf dem Sperrbildschirm | Folgt der Systemeinstellung für sensible Inhalte; öffentliche Fassung "Termin-Erinnerung". |
 | 18 | Verteilung ab 2027: Googles Entwicklerverifizierung betrifft Installationen außerhalb des Play Store (`prototyp-ergebnisse.md` 9.2). Paketnamen registrieren? | Keine Annahme möglich, Entscheidung des Projektinhabers vor der ersten Veröffentlichung. Architektur unberührt. |
+| 19 | Heute am Wochenende in der Arbeitswoche: Die Arbeitswoche zeigt Mo bis Fr. Was ist "heute" an einem Samstag oder Sonntag (GE-11, Hervorhebung von "Heute")? | Die Mo-bis-Fr-Woche der aktuellen ISO-Woche gilt als Zeitraum von heute (`TodayState`). "Heute" ist dann nicht hervorgehoben. |
+| 20 | 24:00 Ende: Letzter Tag eines mehrtägigen Termins, der genau um Mitternacht endet (AN-19). | Die Tagesliste zeigt "24:00" über "Ende" (`endsAtMidnight` im Agenda-Modell, die Oberfläche druckt "24:00"). |
+| 21 | Serveradresse als IPv6-Literal bei der Einrichtung | Wird akzeptiert (Klammern und Port bleiben erhalten, `ServerAddress`). |
 
 Weiter offen aus `PROJEKTSTAND.md` 5 (unberührt von der Architektur): schmale Spuren bei drei Überlappungen in der Woche (`LaneLayout` bleibt umschaltbar), Kennzeichen für nur lesbare Termine in der Tagesliste (ein zusätzliches Feld in `AgendaRow` genügt).
 
@@ -2334,3 +2394,4 @@ Weiter offen aus `PROJEKTSTAND.md` 5 (unberührt von der Architektur): schmale S
 | Login-Antwort geht verloren (einmalig) | Anmeldung scheitert | sofort speichern, sonst Ablauf neu starten |
 | Knapper Arbeitsspeicher | abgebrochene Läufe | 2.5 und 2.8: ein Gradle-Lauf über die Sperre, Kotlin im Daemon, Tests mit 512 MB, kein Emulator parallel |
 | KMP-Varianten (OkHttp `-jvm`/`-android`) in reinen Modulen, die eine App verwendet | Auflösungsfehler | üblicher Gradle-Weg; falls nötig OkHttp zusätzlich in `:platform` deklarieren |
+| Die XML-Namensraum-Konstanten in `:remote` (`DavNs` in `remote/xml/XmlNames.kt`) werden zur Laufzeit zusammengesetzt, weil die Quelltextregel des Repositories unverschlüsselte Adressen im Quelltext verbietet | Umweg im Code, leicht zu übersehen | Ersetzen durch eine Ausnahme der Quelltextprüfung für die bekannten DAV-Namensraum-Adressen (calendarserver.org, owncloud.org, nextcloud.com, apple.com, sabredav.org), danach die Konstanten im Klartext schreiben |

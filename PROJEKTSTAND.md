@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026 (Nachtsitzung läuft: Harness-Lauf, Recherche, Architekturplan und Git-Repository fertig, Projektgerüst geschrieben, erster Build läuft)
+# NC Kalender - Projektstand vom 09.12.2026 (Nachtsitzung läuft: Gerüst und acht Arbeitspakete gebaut und getestet, Durchsichten zum Teil abgeschlossen; UI-Grundgerüst, Termine lesen und Konto in Arbeit)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -14,9 +14,9 @@
 | 4. Rückmeldung des Projektinhabers zum Dummy | erledigt. Zwei Runden umgesetzt (Zurück-Pfeil; Tagesansicht als Liste, Doppeltippen, Auswahl im Monat) einschließlich Feinschliff nach einer Design-Durchsicht. Der Projektinhaber hat am 08.12.2026 entschieden: Die App wird so gebaut wie der Dummy jetzt ist (siehe unten) |
 | 5. Start der App | vom Projektinhaber am 08.12.2026 für eine unbeaufsichtigte Nachtsitzung freigegeben, Umfang und Vorgaben in Abschnitt 6. Die Nachtsitzung vom 09.12.2026 läuft, Stand der Arbeitspakete in Abschnitt 9 |
 | 6. Architekturplan | fertig (Fassung 2 nach unabhängiger Durchsicht), `docs/architektur.md`: 8 Module, Arbeitspakete AP-01 bis AP-27, offene Punkte und Risiken. Kernentscheidungen siehe unten |
-| 7. Recherche Stufe 0 | Schreibtischrecherche fertig, `docs/prototyp-ergebnisse.md`: Antworten auf die Risikofragen aus öffentlicher Dokumentation und öffentlichem Quelltext, mit Listen "Was den echten Server braucht" und "Was ein Gerät braucht". Code-Prototypen auf der JVM gegen Mocks folgen im Rahmen der ersten Arbeitspakete und werden in dieser Datei ergänzt |
+| 7. Recherche Stufe 0 | Schreibtischrecherche fertig, `docs/prototyp-ergebnisse.md`: Antworten auf die Risikofragen aus öffentlicher Dokumentation und öffentlichem Quelltext, mit Listen "Was den echten Server braucht" und "Was ein Gerät braucht". Die Code-Prototypen auf der JVM gegen Mocks (iCalendar-Rundlauf, Zeitzonen und Wiederholungen, Login Flow, CalDAV-Abgleich, Gesten, Datenbank) sind dort im Abschnitt "Code-Prototypen" ausgewertet. Was den Server oder ein Gerät braucht, bleibt offen |
 | 8. Git-Repository | lokal angelegt im Projektordner, Branch `development`, kein Remote, kein Push. Erste Commits: Dokumente und Klickdummy, Recherche, Architekturplan. Commit-Identität: siehe Abschnitt 5 und 7 |
-| 9. Projektgerüst (AP-01) | geschrieben, erster Build läuft (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`) |
+| 9. Projektgerüst (AP-01) | gebaut, getestet, committet und durchgesehen (Gradle-Wrapper 9.9.1, Versionskatalog, 8 Module, `LICENSE` GPLv3, Manifest, Platzhalter-Activity, Launcher-Icon, Lizenz-Assets, `tools/gradle-locked.sh`, Quelltext- und Lizenzprüfung). Die Debug-APK baut mit dem Paketnamen `de.lulurobb.nckalender`, minSdk 33, targetSdk 36 |
 | 10. Emulator-Gerät | eigenes AVD `nck_api36` angelegt (API 36, Google APIs, x86_64, Profil Pixel 8, 2048 MB) für Screenshot-Prüfungen, noch nicht gestartet. Die AVDs anderer Projekte wurden nicht angefasst |
 
 **Erste Rückmeldung, erledigt (später überholt):** Zurück-Pfeil in der Tagesansicht neben dem Datum. In der zweiten Rückmeldung (unten) wanderte er an den linken Rand des Listenkopfes, er wirkt weiter wie Zurück: zum Monat des gezeigten Tages, mit diesem Tag ausgewählt (AN-05).
@@ -72,7 +72,20 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine Funktion (Gerüst mit Platzhalter-Activity).
+**Was es pro Modul gibt (Stand der Commits, Testzahlen aus den Commit-Meldungen):**
+
+| Modul | Inhalt | Tests |
+|---|---|---|
+| `:model` | gemeinsame Domänentypen, Modelltests je Paket | 32 (im Quelltext gezählt, keine Zahl in einer Commit-Meldung) |
+| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen | 222 |
+| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten | 229 |
+| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 90 |
+| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 252 |
+| `:core` | Ports mit No-op-Umsetzungen, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste (AP-12 Teil 1) | 101 |
+| `:platform` | Gerüst, noch keine Funktion | - |
+| `:app` | Platzhalter-Activity; UI-Grundgerüst (AP-06) in Arbeit | - |
+
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht größtenteils, die Verdrahtung kommt in AP-21 und AP-26).
 
 ## 2. Dateien
 
@@ -148,6 +161,12 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - Nr. 15: Leisten im Energiesparmodus ohne Unschärfe? - Annahme: ja, deckend.
   - Nr. 16, SY-09: Anzahl wartender Änderungen auch online sofort zeigen? - Annahme: nur offline, nach 60 s Wartezeit oder nach gescheitertem Upload.
   - Nr. 17: Inhalt der Erinnerung auf dem Sperrbildschirm? - Annahme: folgt der Systemeinstellung für sensible Inhalte, öffentliche Fassung "Termin-Erinnerung".
+  - (a) Nr. 19, "Heute" in der Arbeitswoche an einem Samstag oder Sonntag: Was ist dann der Zeitraum von heute? - Annahme: Die Montag-bis-Freitag-Woche der aktuellen Woche gilt als Zeitraum von heute.
+  - (b) Nr. 20, letzter Tag eines mehrtägigen Termins, der genau um Mitternacht endet: Wie zeigt ihn die Tagesliste? - Annahme: Die Liste zeigt "24:00" über "Ende".
+  - (c) Hinweis zum Ablauf: Ein Paket wird committet, sobald seine eigenen Tests grün sind. Die unabhängige Durchsicht folgt danach, ihre Korrekturen kommen als eigener Commit. Grund: Sonst würde jedes Paket das nächste für die Dauer seiner Durchsicht blockieren. Die Commits einzelner Pakete enthalten deshalb Stand vor der Durchsicht, die Korrekturen stehen im Folge-Commit.
+  - (d) Die Tests des Netzwerkmoduls erzeugen ein Wegwerf-TLS-Zertifikat im Speicher (Bibliothek `okhttp-tls`, nur Test). Es gibt keinen Signaturschlüssel, nichts wird auf die Platte geschrieben.
+  - (e) Das Sperrskript `tools/gradle-locked.sh` darf nie mit `--stop` aufgerufen werden: Es würde jeden Gradle-Daemon dieser Version auf dem Rechner beenden, auch die anderer Projekte. Der Daemon endet durch seine Leerlaufzeit. In PowerShell löst `bash` auf den WSL-Starter auf, deshalb Git Bash verwenden. Offen: Das Skript ist noch gegen eine Race-Bedingung bei einer verwaisten Sperre zu härten.
+  - (f) Serveradresse als IPv6-Literal: wird akzeptiert (Nr. 21 in `docs/architektur.md` 14.1).
 
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
@@ -211,26 +230,27 @@ Entwicklungsrechner (geprüft am 08.12.2026):
 
 ## 9. Nachtsitzung 09.12.2026: Arbeitspakete
 
-Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
+Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: Nacht vom 09.12.2026, nach den Commits bis AP-08). "Durchsicht läuft" heißt: unabhängige Durchsicht noch nicht abgeschlossen, ihre Korrekturen folgen als eigener Commit (Abschnitt 5 (c)). AP-11 ist zurückgestellt (Stufe 2), alle nicht genannten Pakete sind offen. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
 
 | AP | Titel | Modul | Stand |
 |---|---|---|---|
-| 01 | Projektgerüst und Domänentypen | alle (Gerüst), `:model` | geschrieben, erster Build läuft |
-| 02 | iCalendar-Textbaum und Werte (Prototyp Rundlauf) | `:ical` | offen |
-| 03 | HTTP-Basis, Login Flow v2, OCS, GitHub (Prototyp Login) | `:remote` | offen |
-| 04 | Datenbankschema und Abfragen | `:store` | offen |
-| 05 | Zeiträume, Geometrie, Layouts, Farben | `:viewlogic` | offen |
-| 06 | UI-Grundgerüst: Theme, Bausteine, `AppPlatform`, Routen, Galerie | `:app` | offen |
-| 07 | Zeitzonen und Wiederholungen (Prototyp) | `:ical` | offen |
-| 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | offen |
-| 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | offen |
-| 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | offen |
+| 01 | Projektgerüst und Domänentypen | alle (Gerüst), `:model` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 02 | iCalendar-Textbaum und Werte (Prototyp Rundlauf) | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (222 Tests im Modul) |
+| 03 | HTTP-Basis, Login Flow v2, OCS, GitHub (Prototyp Login) | `:remote` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 04 | Datenbankschema und Abfragen | `:store` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (90 Tests) |
+| 05 | Zeiträume, Geometrie, Layouts, Farben | `:viewlogic` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 06 | UI-Grundgerüst: Theme, Bausteine, `AppPlatform`, Routen, Galerie | `:app` | in Arbeit |
+| 07 | Zeitzonen und Wiederholungen (Prototyp) | `:ical` | erledigt und committet (161 Tests im Modul zu diesem Zeitpunkt), Durchsicht läuft |
+| 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | erledigt und committet (229 Tests im Modul), Durchsicht läuft |
+| 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | erledigt und committet (252 Tests im Modul), Durchsicht läuft |
+| 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | in Arbeit |
 | 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | offen |
 | 11 | Teilen und Activity (Stufe-0-Prototyp) | `:remote` | zurückgestellt (Stufe 2) |
-| 12 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Vorkommen, Abfragen, Kalender | `:core` | offen |
+| 12 Teil 1 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Kalender | `:core` | erledigt und committet (101 Tests im Modul), Durchsicht läuft |
+| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | offen (nach 10a) |
 | 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | offen |
 | 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte | `:core` | offen |
-| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden | `:core` | offen |
+| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden (vor den Sync-Paketen, mit Nahtstellen für die Sync-Engine) | `:core` | in Arbeit |
 | 15 | Termin-Dienst mit Rückgängig, Import | `:core` | offen |
 | 16 | Erinnerungsplanung und Update-Dienst | `:core` | offen |
 | 17 | Plattform-Basis | `:platform` | offen |
