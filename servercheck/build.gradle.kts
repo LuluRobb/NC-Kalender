@@ -1,5 +1,5 @@
 // Live server check suite against a real Nextcloud test server (docs/servertest-plan.md).
-// NOT part of `gradlew test`: the normal test task of this module is disabled, the checks run only through
+// NOT part of `gradlew test`: the live checks are tagged "live" and excluded there, they run only through
 // the task `serverCheck`. Configuration comes from %USERPROFILE%\.nck\server-check.properties (outside the repo);
 // without that file every check is skipped. Raw answers go to servercheck/recorded/ (git-ignored, sanitized).
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -32,9 +32,12 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// The plain test task stays off, so `gradlew test` never talks to a server.
+// `gradlew test` runs only the offline unit tests (configuration, masking, skip logic). The live checks carry the
+// JUnit tag "live" and are excluded here, so `test` never talks to a server.
 tasks.test {
-    enabled = false
+    useJUnitPlatform {
+        excludeTags("live")
+    }
 }
 
 val serverCheck by tasks.registering(Test::class) {
@@ -42,7 +45,9 @@ val serverCheck by tasks.registering(Test::class) {
     description = "Runs the live checks against the Nextcloud test server of server-check.properties."
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform()
+    useJUnitPlatform {
+        includeTags("live")
+    }
     maxHeapSize = "512m"
     maxParallelForks = 1
     outputs.upToDateWhen { false }

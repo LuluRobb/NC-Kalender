@@ -15,12 +15,14 @@ user2=<Anmeldename Konto 2>
 password2=<App-Passwort Konto 2>
 # optional
 allowWrite=true
+allowScheduling=true
 subscriptionUrl=https://example.org/kalender.ics
 ```
 
 - `server`: Basisadresse, nur `https`, mit Unterpfad falls der Server unter einem läuft.
 - `allowWrite=true` schaltet die Schreibprüfungen frei. Ohne die Zeile laufen nur die Leseprüfungen.
-- `subscriptionUrl`: öffentliche ICS-Adresse für die Abo-Prüfung, ohne sie wird die übersprungen.
+- `allowScheduling=true` schaltet zusätzlich die Einladungsprüfung (b15) frei, weil der Server dabei echte Mails senden kann. Gilt nur zusammen mit `allowWrite=true`.
+- `subscriptionUrl`: öffentliche ICS-Adresse für die Abo-Prüfung, ohne sie wird die übersprungen. Die Adresse wird in Ausgaben und Aufzeichnungen zu `https://subscription.invalid/source` maskiert.
 - Beide Konten sollten eine Mailadresse im Profil haben, sonst wird die Einladungsprüfung übersprungen. Fehlt die Datei, werden alle Prüfungen mit Hinweis übersprungen.
 - Host, Nutzerkennungen und Passwörter erscheinen nie im Klartext in Ausgaben und Aufzeichnungen (Host wird zu `server.invalid`, Konten zu `user1`/`user2`).
 
@@ -30,7 +32,7 @@ subscriptionUrl=https://example.org/kalender.ics
 NCK_PACKAGE=S2-0 bash tools/gradle-locked.sh :servercheck:serverCheck --console=plain
 ```
 
-`gradlew test` startet die Suite nie. Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo).
+`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei. Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo).
 
 ## 3. Was die Suite automatisch prüft
 
@@ -53,11 +55,12 @@ Schreiben (nur mit `allowWrite=true`, nur im selbst angelegten Kalender `nck-che
 - [ ] b10 Erinnerungen (VALARM) nach dem Server unverändert
 - [ ] b11 Teilen an user2 nur lesen, b12 lesen und schreiben (user2 schreibt wirklich), b13 Freigabe entfernen; jeweils `oc:invite` und Rechte aus Sicht von user2
 - [ ] b14 Abo anlegen und auflisten (nur mit `subscriptionUrl`)
-- [ ] b15 Einladung an user2 (Posteingang oder Standardkalender), Antwort `PARTSTAT=ACCEPTED` kommt bei user1 an
+- [ ] b15 Einladung an user2 (Posteingang oder Standardkalender), Antwort `PARTSTAT=ACCEPTED` kommt bei user1 an (nur mit `allowScheduling=true`)
 - [ ] b16 Activity-API: Urheber der letzten Änderungen (user1, user2)
-- [ ] b17 Testkalender löschen (inkl. Rest im Papierkorb, best effort)
+- [ ] b17 Testkalender löschen (landet im Papierkorb von Nextcloud)
+- [ ] b1b gleicher Kalendername nach dem Löschen: Statuscode wird festgehalten (405/409 heißt, der Papierkorb hält den Namen), danach Aufräumen und Papierkorb-Eintrag des Testkalenders löschen; das Ergebnis steht ehrlich in der Ausgabe
 
-Hinweise: Nach einem Abbruch bleibt höchstens `nck-check-...` (und `nck-check-sub-...`) übrig, dann im Webkalender löschen. Schlägt eine Prüfung fehl, laufen die übrigen weiter, abhängige werden übersprungen.
+Hinweise: Am Ende steht genau eine Zeile `[cleanup]`: `OK`, oder `WARNUNG` mit der Liste dessen, was von Hand im Webkalender zu prüfen ist (Kalender, Abo, Einladungs-UID bei user2, Papierkorb-Eintrag). Nach einem Abbruch bleibt höchstens `nck-check-...` (und `nck-check-sub-...`) übrig, dann im Webkalender löschen. Schlägt eine Prüfung fehl, laufen die übrigen weiter, abhängige werden übersprungen.
 
 ## 4. Handprüfung auf dem Telefon
 

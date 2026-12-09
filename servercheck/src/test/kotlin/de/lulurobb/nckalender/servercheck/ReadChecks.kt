@@ -13,6 +13,7 @@ import de.lulurobb.nckalender.servercheck.Xml.kids
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestMethodOrder
@@ -22,6 +23,7 @@ import java.time.ZoneId
  * Part a: read-only checks. They touch nothing on the server and read no event content into logs or recordings
  * (only counts and parse success). Pre-existing calendars are never recorded with event data.
  */
+@Tag("live")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class ReadChecks {
@@ -78,22 +80,39 @@ class ReadChecks {
         Env.requireConfig()
         val s = Env.session1.prepare()
         val answer = s.raw.call("PROPFIND", s.home, LIST_BODY, mapOf("Depth" to "1"))
-        Env.recorder.record("a4-calendar-list", "PROPFIND", s.home, LIST_BODY, answer)
+        // Only kinds, privileges and counts are recorded: no calendar names, no owner names.
+        Env.recorder.record("a4-calendar-list", "PROPFIND", s.home, LIST_BODY, answer, bodyFilter = { listSummary(it) })
         expect(answer.status == 207, "HTTP ${answer.status}")
         val kinds = kindsOf(answer.body)
         add("Roh-Eintraege: ${kinds.size}")
         add("Arten: " + kinds.groupingBy { it.kind }.eachCount().entries.joinToString { "${it.key}=${it.value}" })
         val listing: CalendarListing = runBlocking { s.dav.calendars(s.home) }.need("calendars")
         add("App-Parser: ${listing.calendars.size} Kalender, plausibel=${listing.isPlausible}")
+        var n = 0
         for (c in listing.calendars) {
+            n++
             val colour = c.colorRgb?.let { "#%06X".format(it and 0xFFFFFF) } ?: "-"
             val rights = (if (c.rights.canCreate) "C" else "-") + (if (c.rights.canModify) "M" else "-") + (if (c.rights.canDelete) "D" else "-")
             val own = c.isOwnedBy(s.principalHref)
-            println(Env.sanitizer.clean("    ${c.displayName ?: "(ohne Namen)"} | $colour | $rights | ${if (own) "eigen" else "fremd/geteilt"} | ${c.components.joinToString("/")} | sync=${c.supportsSyncCollection}"))
+            println("    #$n | $colour | $rights | ${if (own) "eigen" else "fremd/geteilt"} | ${c.components.joinToString("/")} | sync=${c.supportsSyncCollection}")
         }
         // Everything the raw list shows as calendar-like but the app parser dropped is worth a look (inbox, trashbin, ...).
-        val dropped = kinds.size - listing.calendars.size - 1
-        add("vom Parser nicht als Kalender uebernommen (ohne Home): $dropped")
+        add("vom Parser nicht als Kalender uebernommen (ohne Home): ${kinds.size - listing.calendars.size - 1}")
+    }
+
+    /** One line per response without names: kind, shared flag, privileges, components, read-only flag. */
+    private fun listSummary(xml: String): String {
+        val responses = Xml.parse(xml).all(Ns.DAV, "response")
+        val lines = responses.mapIndexed { i, r ->
+            val href = r.first(Ns.DAV, "href")?.textContent?.trim().orEmpty()
+            val types = r.first(Ns.DAV, "resourcetype")?.kids()?.joinToString("+") { it.localName }.orEmpty()
+            val special = listOf("inbox", "outbox", "trashbin", "contact_birthdays").firstOrNull { href.trimEnd('/').endsWith("/$it") }
+            val privileges = r.all(Ns.DAV, "privilege").joinToString(",") { it.kids().firstOrNull()?.localName.orEmpty() }
+            val components = r.all(Ns.CALDAV, "comp").joinToString(",") { it.getAttribute("name") }
+            "#$i | kind=${special ?: types.ifEmpty { "collection" }} | shared=${"_shared_by_" in href} | privileges=[$privileges] | components=[$components] | " +
+                "read-only=${r.first(Ns.OC, "read-only")?.textContent} | sync-token=${r.first(Ns.SABRE, "sync-token") != null}"
+        }
+        return lines.joinToString("\n") + "\ncount=${responses.size}"
     }
 
     @Test
@@ -102,6 +121,8 @@ class ReadChecks {
         Env.requireConfig()
         val s = Env.session1.prepare()
         val listing = runBlocking { s.dav.calendars(s.home) }.need("calendars")
+        val syncable = listing.calendars.filter { it.supportsSyncCollection }
+        expect(syncable.isNotEmpty(), "Kein Kalender in der Liste hat ein sync-token (${listing.calendars.size} Kalender gelesen): sync-collection wird nicht angeboten oder die Liste ist leer")
         var index = 0
         for (c in listing.calendars) {
             index++
@@ -112,13 +133,13 @@ class ReadChecks {
             val delta = runBlocking { s.dav.syncCollection(c.href, null) }.need("sync-collection #$index")
             add("#$index: ${delta.changed.size} Objekte, Token ${if (delta.newToken.isNotEmpty()) "ja" else "leer"}")
         }
-        if (index > 0) {
-            val first = listing.calendars.first { it.supportsSyncCollection }
-            val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:sync-collection xmlns:d=\"DAV:\"><d:sync-token/><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"
-            val raw = s.raw.call("REPORT", first.href, body, mapOf("Depth" to "1"))
-            // Hrefs of foreign objects are recorded without event data: only the structure and status codes matter.
-            Env.recorder.record("a5-sync-collection-initial", "REPORT", first.href, body, raw, bodyFilter = { it.replace(Regex("/[^/<\"]*\\.ics"), "/object.ics") })
-        }
+        val first = syncable.first()
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:sync-collection xmlns:d=\"DAV:\"><d:sync-token/><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"
+        val raw = s.raw.call("REPORT", first.href, body, mapOf("Depth" to "1"))
+        // Calendar path and object names of a foreign calendar are replaced: only the structure and status codes matter.
+        Env.recorder.record("a5-sync-collection-initial", "REPORT", "/<calendar>/", body, raw, bodyFilter = {
+            it.replace(first.href, "/<calendar>/").replace(Regex("/[^/<\"]*\\.ics"), "/object.ics")
+        })
     }
 
     @Test

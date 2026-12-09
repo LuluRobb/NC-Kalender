@@ -42,6 +42,7 @@ class Config(
     val user2: Account,
     val allowWrite: Boolean,
     val subscriptionUrl: String?,
+    val allowScheduling: Boolean = false,
 ) {
     override fun toString(): String = "Config(redacted)"
 
@@ -49,8 +50,7 @@ class Config(
         fun file(): File = File(System.getenv("USERPROFILE") ?: System.getProperty("user.home"), ".nck/server-check.properties")
 
         /** Config or the reason why there is none (a clear skip message, never a secret). */
-        fun load(): Pair<Config?, String?> {
-            val file = file()
+        fun load(file: File = file()): Pair<Config?, String?> {
             if (!file.isFile) return null to "Keine Konfiguration gefunden: ${file.path} fehlt (Anleitung: docs/servertest-plan.md)"
             val p = Properties()
             try {
@@ -71,13 +71,15 @@ class Config(
                 user2 = Account(get("user2")!!, get("password2")!!, "user2"),
                 allowWrite = get("allowWrite")?.equals("true", ignoreCase = true) == true,
                 subscriptionUrl = sub,
+                allowScheduling = get("allowScheduling")?.equals("true", ignoreCase = true) == true,
             )
             return config to null
         }
 
-        private fun String.toHttpUrlOrNull(): HttpUrl? = try { toHttpUrl() } catch (_: IllegalArgumentException) { null }
     }
 }
+
+internal fun String.toHttpUrlOrNull(): HttpUrl? = try { toHttpUrl() } catch (_: IllegalArgumentException) { null }
 
 /** Replaces host, user ids, display names, addresses and passwords by fixed placeholders (one pass, longest first). */
 class Sanitizer {
@@ -90,6 +92,30 @@ class Sanitizer {
         if (text.length < 2) return
         for (variant in setOf(text, URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"))) {
             if (map.putIfAbsent(variant.lowercase(), alias) == null) regex = null
+        }
+    }
+
+    /** Registers everything of [c] that must never show up: host, accounts, passwords and the subscription address. */
+    fun register(c: Config) {
+        val url = c.server.removePrefix("https://")
+        add(url.substringBefore('/'), "server.invalid")
+        add(url.substringBefore('/').substringBefore(':'), "server.invalid")
+        add(c.user1.login, "user1")
+        add(c.user2.login, "user2")
+        add(c.user1.password, "***")
+        add(c.user2.password, "***")
+        c.subscriptionUrl?.let { u ->
+            val masked = "https://subscription.invalid/source"
+            add(u, masked)
+            add(u.replace("&", "&amp;"), masked)
+            u.toHttpUrlOrNull()?.let { parsed ->
+                add(parsed.host, "subscription.invalid")
+                if (parsed.encodedPath.length > 1) add(parsed.encodedPath, "/path")
+                parsed.encodedQuery?.let { q ->
+                    add(q, "query")
+                    q.split('&').map { it.substringAfter('=', "") }.filter { it.length >= 4 }.forEach { add(it, "token") }
+                }
+            }
         }
     }
 
@@ -253,6 +279,11 @@ fun step(id: String, title: String, block: Facts.() -> Unit) {
 /** Skips the current check with a message. */
 fun skip(message: String): Nothing {
     throw TestAbortedException(message)
+}
+
+/** Skips the current check when there is no usable configuration. */
+fun skipUnless(config: Config?, reason: String?) {
+    if (config == null) skip(reason ?: "keine Konfiguration")
 }
 
 fun expect(condition: Boolean, message: String) {

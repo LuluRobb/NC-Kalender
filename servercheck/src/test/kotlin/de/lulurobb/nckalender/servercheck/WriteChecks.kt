@@ -29,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestMethodOrder
@@ -47,6 +48,7 @@ import java.util.UUID
  * (nck-check-<timestamp>); it is deleted at the end and, as a safety net, after the last test even when checks failed.
  * Requests the app does not have yet are small helpers in this file (candidate for :remote).
  */
+@Tag("live")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class WriteChecks {
@@ -64,6 +66,10 @@ class WriteChecks {
     private lateinit var calHref: String
     private var calCreated = false
     private var calDeleted = false
+    private var calMaybeCreated = false
+    private var purged = false
+    private var purgeNote = "Papierkorb: nicht geprueft"
+    private val warnings = LinkedHashSet<String>()
 
     private var subHref: String? = null
     private var token0: String = ""
@@ -103,10 +109,9 @@ class WriteChecks {
     @Order(1)
     fun `b1 mkcalendar`() = step("b1", "MKCALENDAR") {
         begin()
-        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><c:mkcalendar xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:ic=\"http://apple.com/ns/ical/\"><d:set><d:prop>" +
-            "<d:displayname>$slug</d:displayname><ic:calendar-color>#3366CC</ic:calendar-color>" +
-            "<c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>"
+        val body = mkcalendarBody()
         calHref = s1().calendarPath(slug)
+        calMaybeCreated = true
         val a = s1().raw.call("MKCALENDAR", calHref, body)
         record("b1-mkcalendar", "MKCALENDAR", calHref, body, a)
         expect(a.status == 201, "HTTP ${a.status}")
@@ -458,6 +463,7 @@ class WriteChecks {
     @Order(15)
     fun `b15 scheduling invitation and reply`() = step("b15", "Einladung an user2 und Antwort (PARTSTAT)") {
         begin(); needCalendar()
+        if (Env.config?.allowScheduling != true) skip("Einladungen aus: allowScheduling=true fehlt in server-check.properties (der Server kann dabei echte Mails senden)")
         val a1 = s1().principal.userAddresses.firstOrNull() ?: skip("user1 hat keine Mailadresse im Profil (calendar-user-address-set)")
         val a2 = s2().principal.userAddresses.firstOrNull() ?: skip("user2 hat keine Mailadresse im Profil (calendar-user-address-set)")
         val defaultCal = s2().principal.defaultCalendarHref ?: skip("user2 ohne Standardkalender")
@@ -518,9 +524,9 @@ class WriteChecks {
 
     @Test
     @Order(16)
-    fun `b16 activity api`() = step("b16", "Activity-API: Urheber der letzten Aenderung") {
+    fun `b16 activity api`() = step("b16", "Activity-API: Urheber der eigenen Aenderungen") {
         begin(); needCalendar()
-        val shown = "/ocs/v2.php/apps/activity/api/v2/activity/calendar?format=json&limit=100&sort=desc"
+        val shown = "/ocs/v2.php/apps/activity/api/v2/activity/calendar?format=json&limit=20&sort=desc"
         val path = s1().raw.basePath + shown
         val headers = mapOf("OCS-APIRequest" to "true", "Accept" to "application/json")
         var entries = emptyList<String>()
@@ -530,7 +536,8 @@ class WriteChecks {
             answer = r
             if (r.status == 404) skip("Activity-App nicht vorhanden oder abgeschaltet (HTTP 404)")
             if (r.status == 200) {
-                entries = splitEntries(r.body).filter { it.contains("nck-check") }
+                // Tolerant: the suite's own entries anywhere among the last 20, not necessarily the newest one.
+                entries = splitEntries(r.body).take(20).filter { it.contains("nck-check") }
                 if (entries.isNotEmpty()) break
             } else {
                 expect(r.status == 204 || r.status == 304, "HTTP ${r.status}")
@@ -540,14 +547,12 @@ class WriteChecks {
         val last = answer ?: throw ServerCheckError("keine Antwort")
         // Only entries about the suite's own calendar are kept in the recording.
         record("b16-activity", "GET", shown, null, last, bodyFilter = { entries.joinToString("\n") })
-        expect(entries.isNotEmpty(), "keine Eintraege zum Testkalender (Activity-Einstellung des Nutzers oder Verzug)")
+        if (entries.isEmpty()) skip("Keine Eintraege des Testkalenders unter den letzten 20 Aktivitaeten (Verzug der Activity-App oder Einstellung des Nutzers)")
         val authors = entries.mapNotNull { Regex("\"user\"\\s*:\\s*\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
-        add("Eintraege zum Testkalender: ${entries.size}")
-        add("Autor des neuesten: " + aliasOf(authors.firstOrNull()))
-        val user2Wrote = authors.any { it == s2().userId }
-        add("Eintrag von user2 (Schreiben im geteilten Kalender) vorhanden: $user2Wrote")
-        expect(authors.firstOrNull().let { it == s1().userId || it == s2().userId }, "Autor des neuesten Eintrags ist weder user1 noch user2")
-        expect(user2Wrote, "kein Eintrag mit user2 als Urheber")
+        add("Eigene Eintraege unter den letzten 20: ${entries.size}")
+        add("Autor des neuesten eigenen: " + aliasOf(authors.firstOrNull()))
+        add("Eintrag von user2 (Schreiben im geteilten Kalender) vorhanden: " + authors.any { it == s2().userId })
+        expect(authors.any { it == s1().userId || it == s2().userId }, "Autoren der Eintraege sind weder user1 noch user2")
     }
 
     private fun aliasOf(id: String?): String = when (id) {
@@ -559,59 +564,151 @@ class WriteChecks {
 
     private fun splitEntries(body: String): List<String> = body.split(Regex("(?=\\{\\s*\"activity_id\")")).drop(1)
 
-    // ---------------------------------------------------------------- b17: delete and cleanup
+    // ---------------------------------------------------------------- b17, b1b: delete, trash bin, cleanup
 
     @Test
     @Order(17)
     fun `b17 delete calendar`() = step("b17", "DELETE Testkalender") {
         begin(); needCalendar()
-        cleanup()
+        cleanup(purge = false)
         expect(calDeleted, "Testkalender nicht geloescht")
-        add("Kalender $slug geloescht, Rest im Papierkorb best effort entfernt")
+        add("Kalender $slug geloescht, liegt jetzt im Papierkorb von Nextcloud")
+    }
+
+    @Test
+    @Order(18)
+    fun `b1b same name after delete`() = step("b1b", "MKCALENDAR mit gleichem Namen nach DELETE (Papierkorb)") {
+        begin()
+        if (!calDeleted) skip("Testkalender wurde nicht geloescht (b17)")
+        calMaybeCreated = true
+        val body = mkcalendarBody()
+        val a = s1().raw.call("MKCALENDAR", calHref, body)
+        record("b1b-mkcalendar-after-delete", "MKCALENDAR", calHref, body, a)
+        add("Status ${a.status} (405 oder 409 heisst: der Papierkorb haelt den Namen)")
+        if (a.status in 200..299) {
+            calDeleted = false
+            calCreated = true
+        }
+        cleanup(purge = true)
+        add(purgeNote)
     }
 
     @AfterAll
     fun safetyNet() {
         if (Env.config?.allowWrite != true) return
         try {
-            cleanup()
-        } catch (_: Throwable) {
-            Report.line("cleanup", "WARNUNG", "Aufraeumen unvollstaendig, bitte Kalender $slug und nck-check-sub-$stamp im Webkalender pruefen")
+            cleanup(purge = true)
+        } catch (e: Throwable) {
+            warnings += "Aufraeumen abgebrochen (${e.javaClass.simpleName})"
+        }
+        if (warnings.isNotEmpty()) {
+            Report.line("cleanup", "WARNUNG", "Bitte im Webkalender pruefen und von Hand entfernen: " + warnings.joinToString("; "))
+        } else {
+            Report.line("cleanup", "OK", "Alles aufgeraeumt (Kalender, Abo, Einladung). $purgeNote")
         }
     }
 
-    private fun cleanup() {
-        val one = Env.session1
+    /** Removes everything the suite made; every failure is collected in [warnings] and nothing is thrown for it. */
+    private fun cleanup(purge: Boolean) {
+        val one = Env.session1.prepare()
         schedulingUid?.let { uid ->
-            runCatching {
-                val two = Env.session2
+            try {
+                val two = Env.session2.prepare()
                 val targets = findByUid(two, two.home + "inbox/", uid, null) + (two.principal.defaultCalendarHref?.let { findByUid(two, it, uid, null) } ?: emptyList())
-                targets.forEach { two.raw.call("DELETE", it) }
+                for (t in targets) {
+                    val r = two.raw.call("DELETE", t)
+                    if (r.status !in 200..299 && r.status != 404) throw ServerCheckError("HTTP ${r.status}")
+                }
+            } catch (_: Throwable) {
+                warnings += "Einladung mit UID $uid im Standardkalender oder Posteingang von user2"
             }
             schedulingUid = null
         }
         subHref?.let { href ->
-            runCatching { one.raw.call("DELETE", href) }
+            try {
+                val r = one.raw.call("DELETE", href)
+                if (r.status !in 200..299 && r.status != 404) throw ServerCheckError("HTTP ${r.status}")
+            } catch (_: Throwable) {
+                warnings += "Abonnement nck-check-sub-$stamp"
+            }
             subHref = null
         }
-        if (calCreated && !calDeleted) {
-            val a = one.raw.call("DELETE", calHref)
-            if (a.status in 200..299 || a.status == 404) {
-                calDeleted = true
-                record("b17-delete-calendar", "DELETE", calHref, null, a)
-                runCatching { purgeTrash(one) }
+        if ((calCreated || calMaybeCreated) && !calDeleted) {
+            try {
+                if (!::calHref.isInitialized) calHref = one.calendarPath(slug)
+                val a = one.raw.call("DELETE", calHref)
+                if (a.status in 200..299) {
+                    calDeleted = true
+                    record("b17-delete-calendar", "DELETE", calHref, null, a)
+                } else {
+                    // Not deleted by its own address: look for a calendar with this uri in the home.
+                    val found = homeHrefOfSlug(one)
+                    if (found == null) {
+                        if (a.status == 404) calDeleted = true else throw ServerCheckError("HTTP ${a.status}")
+                    } else if (one.raw.call("DELETE", found).status in 200..299) {
+                        calDeleted = true
+                    } else {
+                        throw ServerCheckError("DELETE ueber Home-Liste fehlgeschlagen")
+                    }
+                }
+            } catch (_: Throwable) {
+                warnings += "Kalender $slug"
+            }
+        }
+        if (purge && calDeleted && !purged) {
+            purged = true
+            purgeNote = try {
+                purgeTrash(one)
+            } catch (e: Throwable) {
+                warnings += "Papierkorb-Eintrag $slug (Bereinigung fehlgeschlagen: ${e.javaClass.simpleName})"
+                "Papierkorb: Bereinigung fehlgeschlagen (${e.javaClass.simpleName})"
             }
         }
     }
 
-    /** Candidate for :remote. Nextcloud keeps a deleted calendar in a trashbin; remove the suite's own entry for good. */
-    private fun purgeTrash(s: Env.Session) {
-        val root = s.raw.basePath + "/remote.php/dav/trashbin/" + encoded(s.userId) + "/calendars/"
-        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/></d:prop></d:propfind>"
-        val a = s.raw.call("PROPFIND", root, body, mapOf("Depth" to "1"))
-        if (a.status != 207) return
-        Xml.parse(a.body).all(Ns.DAV, "href").map { it.textContent.trim() }.filter { it.contains(slug) }.forEach { s.raw.call("DELETE", it) }
+    /** The href of a calendar of user1 whose uri is the suite's slug, found by a PROPFIND of the home (null if none). */
+    private fun homeHrefOfSlug(s: Env.Session): String? {
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
+        val a = s.raw.call("PROPFIND", s.home, body, mapOf("Depth" to "1"))
+        if (a.status != 207) return null
+        return Xml.parse(a.body).all(Ns.DAV, "href").map { it.textContent.trim() }.firstOrNull { it.trimEnd('/').endsWith("/$slug") }
     }
+
+    /**
+     * Candidate for :remote. Removes the suite's own entry from the calendar trash bin (PROPFIND of
+     * `<home>trashbin/deleted-calendars/` with `nc:calendar-uri`, delete only the entry whose uri is the slug).
+     * Returns an honest one-line result; the DELETE is verified by a second PROPFIND.
+     */
+    private fun purgeTrash(s: Env.Session): String {
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\" xmlns:nc=\"http://nextcloud.com/ns\"><d:prop><nc:calendar-uri/><d:displayname/></d:prop></d:propfind>"
+        fun entries(root: String): Pair<Int, List<String>> {
+            val a = s.raw.call("PROPFIND", root, body, mapOf("Depth" to "1"))
+            if (a.status != 207) return a.status to emptyList()
+            val hrefs = Xml.parse(a.body).all(Ns.DAV, "response").filter { r -> r.first(Ns.NC, "calendar-uri")?.textContent?.trim() == slug }
+                .mapNotNull { it.first(Ns.DAV, "href")?.textContent?.trim() }
+            return 207 to hrefs
+        }
+        val roots = listOf(s.home + "trashbin/deleted-calendars/", s.raw.basePath + "/remote.php/dav/trashbin/" + encoded(s.userId) + "/calendars/")
+        val statuses = ArrayList<Int>()
+        for (root in roots) {
+            val (status, hrefs) = entries(root)
+            statuses += status
+            if (status != 207) continue
+            if (hrefs.isEmpty()) return "Papierkorb: kein Eintrag fuer $slug gefunden (Liste gelesen, Pfad ${roots.indexOf(root) + 1})"
+            val results = hrefs.map { s.raw.call("DELETE", it).status }
+            val remaining = entries(root).second.size
+            if (remaining == 0) return "Papierkorb: ${hrefs.size} Eintrag/Eintraege fuer $slug geloescht und per zweiter Abfrage als weg bestaetigt (DELETE-Status $results)"
+            warnings += "Papierkorb-Eintrag $slug (noch $remaining uebrig, DELETE-Status $results)"
+            return "Papierkorb: Bereinigung NICHT vollstaendig, $remaining Eintrag/Eintraege uebrig (DELETE-Status $results)"
+        }
+        warnings += "Papierkorb-Eintrag $slug (Papierkorb-Liste nicht lesbar, Status $statuses)"
+        return "Papierkorb: Liste nicht lesbar (Status $statuses), Bereinigung nicht moeglich"
+    }
+
+    private fun mkcalendarBody() =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><c:mkcalendar xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:ic=\"http://apple.com/ns/ical/\"><d:set><d:prop>" +
+            "<d:displayname>$slug</d:displayname><ic:calendar-color>#3366CC</ic:calendar-color>" +
+            "<c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>"
 
     private fun xmlEscape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 

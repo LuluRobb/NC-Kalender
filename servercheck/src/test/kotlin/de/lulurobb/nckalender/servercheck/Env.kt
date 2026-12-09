@@ -20,15 +20,7 @@ object Env {
     val recorder = Recorder(sanitizer)
 
     init {
-        config?.let { c ->
-            val url = c.server.removePrefix("https://")
-            sanitizer.add(url.substringBefore('/'), "server.invalid")
-            sanitizer.add(url.substringBefore('/').substringBefore(':'), "server.invalid")
-            sanitizer.add(c.user1.login, "user1")
-            sanitizer.add(c.user2.login, "user2")
-            sanitizer.add(c.user1.password, "***")
-            sanitizer.add(c.user2.password, "***")
-        }
+        config?.let { sanitizer.register(it) }
     }
 
     private val factory by lazy { RemoteApiFactory("NC Kalender/0.1.0 (servercheck)") }
@@ -39,7 +31,7 @@ object Env {
 
     /** Skips the current check when there is no configuration. */
     fun requireConfig() {
-        if (config == null) skip(loaded.second ?: "keine Konfiguration")
+        skipUnless(config, loaded.second)
     }
 
     /** Skips the current check unless writing is allowed. */
