@@ -1,0 +1,18 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example Calendar Server//Calendar 1.0//EN
+BEGIN:VEVENT
+UID:6f1c2d3e-0011-4a5b-8c9d-aaaaaaaaaa11
+DTSTAMP:20261201T081500Z
+SUMMARY:Review with documents
+DTSTART;VALUE=DATE:20261130
+ATTACH;FMTTYPE=application/pdf;FILENAME=agenda.pdf:https://example.org/files/agenda.pdf
+ATTACH;ENCODING=BASE64;VALUE=BINARY;FMTTYPE=text/plain:SGVsbG8gdGhpcyBpcyBzeW50aGV0aWMgYXR0YWNobWVudCBkYXRhLCBsb25nZ
+ XIgdGhhbiBzZXZlbnR5IGZpdmUgb2N0ZXRzIHNvIHRoYXQgaXQgaGFzIHRvIGJlIGZvbGRlZC4=
+CATEGORIES:Work,Planning\, Q4,Review
+COLOR:steelblue
+ORGANIZER:mailto:jane.doe@example.org
+ATTENDEE;RSVP=TRUE:mailto:user@example.org
+URL;VALUE=URI:https://example.org/event/11
+END:VEVENT
+END:VCALENDAR

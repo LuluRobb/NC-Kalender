@@ -1,0 +1,18 @@
+begin:vcalendar
+version:2.0
+prodid:-//Example Vendor//Odd 1.0//EN
+
+begin:vevent
+uid:6f1c2d3e-0017-4a5b-8c9d-aaaaaaaaaa23
+dtstamp:20261201T081500Z
+summary:Lower case names and a tab fold
+description:First part of a long text
+	continued after a tab
+x-garbage line without colon
+item1.X-GROUPED;type=pref:grouped value
+dtstart;tzid=Europe/Berlin;x-flag:20261207T080000
+dtend;tzid=Europe/Berlin:20261207T090000
+location:
+
+end:vevent
+end:vcalendar

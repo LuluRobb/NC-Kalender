@@ -1,0 +1,13 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example Calendar Server//Calendar 1.0//EN
+BEGIN:VEVENT
+UID:6f1c2d3e-0015-4a5b-8c9d-aaaaaaaaaa20
+DTSTAMP:20261201T081500Z
+SUMMARY:Commas\, semicolons\; backslash \\ and a "quote"
+DESCRIPTION:Line one\nLine two\NLine three\n\nC:\\temp\\file and sloppy C:\temp
+LOCATION:Hall 1\, Wing B\; Floor 2
+DTSTART:20261211T120000Z
+DTEND:20261211T130000Z
+END:VEVENT
+END:VCALENDAR

@@ -1,0 +1,15 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example Calendar Server//Calendar 1.0//EN
+BEGIN:VEVENT
+UID:6f1c2d3e-0013-4a5b-8c9d-aaaaaaaaaa16
+DTSTAMP:20261201T081500Z
+SUMMARY:Gr
+ ünkohlessen mit Familie Müller-Lüdenscheidt – Fußball & Glühwein
+DESCRIPTION:Bitte mitbringen: Äpfel, Öl, Süßigkeiten, Schokolade und viele we
+ itere Köstlichkeiten für das große Fest. Außerdem: 日本語のテキスト und 😀
+  Emoji am Zeilenanfang mit zusätzlichem Leerzeichen.
+LOCATION:Straße der Gemütlichkeit 7\, 12345 Beispielstadt
+DTSTART;VALUE=DATE:20261212
+END:VEVENT
+END:VCALENDAR
