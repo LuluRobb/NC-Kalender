@@ -135,6 +135,26 @@ class LocalStoreUploadResultTest {
         assertFalse(env.store.confirmDelete(ObjectId(999), 0))
     }
 
+
+    @Test
+    fun `7-5 resetToServer gives up the local change, raises the version and keeps the ETag empty`() = withEnv { env ->
+        val cal = CalendarId(env.db.addCalendar())
+        val id = env.store.insertServerObject(cal, href, "uid-1", ComponentType.VEVENT, "\"e0\"", sampleIcs("Server"), derived, T0)
+        env.store.applyLocalEdit(id, sampleIcs("Mine"), derived, T0)
+        env.store.saveConflict(id, ConflictKind.MODIFIED_ON_SERVER, sampleIcs("Theirs"), "\"e1\"", T0)
+        val version = env.store.storedObject(id)!!.localVersion
+
+        assertTrue(env.store.resetToServer(id))
+
+        val row = env.store.storedObject(id)!!
+        assertEquals(ObjectState.CLEAN, row.state)
+        assertNull(row.etag)
+        assertEquals(version + 1, row.localVersion)
+        assertNull(env.store.queuedOp(id))
+        assertNull(env.store.conflict(id))
+        assertFalse(env.store.resetToServer(ObjectId(999)))
+    }
+
     @Test
     fun `orphan removal keeps referenced files and removes unreferenced old ones`() = withEnv(largeObjectBytes = 100) { env ->
         val cal = CalendarId(env.db.addCalendar())

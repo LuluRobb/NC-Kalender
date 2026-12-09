@@ -28,12 +28,7 @@ internal class ObjectDeriver(private val reader: EventReader) {
 
     fun read(document: IcsDocument, zone: ZoneId, userAddresses: Collection<String>): ObjectReading {
         val root = document.root
-        val component = when {
-            root.components("VEVENT").isNotEmpty() -> ComponentType.VEVENT
-            root.components("VTODO").isNotEmpty() -> ComponentType.VTODO
-            root.components("VJOURNAL").isNotEmpty() -> ComponentType.VJOURNAL
-            else -> ComponentType.OTHER
-        }
+        val component = componentOf(document)
         if (component != ComponentType.VEVENT) {
             val first = root.components(component.name).firstOrNull()
             return ObjectReading(component, ObjectDerived(summary = first?.text("SUMMARY"), location = first?.nonEmptyText("LOCATION"), description = first?.nonEmptyText("DESCRIPTION")), null)
@@ -107,6 +102,17 @@ internal class ObjectDeriver(private val reader: EventReader) {
             LocalDate.of(1, 1, 2).atStartOfDay(ZoneOffset.UTC).toInstant(),
             LocalDate.of(9998, 12, 30).atStartOfDay(ZoneOffset.UTC).toInstant(),
         )
+    }
+}
+
+/** The main component of an object: the first kind found in the order VEVENT, VTODO, VJOURNAL, else [ComponentType.OTHER] (5.2). */
+fun componentOf(document: IcsDocument): ComponentType {
+    val root = document.root
+    return when {
+        root.components("VEVENT").isNotEmpty() -> ComponentType.VEVENT
+        root.components("VTODO").isNotEmpty() -> ComponentType.VTODO
+        root.components("VJOURNAL").isNotEmpty() -> ComponentType.VJOURNAL
+        else -> ComponentType.OTHER
     }
 }
 

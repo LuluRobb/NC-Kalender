@@ -435,6 +435,29 @@ class LocalStore(
             applies
         }
 
+    /**
+     * Gives up the local change of an object and goes back to the server's side (7.5 step 2, write access revoked): state
+     * CLEAN, no tombstone, ETag NULL (so the next download does not skip it as an echo), `local_version` + 1 (an upload in
+     * flight no longer applies), and the queue row and the conflict row (with its server text file) are removed, all in
+     * one transaction. The local text stays until the download replaces it; the caller makes sure that a download follows
+     * (`force_full_sync`). Only for objects that have an ETag; an object without one has nothing to go back to
+     * ([removeObject]). The listener is not called (the text is unchanged).
+     *
+     * @return false if there is no such object.
+     */
+    fun resetToServer(id: ObjectId): Boolean =
+        database.transactionWithResult {
+            val exists = objects.selectObjectById(id.value).executeAsOneOrNull() != null
+            if (exists) {
+                val conflictFile = conflicts.selectConflict(id.value).executeAsOneOrNull()?.server_ics_file
+                objects.resetObjectToServer(id.value)
+                queue.deleteOpOfObject(id.value)
+                conflicts.deleteConflict(id.value)
+                conflictFile?.let { old -> afterCommit { files.delete(old) } }
+            }
+            exists
+        }
+
     private fun enqueue(id: ObjectId, op: QueueOp, nowMs: Long, position: QueuePosition) {
         when (position) {
             QueuePosition.KEEP -> queue.replaceOp(id.value, op.name, nowMs)
