@@ -3,15 +3,9 @@ package de.lulurobb.nckalender.store
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class StoreSmokeTest {
-
-    @Test
-    fun `module is wired`() {
-        assertEquals("store", StoreModule.NAME)
-    }
 
     @Test
     fun `jdbc driver opens an in-memory SQLite database`() {

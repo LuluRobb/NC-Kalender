@@ -1,0 +1,37 @@
+-- SY-08: conflicts between a waiting local change and the server (7.7).
+
+CREATE TABLE conflict (
+  object_id INTEGER NOT NULL PRIMARY KEY REFERENCES calendar_object(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                    -- MODIFIED_ON_SERVER | DELETED_ON_SERVER
+  local_op TEXT NOT NULL,                -- PUT | DELETE (what was waiting)
+  server_ics TEXT,                       -- NULL when deleted on the server
+  server_etag TEXT,
+  detected_at INTEGER NOT NULL
+);
+
+insertConflict:
+INSERT OR REPLACE INTO conflict(object_id, kind, local_op, server_ics, server_etag, detected_at)
+VALUES (:objectId, :kind, :localOp, :serverIcs, :serverEtag, :detectedAt);
+
+-- A newer server version while the conflict is open (7.5 step 4.4): keeps local_op and detected_at.
+updateConflictServerVersion:
+UPDATE conflict SET kind = :kind, server_ics = :serverIcs, server_etag = :serverEtag WHERE object_id = :objectId;
+
+-- Both versions of one conflict, for the conflict dialog (ConflictView). Reads the server text, so only single reads.
+selectConflict:
+SELECT object_id, kind, local_op, server_ics, server_etag, detected_at FROM conflict WHERE object_id = :objectId;
+
+-- Conflict list without the texts.
+selectConflicts:
+SELECT k.object_id, k.kind, k.local_op, k.server_etag, k.detected_at,
+       o.calendar_id, o.summary, o.deleted, c.display_name AS calendar_name
+FROM conflict k
+JOIN calendar_object o ON o.id = k.object_id
+JOIN calendar c ON c.id = o.calendar_id
+ORDER BY k.detected_at, k.object_id;
+
+conflictCount:
+SELECT COUNT(*) FROM conflict;
+
+deleteConflict:
+DELETE FROM conflict WHERE object_id = :objectId;

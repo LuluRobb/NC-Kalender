@@ -1,0 +1,76 @@
+-- Materialized occurrences of VEVENT objects (5.3) and the window they cover.
+
+CREATE TABLE occurrence (
+  object_id INTEGER NOT NULL REFERENCES calendar_object(id) ON DELETE CASCADE,
+  recurrence_key TEXT NOT NULL,          -- '' for single events, else RECURRENCE-ID value in DTSTART form
+  calendar_id INTEGER NOT NULL,
+  start_utc INTEGER NOT NULL,            -- all-day and floating: computed in expansion_window.zone_id
+  end_utc INTEGER NOT NULL,              -- exclusive
+  all_day INTEGER AS kotlin.Boolean NOT NULL,
+  start_day INTEGER NOT NULL,            -- epoch day of the first day shown
+  end_day INTEGER NOT NULL,              -- epoch day of the last day shown (inclusive, >= start_day)
+  zone_dependent INTEGER AS kotlin.Boolean NOT NULL, -- all-day or floating: recomputed after a zone change
+  summary TEXT,                          -- only for overrides; NULL = take calendar_object.summary
+  location TEXT,                         -- only for overrides; NULL = take calendar_object.location
+  is_override INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  PRIMARY KEY (object_id, recurrence_key)
+);
+CREATE INDEX occurrence_start ON occurrence(start_utc);
+CREATE INDEX occurrence_end ON occurrence(end_utc);
+
+CREATE TABLE expansion_window (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  from_utc INTEGER NOT NULL,
+  to_utc INTEGER NOT NULL,
+  zone_id TEXT NOT NULL                  -- device zone used for all-day and floating rows
+);
+
+-- Occurrences of visible calendars in [from, to) (week, month, day).
+-- A zero-length occurrence at from is inside, one at to is outside. Parameters in this order: from, to.
+selectInRange:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+FROM occurrence o
+JOIN calendar c ON c.id = o.calendar_id
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE (o.end_utc > :from OR o.start_utc >= :from) AND o.start_utc < :to
+  AND c.hidden = 0 AND obj.deleted = 0
+ORDER BY o.all_day DESC, o.start_utc, o.end_utc DESC;
+
+-- One occurrence for the detail view and the notification (title and location via COALESCE).
+selectOccurrence:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       o.is_override, obj.uid, obj.state, obj.is_recurring, obj.is_invitation
+FROM occurrence o
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.object_id = :objectId AND o.recurrence_key = :recurrenceKey;
+
+-- Rows of one object, e.g. as input of the reminder planning (8.2).
+selectOccurrencesOfObject:
+SELECT object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day, zone_dependent, summary, location, is_override
+FROM occurrence
+WHERE object_id = :objectId
+ORDER BY start_utc, recurrence_key;
+
+-- Replacing the rows of an object: deleteOccurrencesOfObject, then insertOccurrence per row, in one transaction.
+deleteOccurrencesOfObject:
+DELETE FROM occurrence WHERE object_id = :objectId;
+
+insertOccurrence:
+INSERT OR REPLACE INTO occurrence(object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day,
+                                  zone_dependent, summary, location, is_override)
+VALUES (:objectId, :recurrenceKey, :calendarId, :startUtc, :endUtc, :allDay, :startDay, :endDay,
+        :zoneDependent, :summary, :location, :isOverride);
+
+-- 5.3 rule 4: objects to expand again after a zone change.
+selectZoneDependentObjectIds:
+SELECT DISTINCT object_id FROM occurrence WHERE zone_dependent = 1;
+
+selectExpansionWindow:
+SELECT id, from_utc, to_utc, zone_id FROM expansion_window WHERE id = 1;
+
+upsertExpansionWindow:
+INSERT INTO expansion_window(id, from_utc, to_utc, zone_id) VALUES (1, :fromUtc, :toUtc, :zoneId)
+ON CONFLICT(id) DO UPDATE SET from_utc = excluded.from_utc, to_utc = excluded.to_utc, zone_id = excluded.zone_id;
