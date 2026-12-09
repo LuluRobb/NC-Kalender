@@ -42,15 +42,18 @@ import de.lulurobb.nckalender.store.db.NextOps
  * run ends. Upload phase: 500, 502, 504 and the like count one attempt for the object, five attempts make it REJECTED, below
  * that the phase ends and the order stays; 507 ends the phase without counting (problem STORAGE_FULL). Object level: 400,
  * 405, 409 (other), 413, 415, 422 reject the object at once, a 403 does so unless the calendar rights say that write access
- * is gone (then the waiting changes are given up as in 7.5 step 2); a rejected object never blocks the rest. A document problem
- * of the read-back after a PUT (GET too large, bad encoding, truncated) counts one attempt like a 500, it is no run level failure.
+ * is gone (then the waiting changes are given up as in 7.5 step 2); a rejected object never blocks the rest. Reads that only
+ * look (the GET after a PUT or a 412, the REPORT and GET of a tombstone) never decide about rights: Forbidden, a client error,
+ * a server error or a document problem (too large, bad encoding, truncated) there counts one attempt like a 500, and so does a
+ * read that gives no usable answer (no object, unreadable text, no ETag), see [readFailure].
  *
  * **Tombstones (delete).** With an ETag the DELETE is sent with it. Without one, one multiget of the href is read first and
  * the UID is checked: ours is deleted with the ETag of that same answer, a foreign non-empty UID or a missing object drops
  * the tombstone without a DELETE. Reads that give no answer (unparseable text, empty UID, no usable ETag, 403, 4xx, 5xx, a
  * document problem) count one attempt like a server error: the fifth makes the object REJECTED with a notice and the queue
  * behind it goes on. Only the failures that end the run (offline, certificate, 401, 429, 503) abort. The write-rights
- * check (WriteRevocation) is never entered from a read.
+ * check (WriteRevocation) is never entered from a read. A 404 on the REPORT removes the tombstone only when the calendar is
+ * confirmed gone (missing from the list, see M7); for a calendar that is still listed it counts like any other failure.
  */
 class QueueUploader(
     private val store: LocalStore,
@@ -212,13 +215,21 @@ class QueueUploader(
             return Next.Continue
         }
 
-        /** `Stored(null)`: the server changed the data or sent no usable ETag; read it back (7.5 step 3.3). */
+        /**
+         * `Stored(null)`: the server changed the data or sent no usable ETag; read it back (7.5 step 3.3).
+         *
+         * The server holds our data, but the object is only CLEAN together with the ETag of what is stored (an object without
+         * one would send its next edit as a create and run into a 412). So a read-back without an object, without readable
+         * text or without a usable ETag header (proxy suffix) is not accepted blindly: it counts one attempt, the retry then
+         * meets the stored object with a 412 and [preconditionFailed] confirms it as soon as an ETag can be read. The fifth
+         * attempt makes the object REJECTED with a notice, the queue behind it goes on.
+         */
         private suspend fun reloadAfterStore(item: Item, snapshot: ObjectSnapshot): Next =
             dav.get(item.row.href).then(item) { fetched ->
                 val server = fetched?.let { readServerText(it.ics, reader) }
                 val etag = fetched?.etag
                 if (fetched == null || server == null || etag == null) {
-                    Next.Continue
+                    transientFailure(item, STATUS_UNREADABLE)
                 } else {
                     val replaced = store.replaceFromServer(
                         item.id, server.uid, server.component, etag, server.text, ObjectDerived(), time.now(), ReplaceGuard.LocalVersion(snapshot.localVersion),
@@ -239,9 +250,13 @@ class QueueUploader(
                     val server = readServerText(fetched.ics, reader)
                     val etag = fetched.etag
                     when {
-                        server == null -> Next.Continue
+                        // Unreadable text: the conflict cannot be shown. Counted, so that it ends REJECTED, not in a silent loop.
+                        server == null -> transientFailure(item, STATUS_UNREADABLE)
                         // M5: an earlier upload of ours arrived and its answer was lost, or the same change was made elsewhere.
                         etag != null && IcsEquivalence.sameContent(server.text, snapshot.content) -> confirm(item, etag, countUpload = false)
+                        // The same content, but no usable ETag (proxy suffix): it is our own upload, no conflict. It cannot be
+                        // confirmed without the ETag, so the attempt is counted (bounded) instead of a false conflict.
+                        etag == null && IcsEquivalence.sameContent(server.text, snapshot.content) -> transientFailure(item, STATUS_UNREADABLE)
                         // A create that found our own earlier upload, changed by the server: ours counts, send it again with If-Match.
                         precondition is Precondition.CreateOnly && etag != null && server.uid == item.row.uid && adopted.add(item.row.object_id) ->
                             adoptEtag(item, etag)
@@ -258,7 +273,8 @@ class QueueUploader(
             return dav.get(existingHref).then(item) { fetched ->
                 val etag = fetched?.etag
                 if (fetched == null || etag == null) {
-                    Next.Continue
+                    // Nothing to switch to without the object and its ETag: counted, not a silent loop.
+                    transientFailure(item, STATUS_UNREADABLE)
                 } else {
                     store.transaction<Unit> {
                         val current = store.storedObject(item.id)
@@ -291,10 +307,10 @@ class QueueUploader(
             // that is sent belong to the same content (an edit by another device in between gives 412, never a lost version).
             val calendar = calendars.selectCalendarById(item.row.calendar_id).executeAsOneOrNull() ?: return Next.Continue
             return when (val result = dav.multiget(calendar.href, listOf(item.row.href))) {
-                // This REPORT only reads. Its failures are no verdict on the write rights or on the object: 404 (the collection
-                // is gone) means nothing of ours is there; only offline, 401 and the like end the run; everything else counts
-                // one attempt (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with a notice).
-                is DavResult.Failed -> readFailure(item, result.failure)
+                // This REPORT only reads. Its failures are no verdict on the write rights or on the object: only offline, 401 and
+                // the like end the run; everything else counts one attempt (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with
+                // a notice). A 404 only removes the tombstone when the calendar is confirmed gone (see calendarConfirmedGone).
+                is DavResult.Failed -> readFailure(item, result.failure, gone = calendarConfirmedGone(calendar.id))
                 is DavResult.Ok -> when (val entry = result.value.firstOrNull()) {
                     is MultigetEntry.Found -> deleteIfOurs(item, entry.value)
                     // Same meaning as a 404 on the GET: the server has nothing of ours under this address.
@@ -325,7 +341,7 @@ class QueueUploader(
                     DeleteOutcome.Deleted, DeleteOutcome.NotFound -> removeTombstone(item)
                     // The object changed. Read it back; this GET only reads, so its failures are handled like those of the multiget.
                     DeleteOutcome.PreconditionFailed -> when (val read = dav.get(item.row.href)) {
-                        is DavResult.Failed -> readFailure(item, read.failure)
+                        is DavResult.Failed -> readFailure(item, read.failure, gone = true)
                         is DavResult.Ok -> {
                             val fetched = read.value
                             val server = fetched?.let { readServerText(it.ics, reader) }
@@ -340,16 +356,29 @@ class QueueUploader(
                 }
             }
 
-        /** A failure of a request that only reads (REPORT or GET before or after a DELETE), see [processDelete]. */
-        private fun readFailure(item: Item, failure: RemoteFailure): Next =
+        /**
+         * A failure of a request that only reads (REPORT or GET before or after a DELETE, GET after a PUT). Only failures that
+         * end the run abort it; Forbidden, Rejected, ServerError and Protocol are no verdict on the write rights or on the
+         * object and count one attempt. NotFound ([gone] true: what was asked for is certainly gone) removes the tombstone
+         * of a delete, otherwise it counts like any other failure, so that nothing is ever removed on a guess.
+         */
+        private fun readFailure(item: Item, failure: RemoteFailure, gone: Boolean): Next =
             when {
-                failure == RemoteFailure.NotFound -> removeTombstone(item)
+                failure == RemoteFailure.NotFound -> if (gone) removeTombstone(item) else transientFailure(item, 404)
                 failure.endsRun() -> Next.Abort(failure)
                 failure is RemoteFailure.ServerError -> transientFailure(item, failure.status)
                 failure is RemoteFailure.Rejected -> transientFailure(item, failure.status)
                 failure == RemoteFailure.Forbidden -> transientFailure(item, 403)
                 else -> transientFailure(item, STATUS_UNREADABLE)
             }
+
+        /**
+         * A 404 on the REPORT of a calendar says the collection is gone. The calendar-list phase removes a calendar only after
+         * it was missing from plausible listings (M7), so while the calendar is still listed (missing_count 0) the 404 is no
+         * proof and the tombstone is kept. Once the calendar is missing or already removed locally, nothing is left to delete.
+         */
+        private fun calendarConfirmedGone(calendarId: Long): Boolean =
+            (calendars.selectCalendarById(calendarId).executeAsOneOrNull()?.missing_count ?: 1L) >= 1L
 
         private fun removeTombstone(item: Item): Next {
             if (store.confirmDelete(item.id, item.version)) {
@@ -372,16 +401,15 @@ class QueueUploader(
         }
 
         /**
-         * The read-back (GET) after a PUT: a document problem of this one object (too large, bad encoding, truncated) is no
-         * reason to end every upload run for good. It counts one attempt (the fifth makes the object REJECTED with a notice,
-         * the queue behind it goes on). Every other failure is handled as for the PUT itself, so offline, 401 and the like
-         * still end the run.
+         * The read-back (GET) after a PUT only reads: a document problem of this one object (too large, bad encoding,
+         * truncated), a 403 or any other error is no verdict on the write rights or on the object. It counts one attempt like a
+         * 500 (the fifth makes the object REJECTED with a notice, the queue behind it goes on); only failures that end the run
+         * (offline, 401, 429, 503, certificate) abort it. See [readFailure].
          */
         private suspend inline fun <T> DavResult<T>.then(item: Item, onOk: (T) -> Next): Next =
             when (this) {
                 is DavResult.Ok -> onOk(value)
-                is DavResult.Failed ->
-                    if (failure is RemoteFailure.Protocol) transientFailure(item, STATUS_UNREADABLE) else failure(item, failure)
+                is DavResult.Failed -> readFailure(item, failure, gone = false)
             }
 
         private suspend fun failure(item: Item, failure: RemoteFailure): Next =

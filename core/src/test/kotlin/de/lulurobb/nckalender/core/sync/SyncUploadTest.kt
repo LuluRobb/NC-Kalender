@@ -415,9 +415,13 @@ class SyncUploadTest {
     }
 
     @Test
-    fun `M4 a tombstone without ETag whose calendar is gone (REPORT 404) is removed`() = runTest {
+    fun `M4 a tombstone without ETag whose calendar is confirmed gone (REPORT 404, missing from the list) is removed`() = runTest {
         withUploadSync { s ->
             s.tombstoneWithoutEtag()
+            // The listing no longer shows the calendar (another one is listed, so the list is plausible): the run counts it as
+            // missing before the upload starts, and the 404 on the REPORT confirms it.
+            s.server.calendar("other")
+            s.server.hidden += s.work.href
             s.server.failOn("multiget:${s.work.href}", RemoteFailure.NotFound)
 
             val report = s.run()
@@ -426,6 +430,32 @@ class SyncUploadTest {
             assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is gone")
             assertEquals(0, s.server.callCount("delete"))
             assertEquals(0, s.notices().size)
+        }
+    }
+
+    @Test
+    fun `M4 a REPORT 404 for a calendar that is still listed is bounded and the tombstone is not removed`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.newLocal("b")
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.NotFound, times = 50)
+
+            s.assertBoundedUntilRejected(id, waiting = "b")
+        }
+    }
+
+    @Test
+    fun `M4 throttled and 503 on the multiget of a tombstone end the run and count nothing`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.newLocal("b")
+            for (failure in listOf(RemoteFailure.Throttled(10), RemoteFailure.ServerError(503))) {
+                s.server.failOn("multiget:${s.work.href}", failure)
+                val report = s.run()
+                assertEquals(SyncOutcome.FAILED, report.outcome, failure.toString())
+                assertEquals(0L, s.attempts(id), "nothing is counted")
+                assertFalse(s.work.has("b.ics"))
+            }
         }
     }
 
@@ -576,7 +606,7 @@ class SyncUploadTest {
     }
 
     /** Four runs keep the object (an attempt each, the queue behind it waits), the fifth rejects it, then the next item goes on. */
-    private suspend fun SyncEnv.assertReadBackBounded(id: ObjectId, name: String, waiting: String) {
+    private suspend fun SyncEnv.assertReadBackBounded(id: ObjectId, name: String, waiting: String, rejectNotices: Int = 1) {
         for (attempt in 1..4) {
             val report = run()
             assertEquals(SyncOutcome.PARTIAL, report.outcome, "attempt $attempt is no run level abort")
@@ -589,7 +619,19 @@ class SyncUploadTest {
         assertEquals(1, fifth.newRejected)
         assertEquals(ObjectState.REJECTED, state("$name.ics"))
         assertTrue(work.has("$waiting.ics"), "after the rejection the next item is uploaded")
-        assertEquals(1, notices().count { it.kind == NoticeKind.OBJECT_REJECTED.name })
+        assertEquals(rejectNotices, notices().count { it.kind == NoticeKind.OBJECT_REJECTED.name })
+    }
+
+    /** An edited, synced object e whose PUT answers 412 in each of five runs, and an item b that waits behind it. */
+    private suspend fun SyncEnv.editedWithFailing412(): ObjectId {
+        ready()
+        work.put("e.ics", event("e", "Original"))
+        run()
+        val id = localId("e.ics")
+        store.applyLocalEdit(id, event("e", "Mine"), ObjectDerived(), clock.now())
+        newLocal("b")
+        repeat(5) { server.scriptPut(PutOutcome.PreconditionFailed) }
+        return id
     }
 
     @Test
@@ -657,6 +699,141 @@ class SyncUploadTest {
 
             assertEquals(SyncOutcome.OFFLINE, report.outcome)
             assertEquals(0L, s.attempts(id))
+        }
+    }
+
+    @Test
+    fun `7-5 a read back after a PUT that finds no object is bounded and the next item goes on`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.newLocal("b")
+            // "Stored" without an ETag, but nothing is at the server: the GET answers 404.
+            repeat(5) { s.server.scriptPut(PutOutcome.Stored(null)) }
+
+            s.assertReadBackBounded(id, "a", "b")
+        }
+    }
+
+    @Test
+    fun `7-5 a read back after a PUT without a usable ETag header is counted, not accepted and not a silent loop`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.newLocal("a")
+            s.server.putReturnsNoEtag = true
+            s.server.getWithoutEtag += s.work.hrefOf("a.ics")
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.PARTIAL, report.outcome)
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
+            assertEquals(0, report.uploaded)
+        }
+    }
+
+    @Test
+    fun `7-5 a 412 whose read back cannot be parsed is bounded and the next item goes on`() = runTest {
+        withUploadSync { s ->
+            val id = s.editedWithFailing412()
+            s.work.put("e.ics", "this is not an iCalendar text")
+
+            // The second notice is the download's: it cannot read the object either.
+            s.assertReadBackBounded(id, "e", "b", rejectNotices = 2)
+        }
+    }
+
+    @Test
+    fun `7-5 a 412 whose read back holds our own content but no usable ETag is no conflict, it is counted`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            s.work.put("e.ics", event("e", "Original"))
+            s.run()
+            val id = s.localId("e.ics")
+            s.store.applyLocalEdit(id, event("e", "Mine"), ObjectDerived(), s.clock.now())
+            // Our earlier upload did arrive, its answer was lost; a proxy now hides the ETag of the GET.
+            s.work.put("e.ics", event("e", "Mine"))
+            s.server.scriptPut(PutOutcome.PreconditionFailed)
+            s.server.getWithoutEtag += s.work.hrefOf("e.ics")
+
+            val report = s.run()
+
+            assertEquals(0, report.newConflicts, "our own upload is no conflict")
+            assertEquals(SyncOutcome.PARTIAL, report.outcome)
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem, "the attempt is counted")
+            assertNotNull(id)
+        }
+    }
+
+    @Test
+    fun `IM-04 a 409 whose named address holds no object is bounded and the next item goes on`() = runTest {
+        withUploadSync { s ->
+            s.ready()
+            val id = s.store.insertLocalObject(s.calendarId(), s.work.hrefOf("a.ics"), "same", event("same", "Imported"), ObjectDerived(), s.clock.now())
+            s.newLocal("b")
+            repeat(5) { s.server.scriptPut(PutOutcome.UidConflict(s.work.hrefOf("nowhere.ics"))) }
+
+            s.assertReadBackBounded(id, "a", "b")
+        }
+    }
+
+    @Test
+    fun `7-5 a 403 on the read back after a 412 is bounded and never reaches the write revocation`() = runTest {
+        withUploadSync { s ->
+            val id = s.editedWithFailing412()
+            s.work.rights = RemoteRights.NONE
+            s.server.listingStaleRights = true
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Forbidden, times = 50)
+
+            s.assertReadBackBounded(id, "e", "b")
+
+            assertEquals(0, s.server.callCount("calendarRights"), "a read says nothing about the write rights")
+            assertTrue(s.row().can_modify, "the calendar rights are untouched")
+            assertEquals(403, s.local("e.ics")!!.reject_status?.toInt())
+            assertEquals(listOf(NoticeKind.OBJECT_REJECTED.name), s.notices().map { it.kind })
+        }
+    }
+
+    @Test
+    fun `7-5 a 400 on the read back after a 412 is bounded, not rejected at once`() = runTest {
+        withUploadSync { s ->
+            val id = s.editedWithFailing412()
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Rejected(400), times = 50)
+
+            s.assertReadBackBounded(id, "e", "b")
+
+            assertEquals(400, s.local("e.ics")!!.reject_status?.toInt())
+        }
+    }
+
+    @Test
+    fun `7-5 the attempts of a failing read back start again after a new local edit`() = runTest {
+        withUploadSync { s ->
+            val id = s.editedWithFailing412()
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Forbidden, times = 50)
+            s.run()
+            s.run()
+            assertEquals(2L, s.attempts(id))
+
+            s.store.applyLocalEdit(id, event("e", "Mine again"), ObjectDerived(), s.clock.now())
+
+            assertEquals(0L, s.attempts(id), "a new edit is a fresh operation")
+            assertEquals(ObjectState.PENDING, s.state("e.ics"))
+        }
+    }
+
+    @Test
+    fun `7-5 throttled, 503 and offline on the read back after a 412 still end the run`() = runTest {
+        withUploadSync { s ->
+            val id = s.editedWithFailing412()
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Throttled(10))
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.ServerError(503))
+            s.server.failOn("get:${s.work.hrefOf("e.ics")}", RemoteFailure.Unreachable)
+            for (outcome in listOf(SyncOutcome.FAILED, SyncOutcome.FAILED, SyncOutcome.OFFLINE)) {
+                assertEquals(outcome, s.run().outcome)
+                assertEquals(0L, s.attempts(id))
+            }
+            assertFalse(s.work.has("b.ics"))
         }
     }
 
