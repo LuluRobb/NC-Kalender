@@ -15,6 +15,8 @@ import androidx.compose.ui.test.up
 import androidx.compose.ui.test.cancel
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import de.lulurobb.nckalender.R
 import androidx.compose.foundation.layout.fillMaxSize
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
@@ -120,9 +122,16 @@ class CalendarGesturesInstrumentedTest {
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
 
-    private fun block() = rule.onNodeWithContentDescription("Besprechung, 10:00 bis 11:00 Uhr", substring = true)
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun scrollOffset(): Float = rule.onNodeWithContentDescription("Zeitachse").fetchSemanticsNode()
+    private fun block() = rule.onNodeWithContentDescription(
+        context.getString(R.string.calendar_cd_event_timed, "Besprechung", "10:00", "11:00"),
+        substring = true,
+    )
+
+    private fun timeAxis() = rule.onNodeWithContentDescription(context.getString(R.string.calendar_cd_time_axis))
+
+    private fun scrollOffset(): Float = timeAxis().fetchSemanticsNode()
         .config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     @Test
@@ -144,7 +153,7 @@ class CalendarGesturesInstrumentedTest {
     @Test
     fun aPinchThatIsCancelledStillStoresTheHourHeight() {
         val before = platform.settings.value.hourHeightDp
-        rule.onNodeWithContentDescription("Zeitachse").performTouchInput {
+        timeAxis().performTouchInput {
             val a = center + Offset(0f, -50f)
             val b = center + Offset(0f, 50f)
             down(0, a)
@@ -176,7 +185,7 @@ class CalendarGesturesInstrumentedTest {
 
     @Test
     fun aTouchThatStopsAFlingIsNoTapOnTheGrid() {
-        rule.onNodeWithContentDescription("Zeitachse").performTouchInput { swipeUp(durationMillis = 80) }
+        timeAxis().performTouchInput { swipeUp(durationMillis = 80) }
         // The fling is running: a tap on the event only stops it.
         block().performTouchInput {
             down(center)

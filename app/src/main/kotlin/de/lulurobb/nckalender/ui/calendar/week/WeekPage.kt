@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.icons.NcIcon
@@ -253,7 +254,7 @@ private fun DayHeaderRow(days: List<LocalDate>, today: LocalDate, geometry: Page
                 val isToday = day == today
                 val weekday = weekdays[day.dayOfWeek.value - 1]
                 val spoken = (if (isToday) describeToday else describe)
-                    .format(weekdaysLong[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1])
+                    .formatDe(weekdaysLong[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1])
                 Column(
                     Modifier.clearAndSetSemantics { contentDescription = spoken },
                     horizontalAlignment = Alignment.CenterHorizontally,

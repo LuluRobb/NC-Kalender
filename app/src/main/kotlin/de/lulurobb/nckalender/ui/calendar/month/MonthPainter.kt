@@ -18,9 +18,11 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.ui.calendar.week.BlockColors
 import de.lulurobb.nckalender.ui.theme.NcColors
 import de.lulurobb.nckalender.ui.theme.NcTypography
@@ -35,7 +37,13 @@ import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.round
 
-/** The sizes of the month page in dp (DESIGN 5.5). */
+/** A rectangle in pixels. */
+internal data class PxRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+}
+
+/** The sizes of the month page in dp (DESIGN 5.5) and the pixel rectangles derived from them: pure, tested on the JVM. */
 internal object MonthMetrics {
     /** The weekday row. */
     const val HEADER_DP = 28f
@@ -56,6 +64,9 @@ internal object MonthMetrics {
     const val BAR_RADIUS_DP = 4f
     const val ICON_DP = 11f
 
+    /** A row lower than this (landscape) has no bars, only "+N" with the number of all events of the day (m8). */
+    const val COMPACT_ROW_DP = MonthData.COMPACT_ROW_DP
+
     /** The page geometry in pixels; the grid ends [bottomPaddingPx] above the bottom of the page (the navigation bar). */
     fun geometry(
         grid: MonthGrid,
@@ -71,18 +82,71 @@ internal object MonthMetrics {
         headerHeight = HEADER_DP * density,
         weekNumberWidth = if (showWeekNumbers) WEEK_NUMBER_DP * density else 0f,
     )
+
+    /** The line between two rows and cells: 1 dp, at least one pixel. */
+    fun line(density: Float): Float = max(1f, round(density))
+
+    /** Whether the rows of [geometry] are too low for bars (m8). */
+    fun isCompact(geometry: MonthGeometry, density: Float): Boolean = geometry.rowHeight / density < COMPACT_ROW_DP
+
+    /** The top of the week row [row]. */
+    fun rowTop(geometry: MonthGeometry, row: Int): Float = geometry.headerHeight + row * geometry.rowHeight
+
+    /** The rectangle of a bar over the columns [firstColumn]..[lastColumn] of the week row [row], in the bar row [barRow] (DESIGN 5.5). */
+    fun barRect(geometry: MonthGeometry, density: Float, row: Int, firstColumn: Int, lastColumn: Int, barRow: Int): PxRect {
+        val cellW = geometry.cellWidth
+        val left = geometry.weekNumberWidth + firstColumn * cellW + BAR_INSET_DP * density
+        val right = max(left, geometry.weekNumberWidth + (lastColumn + 1) * cellW - BAR_INSET_DP * density)
+        val top = rowTop(geometry, row) + (MonthWeekLayout.BARS_TOP + barRow * (MonthWeekLayout.BAR_HEIGHT + MonthWeekLayout.BAR_GAP)) * density
+        return PxRect(left, top, right, top + MonthWeekLayout.BAR_HEIGHT * density)
+    }
+
+    /** The left and right edges of the parts of [bar] over the days that do not belong to the month (drawn at 50 %). */
+    fun dimmedSegments(geometry: MonthGeometry, row: Int, firstColumn: Int, lastColumn: Int, bar: PxRect): List<Pair<Float, Float>> {
+        val days = geometry.grid.weeks[row].days
+        val result = ArrayList<Pair<Float, Float>>()
+        for (column in firstColumn..lastColumn) {
+            if (geometry.grid.isInMonth(days[column])) continue
+            val columnLeft = geometry.weekNumberWidth + column * geometry.cellWidth
+            result += max(bar.left, columnLeft) to minOf(bar.right, columnLeft + geometry.cellWidth)
+        }
+        return result
+    }
+}
+
+/**
+ * The text layouts that are the same on every month page (day numbers, weekday names, week numbers), measured once and shared by
+ * the pages (m10). Fixed text size: the system font scale does not apply (m9), so a number never leaves its circle of 24 dp and a
+ * bar title never leaves its bar of 16 dp; the screen reader and the day view still follow the font scale. Main thread only.
+ */
+internal class MonthLabels(private val measurer: TextMeasurer, type: NcTypography, density: Float) {
+    private val fixed = Density(density, 1f)
+    private val numberStyle = type.caption.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    private val strongStyle = numberStyle.copy(fontWeight = FontWeight.SemiBold)
+    private val headerStyle = type.caption.copy(fontWeight = FontWeight.Medium)
+    private val weekNumberStyle = type.caption
+    private val cache = HashMap<String, TextLayoutResult>()
+
+    /** The day number 1..31, [strong] for the selected day (weight 600). */
+    fun number(day: Int, strong: Boolean): TextLayoutResult = layout((if (strong) "s" else "n") + day, day.toString(), if (strong) strongStyle else numberStyle)
+
+    /** A weekday name or the "KW" of the head row (11/500). */
+    fun header(text: String): TextLayoutResult = layout("h$text", text, headerStyle)
+
+    /** The number of a week (11/400). */
+    fun weekNumber(week: Int): TextLayoutResult = layout("w$week", week.toString(), weekNumberStyle)
+
+    private fun layout(key: String, text: String, style: TextStyle): TextLayoutResult =
+        cache.getOrPut(key) { measurer.measure(text = text, style = style, softWrap = false, maxLines = 1, density = fixed) }
 }
 
 /** One bar of the month, measured: the shape, the text layout and the colours of the normal and the past look. */
 internal class MonthBar(
     val occurrence: Occurrence,
     val row: Int,
-    val firstColumn: Int,
-    val lastColumn: Int,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
+    val rect: PxRect,
+    val rowTop: Float,
+    val rowBottom: Float,
     val shape: Path,
     val title: TextLayoutResult,
     val textLeft: Float,
@@ -93,126 +157,141 @@ internal class MonthBar(
     val dimmed: List<Pair<Float, Float>>,
 )
 
-/** The "+N" of one cell. */
-internal class MonthMore(val row: Int, val column: Int, val layout: TextLayoutResult, val top: Float)
+/** The "+N" of one cell, at its place in pixels. */
+internal class MonthMore(val layout: TextLayoutResult, val x: Float, val y: Float, val rowTop: Float, val rowBottom: Float)
+
+/** The bars and "+N" of a page, built off the main thread and drawn when they are there (m10). */
+internal class MonthBars(val bars: List<MonthBar>, val more: List<MonthMore>) {
+    companion object {
+        val EMPTY = MonthBars(emptyList(), emptyList())
+    }
+}
+
+/**
+ * Builds the bars and the "+N" of the rows from the packing of `:viewlogic` ([layouts]): the paths, the text layouts and the
+ * colours. It touches no Compose state and uses its own [measurer], so it can run on a background thread. The text has a fixed
+ * size ([fixed], m9). With [compact] rows (m8) there are no bars; the "+N" of a day then stands on the line of its number, right
+ * aligned, and counts all its events.
+ */
+internal object MonthBarsBuilder {
+
+    fun build(
+        geometry: MonthGeometry,
+        density: Float,
+        layouts: List<MonthWeekResult>,
+        occurrences: Map<OccurrenceRef, Occurrence>,
+        moreFormat: String,
+        colors: NcColors,
+        compact: Boolean,
+        measurer: TextMeasurer,
+        type: NcTypography,
+    ): MonthBars {
+        val fixed = Density(density, 1f)
+        val barStyle = type.captionStrong.copy(lineHeight = 16.sp)
+        val bars = ArrayList<MonthBar>()
+        val more = ArrayList<MonthMore>()
+        val cellW = geometry.cellWidth
+        val rowH = geometry.rowHeight
+        val pastFade = colors.pastFade.toDouble()
+        val bg = colors.bg.toArgb()
+        val flat = CornerRadius.Zero
+        val round = CornerRadius(MonthMetrics.BAR_RADIUS_DP * density)
+        for ((row, result) in layouts.withIndex()) {
+            val rowTop = MonthMetrics.rowTop(geometry, row)
+            val rowBottom = rowTop + rowH
+            for (placement in result.bars) {
+                val occurrence = occurrences[placement.ref] ?: continue
+                val rect = MonthMetrics.barRect(geometry, density, row, placement.firstColumn, placement.lastColumn, placement.row)
+                val shape = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            rect.left, rect.top, rect.right, rect.bottom,
+                            topLeftCornerRadius = if (placement.continuesBefore) flat else round,
+                            topRightCornerRadius = if (placement.continuesAfter) flat else round,
+                            bottomRightCornerRadius = if (placement.continuesAfter) flat else round,
+                            bottomLeftCornerRadius = if (placement.continuesBefore) flat else round,
+                        ),
+                    )
+                }
+                val padding = MonthMetrics.BAR_PADDING_DP * density
+                val iconSpace = if (occurrence.hasConflict) (MonthMetrics.ICON_DP + 2f) * density else 0f
+                val textWidth = (rect.width - 2 * padding - iconSpace).toInt().coerceAtLeast(0)
+                val title = measurer.measure(
+                    text = occurrence.title,
+                    style = barStyle,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = textWidth),
+                    density = fixed,
+                    skipCache = true,
+                )
+                bars += MonthBar(
+                    occurrence = occurrence,
+                    row = row,
+                    rect = rect,
+                    rowTop = rowTop,
+                    rowBottom = rowBottom,
+                    shape = shape,
+                    title = title,
+                    textLeft = rect.left + padding + iconSpace,
+                    conflict = occurrence.hasConflict,
+                    normal = BlockColors.of(occurrence.color, false, bg, pastFade),
+                    past = BlockColors.of(occurrence.color, true, bg, pastFade),
+                    dimmed = MonthMetrics.dimmedSegments(geometry, row, placement.firstColumn, placement.lastColumn, rect),
+                )
+            }
+            for (column in 0 until 7) {
+                val hidden = result.overflow[column]
+                if (hidden <= 0) continue
+                val layout = measurer.measure(
+                    text = moreFormat.formatDe(hidden),
+                    style = barStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                    density = fixed,
+                    skipCache = true,
+                )
+                val cellLeft = geometry.weekNumberWidth + column * cellW
+                val x: Float
+                val y: Float
+                if (compact) {
+                    x = cellLeft + cellW - 4f * density - layout.size.width
+                    y = rowTop + MonthMetrics.line(density) + (MonthMetrics.DAY_TOP_DP + (MonthMetrics.DAY_CIRCLE_DP - 16f) / 2f) * density
+                } else {
+                    x = cellLeft + (cellW - layout.size.width) / 2f
+                    y = rowTop + (MonthWeekLayout.BARS_TOP + result.visibleRows * (MonthWeekLayout.BAR_HEIGHT + MonthWeekLayout.BAR_GAP)) * density +
+                        (MonthWeekLayout.BAR_HEIGHT * density - layout.size.height) / 2f
+                }
+                more += MonthMore(layout, x, y, rowTop, rowBottom)
+            }
+        }
+        return MonthBars(bars, more)
+    }
+}
 
 /**
  * Draws the month page into one canvas (AN-04, DESIGN 5.5, 9.6): the lines, the weekday row, the week numbers, the day
- * numbers with the circles, the bars and the "+N". Everything that depends on data and size (text layouts, the paths of the
- * bars) is built once in the constructor; [draw] only reads the state that changes on its own (the selected day, the dragged
- * range, today, the clock), so a tap redraws without measuring text again.
+ * numbers with the circles, the bars and the "+N". The labels come from the shared [MonthLabels]; the bars from
+ * [MonthBarsBuilder] (passed to [draw], they may arrive later than the page). [draw] only reads what changes on its own (the
+ * selected day, the dragged range, today, the clock), so a tap redraws without measuring text again. Bars and "+N" are
+ * clipped to their row (m8).
  *
  * The page is in pixels: [geometry] is the one of the gesture machine, so what is drawn is what a touch finds.
  */
 internal class MonthPainter(
     val geometry: MonthGeometry,
     private val density: Float,
-    layouts: List<MonthWeekResult>?,
-    occurrences: Map<OccurrenceRef, Occurrence>,
+    private val labels: MonthLabels,
     private val showWeekNumbers: Boolean,
     weekHeader: String,
     weekdayNames: List<String>,
-    moreFormat: String,
-    colors: NcColors,
-    private val textMeasurer: TextMeasurer,
-    type: NcTypography,
     private val warningIcon: Painter,
 ) {
     private val grid = geometry.grid
-    private val numberStyle = type.caption.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
-    private val numbers: Array<TextLayoutResult> = Array(32) { measure(it.toString(), numberStyle) }
-    private val strongNumbers: Array<TextLayoutResult> = Array(32) { measure(it.toString(), numberStyle.copy(fontWeight = FontWeight.SemiBold)) }
-    private val weekdayLabels: List<TextLayoutResult> = weekdayNames.map { measure(it, type.caption.copy(fontWeight = FontWeight.Medium)) }
-    private val weekHeaderLabel: TextLayoutResult? = if (showWeekNumbers) measure(weekHeader, type.caption.copy(fontWeight = FontWeight.Medium)) else null
-    private val weekNumberLabels: List<TextLayoutResult> =
-        if (showWeekNumbers) grid.weeks.map { measure(it.isoWeek.toString(), type.caption) } else emptyList()
-
-    /** The bars that are drawn, in the order of the rows. */
-    val bars: List<MonthBar>
-    private val more: List<MonthMore>
-
-    init {
-        val barsOut = ArrayList<MonthBar>()
-        val moreOut = ArrayList<MonthMore>()
-        if (layouts != null) {
-            val barStyle = type.captionStrong.copy(lineHeight = 16.sp)
-            val moreStyle = type.captionStrong.copy(lineHeight = 16.sp)
-            val cellW = geometry.cellWidth
-            val rowH = geometry.rowHeight
-            val pastFade = colors.pastFade.toDouble()
-            val bg = colors.bg.toArgb()
-            for ((row, result) in layouts.withIndex()) {
-                val rowTop = geometry.headerHeight + row * rowH
-                val days = grid.weeks[row].days
-                for (placement in result.bars) {
-                    val occurrence = occurrences[placement.ref] ?: continue
-                    val left = geometry.weekNumberWidth + placement.firstColumn * cellW + MonthMetrics.BAR_INSET_DP * density
-                    val right = max(left, geometry.weekNumberWidth + (placement.lastColumn + 1) * cellW - MonthMetrics.BAR_INSET_DP * density)
-                    val top = rowTop + (MonthWeekLayout.BARS_TOP + placement.row * (MonthWeekLayout.BAR_HEIGHT + MonthWeekLayout.BAR_GAP)) * density
-                    val bottom = top + MonthWeekLayout.BAR_HEIGHT * density
-                    val flat = CornerRadius.Zero
-                    val round = CornerRadius(MonthMetrics.BAR_RADIUS_DP * density)
-                    val shape = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left, top, right, bottom,
-                                topLeftCornerRadius = if (placement.continuesBefore) flat else round,
-                                topRightCornerRadius = if (placement.continuesAfter) flat else round,
-                                bottomRightCornerRadius = if (placement.continuesAfter) flat else round,
-                                bottomLeftCornerRadius = if (placement.continuesBefore) flat else round,
-                            ),
-                        )
-                    }
-                    val padding = MonthMetrics.BAR_PADDING_DP * density
-                    val iconSpace = if (occurrence.hasConflict) (MonthMetrics.ICON_DP + 2f) * density else 0f
-                    val textWidth = (right - left - 2 * padding - iconSpace).toInt().coerceAtLeast(0)
-                    val title = textMeasurer.measure(
-                        text = occurrence.title,
-                        style = barStyle,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                        maxLines = 1,
-                        constraints = Constraints(maxWidth = textWidth),
-                        skipCache = true,
-                    )
-                    val dimmed = ArrayList<Pair<Float, Float>>()
-                    for (column in placement.firstColumn..placement.lastColumn) {
-                        if (grid.isInMonth(days[column])) continue
-                        val columnLeft = geometry.weekNumberWidth + column * cellW
-                        dimmed += max(left, columnLeft) to minOf(right, columnLeft + cellW)
-                    }
-                    barsOut += MonthBar(
-                        occurrence = occurrence,
-                        row = row,
-                        firstColumn = placement.firstColumn,
-                        lastColumn = placement.lastColumn,
-                        left = left, top = top, right = right, bottom = bottom,
-                        shape = shape,
-                        title = title,
-                        textLeft = left + padding + iconSpace,
-                        conflict = occurrence.hasConflict,
-                        normal = BlockColors.of(occurrence.color, false, bg, pastFade),
-                        past = BlockColors.of(occurrence.color, true, bg, pastFade),
-                        dimmed = dimmed,
-                    )
-                }
-                for (column in 0 until 7) {
-                    val hidden = result.overflow[column]
-                    if (hidden <= 0) continue
-                    moreOut += MonthMore(
-                        row, column,
-                        measure(moreFormat.format(hidden), moreStyle),
-                        rowTop + (MonthWeekLayout.BARS_TOP + result.visibleRows * (MonthWeekLayout.BAR_HEIGHT + MonthWeekLayout.BAR_GAP)) * density,
-                    )
-                }
-            }
-        }
-        bars = barsOut
-        more = moreOut
-    }
-
-    private fun measure(text: String, style: TextStyle): TextLayoutResult =
-        textMeasurer.measure(text = text, style = style, softWrap = false, maxLines = 1, skipCache = true)
+    private val weekdayLabels: List<TextLayoutResult> = weekdayNames.map { labels.header(it) }
+    private val weekHeaderLabel: TextLayoutResult? = if (showWeekNumbers) labels.header(weekHeader) else null
+    private val weekNumberLabels: List<TextLayoutResult> = if (showWeekNumbers) grid.weeks.map { labels.weekNumber(it.isoWeek) } else emptyList()
 
     /**
      * Draws the page. [range] is the dragged range of days (GE-07, tinted cells), [selected] the selected day (GE-05),
@@ -226,12 +305,13 @@ internal class MonthPainter(
         range: Pair<LocalDate, LocalDate>?,
         now: Instant,
         zone: ZoneId,
+        bars: MonthBars,
     ) = with(scope) {
         val cellW = geometry.cellWidth
         val rowH = geometry.rowHeight
         val header = geometry.headerHeight
         val kw = geometry.weekNumberWidth
-        val line = max(1f, round(density))
+        val line = MonthMetrics.line(density)
 
         // The tint of the dragged days, under the lines.
         if (range != null) {
@@ -270,12 +350,11 @@ internal class MonthPainter(
                 val isToday = day == today
                 val isSelected = day == selected
                 val center = Offset(kw + (column + 0.5f) * cellW, top + line + MonthMetrics.DAY_TOP_DP * density + radius)
-                val tinted = isSelected && !isToday
                 when {
                     isToday -> drawCircle(colors.accentFill, radius, center)
                     isSelected -> drawCircle(colors.dayCircle, radius, center)
                 }
-                val label = if (tinted) strongNumbers[day.dayOfMonth] else numbers[day.dayOfMonth]
+                val label = labels.number(day.dayOfMonth, strong = isSelected && !isToday)
                 val ink = when {
                     isToday -> colors.onAccent
                     isSelected -> colors.dayInk
@@ -286,26 +365,29 @@ internal class MonthPainter(
             }
         }
 
-        // Bars, then the dimming of the parts in other months, then "+N".
-        for (bar in bars) {
+        // Bars, then the dimming of the parts in other months, then "+N", each clipped to its row.
+        for (bar in bars.bars) {
             val look = if (EventSpan.isPast(bar.occurrence.time, now, zone)) bar.past else bar.normal
-            drawPath(bar.shape, look.fill)
-            clipRect(bar.left, bar.top, bar.right, bar.bottom) {
-                if (bar.conflict) {
-                    val icon = MonthMetrics.ICON_DP * density
-                    translate(bar.left + MonthMetrics.BAR_PADDING_DP * density, bar.top + (bar.bottom - bar.top - icon) / 2f) {
-                        with(warningIcon) { draw(Size(icon, icon), colorFilter = ColorFilter.tint(look.text)) }
+            clipRect(0f, bar.rowTop, size.width, bar.rowBottom) {
+                drawPath(bar.shape, look.fill)
+                clipRect(bar.rect.left, bar.rect.top, bar.rect.right, bar.rect.bottom) {
+                    if (bar.conflict) {
+                        val icon = MonthMetrics.ICON_DP * density
+                        translate(bar.rect.left + MonthMetrics.BAR_PADDING_DP * density, bar.rect.top + (bar.rect.height - icon) / 2f) {
+                            with(warningIcon) { draw(Size(icon, icon), colorFilter = ColorFilter.tint(look.text)) }
+                        }
                     }
+                    drawText(bar.title, look.text, Offset(bar.textLeft, bar.rect.top + (bar.rect.height - bar.title.size.height) / 2f))
                 }
-                drawText(bar.title, look.text, Offset(bar.textLeft, bar.top + (bar.bottom - bar.top - bar.title.size.height) / 2f))
-            }
-            for ((from, to) in bar.dimmed) {
-                drawRect(colors.bg.copy(alpha = OTHER_MONTH_BAR_FADE), Offset(from, bar.top), Size(to - from, bar.bottom - bar.top))
+                for ((from, to) in bar.dimmed) {
+                    drawRect(colors.bg.copy(alpha = OTHER_MONTH_BAR_FADE), Offset(from, bar.rect.top), Size(to - from, bar.rect.height))
+                }
             }
         }
-        for (item in more) {
-            val x = kw + (item.column + 0.5f) * cellW - item.layout.size.width / 2f
-            drawText(item.layout, colors.label2, Offset(x, item.top + (MonthWeekLayout.BAR_HEIGHT * density - item.layout.size.height) / 2f))
+        for (item in bars.more) {
+            clipRect(0f, item.rowTop, size.width, item.rowBottom) {
+                drawText(item.layout, colors.label2, Offset(item.x, item.y))
+            }
         }
     }
 

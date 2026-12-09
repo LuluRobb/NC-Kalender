@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaSpanText
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaTime
 import java.time.LocalDate
@@ -42,19 +43,19 @@ internal class AgendaTexts(
 
     /**
      * The sub line: the period of a multi-day event ("Fr., 11. Dez. - So., 13. Dez.", with times "Fr., 11. Dez., 22:00 - Sa.,
-     * 12. Dez., 02:00"), then " · " and the location; null when there is neither.
+     * 12. Dez., 02:00"), then a middle dot and the location; null when there is neither.
      */
     fun subLine(span: AgendaSpanText?, location: String?): String? {
         val period = when (span) {
             null -> null
-            is AgendaSpanText.Days -> periodDays.format(date(span.first), date(span.last))
-            is AgendaSpanText.DateTimes -> periodTimes.format(
+            is AgendaSpanText.Days -> periodDays.formatDe(date(span.first), date(span.last))
+            is AgendaSpanText.DateTimes -> periodTimes.formatDe(
                 date(span.start.toLocalDate()), clock(span.start.toLocalTime()),
                 date(span.end.toLocalDate()), clock(span.end.toLocalTime()),
             )
         }
         return when {
-            period != null && location != null -> withLocation.format(period, location)
+            period != null && location != null -> withLocation.formatDe(period, location)
             period != null -> period
             else -> location
         }
@@ -62,7 +63,7 @@ internal class AgendaTexts(
 
     fun clock(time: LocalTime, midnightIs24: Boolean = false): String = if (midnightIs24) "24:00" else CLOCK.format(time)
 
-    private fun date(day: LocalDate): String = shortDate.format(weekdaysShort[day.dayOfWeek.value - 1], day.dayOfMonth, monthsShort[day.monthValue - 1])
+    private fun date(day: LocalDate): String = shortDate.formatDe(weekdaysShort[day.dayOfWeek.value - 1], day.dayOfMonth, monthsShort[day.monthValue - 1])
 
     private companion object {
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

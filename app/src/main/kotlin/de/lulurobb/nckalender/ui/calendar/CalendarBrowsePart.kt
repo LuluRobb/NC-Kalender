@@ -13,7 +13,10 @@ import de.lulurobb.nckalender.viewlogic.gesture.MonthGestureMachine
 import de.lulurobb.nckalender.viewlogic.month.MonthGeometry
 import de.lulurobb.nckalender.viewlogic.period.MonthGrid
 import de.lulurobb.nckalender.viewlogic.period.NewEventDefaults
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.LocalDate
@@ -43,6 +46,11 @@ internal class CalendarBrowsePart(
     /** The days that are dragged over in the month (GE-07), null without a drag. Separate from the state: it changes while dragging. */
     val range: StateFlow<Pair<LocalDate, LocalDate>?> = mutableRange.asStateFlow()
 
+    private val mutableEffects = MutableSharedFlow<GestureEffect>(extraBufferCapacity = 16)
+
+    /** The effects for the screen of a cancelled touch (view change, app stop): the swipe offset goes back to zero. */
+    val effects: SharedFlow<GestureEffect> = mutableEffects.asSharedFlow()
+
     private var month: MonthGestureMachine? = null
     private var day: DaySwipeMachine? = null
     private var configDensity = 0f
@@ -59,8 +67,8 @@ internal class CalendarBrowsePart(
 
     /** The month touch ends without effect on the data (view change, app stop): a running range is cleared. */
     fun cancel() {
-        month?.let { apply(it.onInput(GestureInput.Cancel, EMPTY_CONTEXT)) }
-        day?.onInput(GestureInput.Cancel)
+        month?.let { for (effect in apply(it.onInput(GestureInput.Cancel, EMPTY_CONTEXT)).effects) mutableEffects.tryEmit(effect) }
+        day?.let { for (effect in it.onInput(GestureInput.Cancel).effects) mutableEffects.tryEmit(effect) }
         mutableRange.value = null
     }
 

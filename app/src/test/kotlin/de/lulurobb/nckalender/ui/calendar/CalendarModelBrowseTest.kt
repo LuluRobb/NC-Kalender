@@ -21,7 +21,9 @@ import de.lulurobb.nckalender.viewlogic.period.MonthGrid
 import de.lulurobb.nckalender.viewlogic.period.Period
 import de.lulurobb.nckalender.viewlogic.period.TodayAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -308,11 +310,33 @@ class CalendarModelBrowseTest {
         }
 
     @Test
-    fun `Heute in the month goes to the current month and is pale there`() = withModel(CalendarMode.Month(YearMonth.of(2027, 3), null)) { env ->
-        assertEquals(TodayAction.GO_TO_TODAY, env.model.onTodayClicked())
-        assertEquals(december, (env.model.state.value.mode as CalendarMode.Month).month)
-        assertEquals(false, env.model.state.value.todayState.highlighted)
-        assertEquals(TodayAction.SCROLL_TO_NOW, env.model.onTodayClicked())
+    fun `Heute in the month goes to the current month and, when today is shown already, selects today`() =
+        withModel(CalendarMode.Month(YearMonth.of(2027, 3), null)) { env ->
+            assertEquals(TodayAction.GO_TO_TODAY, env.model.onTodayClicked())
+            assertEquals(december, (env.model.state.value.mode as CalendarMode.Month).month)
+            assertEquals(false, env.model.state.value.todayState.highlighted)
+            assertNull((env.model.state.value.mode as CalendarMode.Month).selected)
+            assertEquals(TodayAction.SCROLL_TO_NOW, env.model.onTodayClicked())
+            assertEquals(CalendarMode.Month(december, LocalDate.of(2026, 12, 9)), env.model.state.value.mode)
+        }
+
+    @Test
+    fun `a selected day of a neighbouring month is kept when the user pages into that month`() = withModel(CalendarMode.Month(december, null)) { env ->
+        env.tap(cell(0, 0))
+        assertEquals(LocalDate.of(2026, 11, 30), (env.model.state.value.mode as CalendarMode.Month).selected)
+        env.model.page(-1)
+        assertEquals(CalendarMode.Month(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 30)), env.model.state.value.mode)
+    }
+
+    @Test
+    fun `a view change while swiping tells the adapters to reset the swipe offset`() = withModel(CalendarMode.Month(december, null)) { env ->
+        val seen = mutableListOf<GestureEffect>()
+        backgroundScope.launch { env.model.gestureEffects.collect { seen += it } }
+        env.monthSend(GestureInput.Down(Offset2(500f, 300f), 0))
+        env.monthSend(GestureInput.Move(Offset2(400f, 300f), 100))
+        env.model.selectView(CalendarView.WEEK)
+        runCurrent()
+        assertTrue(seen.any { it is GestureEffect.SwipeProgress && it.dx == 0f }, "effects: $seen")
     }
 
     @Test

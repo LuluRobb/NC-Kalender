@@ -3,7 +3,6 @@ package de.lulurobb.nckalender.ui.calendar.day
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.OccurrenceRef
-import de.lulurobb.nckalender.ui.calendar.month.monthCellDescription
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaItem
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaRow
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaSpanText
@@ -76,11 +75,5 @@ class AgendaTextsTest {
         val keys = agendaKeys(items)
         assertEquals(4, keys.toSet().size)
         assertTrue(keys[0] != keys[1])
-    }
-
-    @Test
-    fun `the description of a month cell lists the parts that exist`() {
-        assertEquals("Mittwoch, 9. Dezember", monthCellDescription("Mittwoch, 9. Dezember", null, null))
-        assertEquals("Heute, Mittwoch, 9. Dezember, ausgewählt, 3 Termine", monthCellDescription("Heute, Mittwoch, 9. Dezember", "ausgewählt", "3 Termine"))
     }
 }

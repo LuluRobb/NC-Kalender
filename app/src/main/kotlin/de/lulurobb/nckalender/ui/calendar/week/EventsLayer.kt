@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.OccurrenceRef
@@ -90,20 +91,20 @@ internal class EventTexts(
         zone: ZoneId,
     ): String {
         var text = when (time) {
-            is EventTime.Timed -> timed.format(title, WeekTimeText.clock(time.start, zone), WeekTimeText.clock(time.end, zone))
-            is EventTime.AllDay -> allDay.format(title)
+            is EventTime.Timed -> timed.formatDe(title, WeekTimeText.clock(time.start, zone), WeekTimeText.clock(time.end, zone))
+            is EventTime.AllDay -> allDay.formatDe(title)
         }
         val span = EventSpan.of(time, zone)
-        if (span.lastDay.isAfter(span.firstDay)) text = days.format(text, dateText(span.firstDay), dateText(span.lastDay))
-        if (!location.isNullOrBlank()) text = this.location.format(text, location)
-        if (!calendarName.isNullOrBlank()) text = calendar.format(text, calendarName)
-        if (readOnly) text = this.readOnly.format(text)
-        if (conflict) text = this.conflict.format(text)
-        if (past) text = this.past.format(text)
+        if (span.lastDay.isAfter(span.firstDay)) text = days.formatDe(text, dateText(span.firstDay), dateText(span.lastDay))
+        if (!location.isNullOrBlank()) text = this.location.formatDe(text, location)
+        if (!calendarName.isNullOrBlank()) text = calendar.formatDe(text, calendarName)
+        if (readOnly) text = this.readOnly.formatDe(text)
+        if (conflict) text = this.conflict.formatDe(text)
+        if (past) text = this.past.formatDe(text)
         return text
     }
 
-    private fun dateText(day: LocalDate): String = date.format(day.dayOfMonth, months[day.monthValue - 1])
+    private fun dateText(day: LocalDate): String = date.formatDe(day.dayOfMonth, months[day.monthValue - 1])
 }
 
 /** The label of the screen reader action that opens an event (A5): "Termin öffnen". */
@@ -397,8 +398,8 @@ private fun EventBlock(
     )
 }
 
-/** The time line may take two lines in a narrow block ("09:00 -" above "09:45"); it is drawn whole or not at all. */
-private const val TIME_LINES = 2
+/** The time line is one line, cut with an ellipsis when it is too wide, like the dummy (`.es`, DESIGN 5.3). */
+private const val TIME_LINES = 1
 
 /**
  * The lines of [text] as separate layouts, broken word-wise by [WordWrap]: no word is broken inside, a word that does not

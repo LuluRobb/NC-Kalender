@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -21,16 +22,21 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.settings.WeekStart
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.ui.calendar.week.EventTexts
 import de.lulurobb.nckalender.ui.calendar.week.rememberEventTexts
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -38,18 +44,31 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.month.MonthGeometry
 import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import de.lulurobb.nckalender.viewlogic.period.MonthGrid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
+/** The labels that all month pages share: pass one to every page, so the numbers are measured once (m10). */
+@Composable
+internal fun rememberMonthLabels(): MonthLabels {
+    val measurer = rememberTextMeasurer(cacheSize = 128)
+    val type = NcTheme.type
+    val density = LocalDensity.current.density
+    return remember(measurer, type, density) { MonthLabels(measurer, type, density) }
+}
+
 /**
  * One page of the month view (AN-04, GE-05 to GE-07, DESIGN 5.5), stateless: the weekday row, the week number column with
  * ES-03, 4 to 6 rows of day cells with the day number (today filled, the selected day in the tinted circle, other months
  * quiet), the bars of all events with "+N" for what does not fit, and the tint of the days that are dragged over. The grid
- * is drawn in one canvas ([MonthPainter]); the screen reader gets one node per day, per week number and per bar.
+ * is drawn in one canvas ([MonthPainter]); the bars are built on a background thread and appear when they are ready. The
+ * screen reader gets one node per day, per week number and per bar, week by week.
  *
- * The grid ends [bottomPadding] above the bottom of the page (the navigation bar); its rows share the height equally.
+ * The grid ends [bottomPadding] above the bottom of the page (the navigation bar); its rows share the height equally. A row
+ * lower than 46 dp (landscape) shows no bars, only "+N" with the number of all events of the day.
  * Attachment point for the gesture adapter: [pageModifier] is applied to the whole page and receives the geometry provider
  * of the page (the one the gesture machine uses). A tap by a screen reader on a day cell calls [onDayClick].
  *
@@ -57,6 +76,7 @@ import java.time.ZoneId
  * @param selected the selected day (GE-05), may lie in a neighbouring month
  * @param range the days dragged over by a long press (GE-07), first and last in order; read at draw time only
  * @param calendarNames names of the calendars, read to screen readers with each bar
+ * @param labels the day numbers and weekday names, shared by the pages
  */
 @Composable
 fun MonthPage(
@@ -73,18 +93,42 @@ fun MonthPage(
     modifier: Modifier = Modifier,
     onDayClick: (LocalDate, MonthGeometry) -> Unit = { _, _ -> },
     pageModifier: @Composable (geometry: () -> MonthGeometry) -> Modifier = { Modifier },
+) = MonthPageContent(
+    month, weekStart, showWeekNumbers, data, now, zone, selected, range, calendarNames, bottomPadding, rememberMonthLabels(),
+    modifier, onDayClick, pageModifier,
+)
+
+/** [MonthPage] with the labels of the caller (the route shares them between the pages). */
+@Composable
+internal fun MonthPageContent(
+    month: YearMonth,
+    weekStart: WeekStart,
+    showWeekNumbers: Boolean,
+    data: MonthData?,
+    now: Instant,
+    zone: ZoneId,
+    selected: LocalDate?,
+    range: State<Pair<LocalDate, LocalDate>?>,
+    calendarNames: Map<CalendarId, String>,
+    bottomPadding: Dp,
+    labels: MonthLabels,
+    modifier: Modifier = Modifier,
+    onDayClick: (LocalDate, MonthGeometry) -> Unit = { _, _ -> },
+    pageModifier: @Composable (geometry: () -> MonthGeometry) -> Modifier = { Modifier },
 ) {
     val colors = NcTheme.colors
     val type = NcTheme.type
     val density = LocalDensity.current
     val grid = remember(month, weekStart) { MonthGrid.of(month, weekStart) }
     val today = remember(now, zone) { now.atZone(zone).toLocalDate() }
-    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
     val warning = painterResource(NcIcons.Warning)
     val weekdaysShort = stringArrayResource(R.array.calendar_weekdays_short).toList()
     val weekdayNames = remember(grid, weekdaysShort) { grid.weekdays.map { weekdaysShort[it.value - 1] } }
     val weekHeader = stringResource(R.string.calendar_month_week_header)
     val moreFormat = stringResource(R.string.calendar_month_more)
+    // A measurer of its own for the background thread: the shared one belongs to the main thread.
+    val resolver = LocalFontFamilyResolver.current
+    val backgroundMeasurer: TextMeasurer = remember(resolver, density) { TextMeasurer(resolver, density, LayoutDirection.Ltr) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier.fillMaxSize().background(colors.bg)) {
@@ -95,45 +139,53 @@ fun MonthPage(
                 MonthMetrics.geometry(grid, widthPx, heightPx, bottomPx, density.density, showWeekNumbers)
             }
             val provider: () -> MonthGeometry = remember(geometry) { { geometry } }
+            val compact = MonthMetrics.isCompact(geometry, density.density)
             val layouts = remember(data, geometry) { data?.rowLayouts(geometry.rowHeight / density.density) }
-            val painter = remember(geometry, layouts, data, showWeekNumbers, weekHeader, weekdayNames, moreFormat, colors, textMeasurer, type, warning, density) {
-                MonthPainter(
-                    geometry = geometry,
-                    density = density.density,
-                    layouts = layouts,
-                    occurrences = data?.occurrences.orEmpty(),
-                    showWeekNumbers = showWeekNumbers,
-                    weekHeader = weekHeader,
-                    weekdayNames = weekdayNames,
-                    moreFormat = moreFormat,
-                    colors = colors,
-                    textMeasurer = textMeasurer,
-                    type = type,
-                    warningIcon = warning,
-                )
+            val painter = remember(geometry, labels, showWeekNumbers, weekHeader, weekdayNames, warning, density) {
+                MonthPainter(geometry, density.density, labels, showWeekNumbers, weekHeader, weekdayNames, warning)
+            }
+            val bars by produceState(MonthBars.EMPTY, geometry, layouts, data, moreFormat, colors, compact, backgroundMeasurer, type) {
+                val result = if (layouts == null || data == null) {
+                    MonthBars.EMPTY
+                } else {
+                    withContext(Dispatchers.Default) {
+                        MonthBarsBuilder.build(geometry, density.density, layouts, data.occurrences, moreFormat, colors, compact, backgroundMeasurer, type)
+                    }
+                }
+                value = result
             }
             Box(Modifier.fillMaxSize().then(pageModifier(provider))) {
-                Canvas(Modifier.fillMaxSize()) { painter.draw(this, colors, today, selected, range.value, now, zone) }
-                MonthSemantics(painter, data, calendarNames, today, selected, now, zone, showWeekNumbers, onDayClick)
+                Canvas(Modifier.fillMaxSize()) { painter.draw(this, colors, today, selected, range.value, now, zone, bars) }
+                MonthSemantics(geometry, bars, data, calendarNames, today, selected, now, zone, showWeekNumbers, onDayClick)
             }
         }
     }
 }
 
-/** A node of the screen reader tree: a rectangle in pixels with a description and an optional tap. */
-internal class SemanticItem(val left: Int, val top: Int, val right: Int, val bottom: Int, val description: String, val onClick: (() -> Unit)? = null)
+/** A node of the screen reader tree: a rectangle in pixels with a description, an optional tap and its place in the reading order. */
+internal class SemanticItem(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val description: String,
+    val order: Float,
+    val onClick: (() -> Unit)? = null,
+)
 
-/** "Mittwoch, 9. Dezember, heute, ausgewählt, 3 Termine": the parts that exist, joined by commas. */
+/** "Heute, Mittwoch, 9. Dezember, ausgewählt, 3 Termine": the parts that exist, joined by commas ([header] already says "Heute" for today). */
 internal fun monthCellDescription(header: String, selectedText: String?, eventsText: String?): String =
     listOfNotNull(header, selectedText, eventsText).joinToString(", ")
 
 /**
- * The nodes for the screen reader over the canvas: a day cell (tap selects, opens the day view or the form like a finger),
- * a week number and every bar with the description of the week views. They carry no pointer handling of their own.
+ * The nodes for the screen reader over the canvas, week by week (m12): in each week the week number, the seven day cells
+ * (a tap selects, opens the day view or the form like a finger), then the bars of the week with the description of the week
+ * views. Bars carry no action: a single event of the month cannot be tapped (GE-05). The nodes carry no pointer handling.
  */
 @Composable
 private fun MonthSemantics(
-    painter: MonthPainter,
+    geometry: MonthGeometry,
+    bars: MonthBars,
     data: MonthData?,
     calendarNames: Map<CalendarId, String>,
     today: LocalDate,
@@ -143,7 +195,6 @@ private fun MonthSemantics(
     showWeekNumbers: Boolean,
     onDayClick: (LocalDate, MonthGeometry) -> Unit,
 ) {
-    val geometry = painter.geometry
     val resources = LocalContext.current.resources
     val weekdaysLong = stringArrayResource(R.array.calendar_weekdays_long).toList()
     val months = stringArrayResource(R.array.calendar_months_long).toList()
@@ -155,45 +206,51 @@ private fun MonthSemantics(
     val click by rememberUpdatedState(onDayClick)
     val counts = data?.eventCounts
 
-    val cells = remember(geometry, counts, today, selected, weekdaysLong, months, header, headerToday, selectedText, weekNumberText, showWeekNumbers) {
-        val items = ArrayList<SemanticItem>()
+    val cellRows = remember(geometry, counts, today, selected, weekdaysLong, months, header, headerToday, selectedText, weekNumberText, showWeekNumbers) {
         val cellW = geometry.cellWidth
         val rowH = geometry.rowHeight
-        for ((row, week) in geometry.grid.weeks.withIndex()) {
+        geometry.grid.weeks.mapIndexed { row, week ->
+            val items = ArrayList<SemanticItem>()
             val top = geometry.headerHeight + row * rowH
             if (showWeekNumbers) {
-                items += SemanticItem(0, top.toInt(), geometry.weekNumberWidth.toInt(), (top + rowH).toInt(), weekNumberText.format(week.isoWeek))
+                items += SemanticItem(0, top.toInt(), geometry.weekNumberWidth.toInt(), (top + rowH).toInt(), weekNumberText.formatDe(week.isoWeek), order = 0f)
             }
             for ((column, day) in week.days.withIndex()) {
                 val left = geometry.weekNumberWidth + column * cellW
                 val count = counts?.get(day) ?: 0
-                val spoken = (if (day == today) headerToday else header).format(weekdaysLong[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1])
+                val spoken = (if (day == today) headerToday else header).formatDe(weekdaysLong[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1])
                 val description = monthCellDescription(
                     spoken,
                     selectedText.takeIf { day == selected },
                     if (count > 0) resources.getQuantityString(R.plurals.calendar_cd_day_events, count, count) else null,
                 )
-                items += SemanticItem(left.toInt(), top.toInt(), (left + cellW).toInt(), (top + rowH).toInt(), description) { click(day, geometry) }
+                items += SemanticItem(left.toInt(), top.toInt(), (left + cellW).toInt(), (top + rowH).toInt(), description, order = 1f + column) { click(day, geometry) }
             }
+            items
         }
-        items
     }
-    val bars = remember(painter, calendarNames, now, zone, eventTexts) {
-        painter.bars.map { bar ->
+    val barRows = remember(bars, calendarNames, now, zone, eventTexts, geometry) {
+        val rows = List(geometry.grid.rows) { ArrayList<SemanticItem>() }
+        for ((index, bar) in bars.bars.withIndex()) {
             val occurrence = bar.occurrence
             val past = EventSpan.isPast(occurrence.time, now, zone)
             val description = eventTexts.describe(
                 occurrence.title, occurrence.time, occurrence.location, calendarNames[occurrence.calendarId],
                 occurrence.readOnly, occurrence.hasConflict, past, zone,
             )
-            SemanticItem(bar.left.toInt(), bar.top.toInt(), bar.right.toInt(), bar.bottom.toInt(), description)
+            val rect = bar.rect
+            rows[bar.row] += SemanticItem(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt(), description, order = 8f + index)
+        }
+        rows
+    }
+    for (row in cellRows.indices) {
+        Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true; traversalIndex = row.toFloat() }) {
+            SemanticLayer(cellRows[row] + barRows[row])
         }
     }
-    SemanticLayer(cells)
-    SemanticLayer(bars)
 }
 
-/** Empty nodes at fixed pixel rectangles, each with its description (and tap). */
+/** Empty nodes at fixed pixel rectangles, each with its description (and tap) and its place in the reading order. */
 @Composable
 private fun SemanticLayer(items: List<SemanticItem>) {
     Layout(
@@ -202,6 +259,7 @@ private fun SemanticLayer(items: List<SemanticItem>) {
                 Box(
                     Modifier.semantics {
                         contentDescription = item.description
+                        traversalIndex = item.order
                         item.onClick?.let { action ->
                             role = Role.Button
                             onClick {

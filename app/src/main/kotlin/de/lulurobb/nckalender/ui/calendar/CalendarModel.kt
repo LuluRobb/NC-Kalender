@@ -48,6 +48,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -172,6 +175,8 @@ class CalendarModel(
     /** The draft, event or bar to draw, null without one (GE-02, GE-03, GE-09). Separate from [state], it changes while dragging. */
     val selection: StateFlow<ActiveSelection?> get() = selectionPart.selection
 
+    private val mergedEffects: SharedFlow<GestureEffect> = merge(selectionPart.effects, browsePart.effects).shareIn(scope, SharingStarted.Eagerly)
+
     /** The optimistic times that the layout applies before the data arrives (9.7): for tests. */
     internal val pendingOverrides: StateFlow<Map<OccurrenceRef, EventTime>> get() = selectionPart.overrides
 
@@ -182,7 +187,7 @@ class CalendarModel(
      * The effects for the screen of calls without a pointer event: ending a selection by back, tab, background or a view
      * change can stop the auto-scroll or give a haptic. The route hands them to the gesture adapter.
      */
-    val gestureEffects: SharedFlow<GestureEffect> get() = selectionPart.effects
+    val gestureEffects: SharedFlow<GestureEffect> get() = mergedEffects
 
     /** The days that are dragged over in the month (GE-07), first and last day in order; null without a drag. */
     val dayRange: StateFlow<Pair<LocalDate, LocalDate>?> get() = browsePart.range
@@ -292,14 +297,17 @@ class CalendarModel(
     }
 
     /**
-     * Tap on "Heute" (GE-11): the period that contains today, or, when it is already there, nothing changes and
-     * the returned [TodayAction.SCROLL_TO_NOW] tells the view to scroll to the current time.
+     * Tap on "Heute" (GE-11): the period that contains today, or, when it is already there, nothing changes (in the month today
+     * becomes the selected day) and the returned [TodayAction.SCROLL_TO_NOW] tells the view to scroll to the current time.
      */
     fun onTodayClicked(): TodayAction {
         val current = mutableState.value
         val action = current.todayState.action
         if (action == TodayAction.GO_TO_TODAY) {
             applySelection(Periods.goToToday(current.period, selectedDay(current.mode), current.today, current.weekStart))
+        } else if (current.mode is CalendarMode.Month) {
+            // Today is shown in the month already: "Heute" selects it (there is no time axis to scroll).
+            selectDay(current.today)
         }
         return action
     }

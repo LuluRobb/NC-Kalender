@@ -23,11 +23,11 @@ fun formatCalendarTitle(
     weekFormat: String,
 ): CalendarTitleText {
     val main = if (title.spansTwoMonths) {
-        twoMonthsFormat.format(shortMonths[title.first.monthValue - 1], shortMonths[title.last.monthValue - 1], title.last.year)
+        twoMonthsFormat.formatDe(shortMonths[title.first.monthValue - 1], shortMonths[title.last.monthValue - 1], title.last.year)
     } else {
-        monthFormat.format(longMonths[title.first.monthValue - 1], title.first.year)
+        monthFormat.formatDe(longMonths[title.first.monthValue - 1], title.first.year)
     }
-    return CalendarTitleText(main, title.weekNumber?.let { weekFormat.format(it) })
+    return CalendarTitleText(main, title.weekNumber?.let { weekFormat.formatDe(it) })
 }
 
 /** The title texts of the top bar for [title] from the string resources. */

@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import de.lulurobb.nckalender.ui.theme.NcMotion
@@ -53,7 +54,8 @@ internal fun pagingTransition(initial: Period, target: Period, reducedMotion: Bo
  * [gestures] is the pointer input of the views (the gesture adapters). It sits on a box around the moving container, not
  * on the pages: a pointer input below the translated layer would measure the finger relative to the page that follows it,
  * so the swipe distance shrank with the offset it caused (a feedback loop). Here the positions are those of the page at
- * rest, and there is exactly one handler while two pages are in transition.
+ * rest, and there is exactly one handler while two pages are in transition. [onTransitionRunning] tells whether a transition is
+ * running, so the route can ignore touches meanwhile.
  */
 @Composable
 fun CalendarPager(
@@ -61,6 +63,7 @@ fun CalendarPager(
     modifier: Modifier = Modifier,
     dragOffset: () -> Float = { 0f },
     gestures: Modifier = Modifier,
+    onTransitionRunning: (Boolean) -> Unit = {},
     content: @Composable (Period) -> Unit,
 ) {
     val reduced = NcTheme.reducedMotion
@@ -70,6 +73,11 @@ fun CalendarPager(
             modifier = Modifier.fillMaxSize().graphicsLayer { translationX = dragOffset() },
             transitionSpec = { pagingTransition(initialState, targetState, reduced) },
             label = "calendar-page",
-        ) { page -> content(page) }
+        ) { page ->
+            // Reported while the pages slide or fade: the route takes no touch then (a tap would hit a page that is moving).
+            val running = transition.isRunning
+            LaunchedEffect(running) { onTransitionRunning(running) }
+            content(page)
+        }
     }
 }

@@ -31,13 +31,22 @@ class MonthData(
     /** The days with at least one event: tapping the selected one opens the day view (GE-06). */
     val daysWithEvents: Set<LocalDate> get() = eventCounts.keys
 
-    /** The bars and "+N" of every row for cells of [cellHeightDp] (the packing of `:viewlogic`, DESIGN 5.5). */
+    /**
+     * The bars and "+N" of every row for cells of [cellHeightDp] (the packing of `:viewlogic`, DESIGN 5.5). A cell lower than
+     * [COMPACT_ROW_DP] (landscape) has no room for a bar: it gets none, only "+N" with the number of all events of the day (m8).
+     */
     fun rowLayouts(cellHeightDp: Float): List<MonthWeekResult> {
+        if (cellHeightDp < COMPACT_ROW_DP) {
+            return grid.weeks.map { week -> MonthWeekResult(emptyList(), week.days.map { eventCounts[it] ?: 0 }, visibleRows = 0, totalRows = 0) }
+        }
         val maxRows = MonthWeekLayout.maxRowsFor(cellHeightDp)
         return grid.weeks.mapIndexed { index, week -> MonthWeekLayout.layout(weekBars[index], week.days, maxRows) }
     }
 
     companion object {
+        /** The height of a cell below which the month shows no bars (DESIGN 5.5, landscape, m8). */
+        const val COMPACT_ROW_DP = 46f
+
         /** Builds the data of [month] from the [occurrences] of its grid; floating and zoned times are read in [zone]. */
         fun build(month: YearMonth, weekStart: WeekStart, occurrences: List<Occurrence>, zone: ZoneId): MonthData {
             val grid = MonthGrid.of(month, weekStart)

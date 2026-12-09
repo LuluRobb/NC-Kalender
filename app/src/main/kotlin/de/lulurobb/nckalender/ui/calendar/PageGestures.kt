@@ -73,15 +73,18 @@ class MonthGestureController(
     /** Gives one input to the machine; true when the pointer event is claimed and must be consumed (swipe, long press and drag, tap). */
     fun dispatch(input: GestureInput, geometry: MonthGeometry): Boolean {
         val result = model.onMonthInput(input, geometry, densityPx())
-        for (effect in result.effects) {
-            when (effect) {
-                is GestureEffect.Haptic -> haptic(effect.kind)
-                is GestureEffect.SwipeProgress -> offset.follow(effect.dx)
-                is GestureEffect.OpenNewForm -> onOpenNewForm(effect.start, effect.end, effect.allDay)
-                else -> Unit
-            }
-        }
+        for (effect in result.effects) applyExternal(effect)
         return result.consume
+    }
+
+    /** Applies an effect of a call without a pointer event: a cancelled touch resets the swipe offset, a view change as well (m6). */
+    fun applyExternal(effect: GestureEffect) {
+        when (effect) {
+            is GestureEffect.Haptic -> haptic(effect.kind)
+            is GestureEffect.SwipeProgress -> offset.follow(effect.dx)
+            is GestureEffect.OpenNewForm -> onOpenNewForm(effect.start, effect.end, effect.allDay)
+            else -> Unit
+        }
     }
 
     /**
@@ -124,10 +127,13 @@ class DayGestureController(
     /** Gives one input to the machine; true when the pointer event is claimed (the swipe). */
     fun dispatch(input: GestureInput): Boolean {
         val result = model.onDayInput(input, densityPx())
-        for (effect in result.effects) {
-            if (effect is GestureEffect.SwipeProgress) offset.follow(effect.dx)
-        }
+        for (effect in result.effects) applyExternal(effect)
         return result.consume
+    }
+
+    /** Applies an effect of a call without a pointer event: the swipe offset goes back to zero (m6). */
+    fun applyExternal(effect: GestureEffect) {
+        if (effect is GestureEffect.SwipeProgress) offset.follow(effect.dx)
     }
 }
 

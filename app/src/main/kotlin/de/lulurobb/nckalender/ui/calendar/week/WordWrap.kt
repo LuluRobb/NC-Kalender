@@ -59,16 +59,29 @@ internal object WordWrap {
         return sb.toString()
     }
 
-    /** [text] if it fits in [limit], else its longest start that fits with the ellipsis, or the ellipsis alone. */
+    /**
+     * [text] if it fits in [limit], else its longest start that fits with the ellipsis, or the ellipsis alone. The start is cut
+     * at a boundary of a character as the user sees it ([GraphemeBoundaries]: never inside a surrogate pair, an emoji sequence or
+     * a letter with its accents) and found by bisection, so a long text needs about log2(n) measurements, not n.
+     */
     fun fit(text: String, limit: Float, measure: (String) -> Float): String {
         if (measure(text) <= limit) return text
-        var end = text.length
-        while (end > 0) {
-            val candidate = text.substring(0, end).trimEnd() + ELLIPSIS
-            if (measure(candidate) <= limit) return candidate
-            end--
+        val bounds = GraphemeBoundaries.of(text)
+        // bounds[k] is the end of the k-th prefix; the prefix of 0 characters is the ellipsis alone.
+        var low = 0
+        var high = bounds.size - 1
+        var best = 0
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val candidate = text.substring(0, bounds[mid]).trimEnd() + ELLIPSIS
+            if (measure(candidate) <= limit) {
+                best = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
         }
-        return ELLIPSIS
+        return if (best == 0) ELLIPSIS else text.substring(0, bounds[best]).trimEnd() + ELLIPSIS
     }
 
     /** The words, split at spaces; a hyphen ends a piece (the next piece follows without a space). */

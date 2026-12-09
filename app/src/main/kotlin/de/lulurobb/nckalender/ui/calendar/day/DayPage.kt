@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -54,10 +56,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.calendar.week.rememberEventTexts
+import de.lulurobb.nckalender.ui.calendar.week.rememberOpenEventLabel
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -124,9 +128,9 @@ private fun AgendaHead(day: LocalDate, isToday: Boolean, onBack: () -> Unit) {
     val weekdays = stringArrayResource(R.array.calendar_weekdays_long)
     val months = stringArrayResource(R.array.calendar_months_long)
     val weekday = weekdays[day.dayOfWeek.value - 1]
-    val date = stringResource(R.string.calendar_day_head_date).format(day.dayOfMonth, months[day.monthValue - 1])
+    val date = stringResource(R.string.calendar_day_head_date).formatDe(day.dayOfMonth, months[day.monthValue - 1])
     val spoken = stringResource(if (isToday) R.string.calendar_cd_day_today else R.string.calendar_cd_day_header)
-        .format(weekday, day.dayOfMonth, months[day.monthValue - 1])
+        .formatDe(weekday, day.dayOfMonth, months[day.monthValue - 1])
     val line = colors.sep
     Row(
         Modifier
@@ -192,7 +196,10 @@ private fun AgendaList(
     val detail by rememberUpdatedState(onOpenDetail)
 
     // The opening position: other days at the top, today with the marker about 72 dp from the top when it would be hidden.
-    var placed by remember(day) { mutableStateOf(false) }
+    // Saved with the page, so coming back from the detail view keeps the scroll position the user left (AN-19, m2).
+    var placed by rememberSaveable(day) { mutableStateOf(false) }
+    // The marker stands 72 dp below the top of the list: the item goes to the content padding (8 dp), so 64 dp less than the top (m3).
+    val markerOffsetPx = with(LocalDensity.current) { -(MARKER_FROM_TOP - 8.dp).toPx().toInt() }
     LaunchedEffect(day, placed) {
         if (placed) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() || agenda.items.isEmpty() }.first { it }
@@ -200,7 +207,7 @@ private fun AgendaList(
         if (day == today && marker >= 0) {
             val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == marker }
             val visibleEnd = listState.layoutInfo.viewportSize.height - bottomPaddingPx
-            if (info == null || info.offset + info.size > visibleEnd) listState.scrollToItem(max(0, marker - 1))
+            if (info == null || info.offset + info.size > visibleEnd) listState.scrollToItem(marker, markerOffsetPx)
         }
         placed = true
     }
@@ -210,7 +217,7 @@ private fun AgendaList(
         if (scrollToNowSignal == handled) return@LaunchedEffect
         handled = scrollToNowSignal
         val marker = nowIndexNow
-        if (marker >= 0) listState.animateScrollToItem(max(0, marker - 1))
+        if (marker >= 0) listState.animateScrollToItem(marker, markerOffsetPx)
     }
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding)) {
@@ -265,6 +272,9 @@ internal fun agendaKeys(items: List<AgendaItem>): List<String> {
 
 private const val CONFLICT_ICON = "conflict"
 
+/** The distance of the now marker from the top of the list after the first scroll (DESIGN 5.4). */
+private val MARKER_FROM_TOP = 72.dp
+
 /**
  * One row (DESIGN 5.4): neutral, at least 56 high, 16 at the sides, 8 above and below, 12 between the parts: the time column
  * of 56, the colour bar of 4 over the full height, the title (16/24, two lines at most, the warning symbol of 14 before it
@@ -272,6 +282,7 @@ private const val CONFLICT_ICON = "conflict"
  */
 @Composable
 private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: String, onClick: () -> Unit) {
+    val openLabel = rememberOpenEventLabel()
     val colors = NcTheme.colors
     val type = NcTheme.type
     val fade = if (row.isPast) 1f - colors.pastFade else 1f
@@ -282,7 +293,7 @@ private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: Strin
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .heightIn(min = 56.dp)
             // The colour bar covers the full height of the row without its padding, so it is drawn behind, not measured.
@@ -337,7 +348,7 @@ private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: Strin
 @Composable
 private fun NowMarker(time: String) {
     val colors = NcTheme.colors
-    val spoken = stringResource(R.string.calendar_cd_now_marker).format(time)
+    val spoken = stringResource(R.string.calendar_cd_now_marker).formatDe(time)
     val lineColor = colors.now
     Row(
         Modifier

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -21,7 +22,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.formatDe
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
@@ -91,11 +92,15 @@ internal fun SelectionLayer(
     val spoken by remember(selection, months, dateFormat, draftFormat, eventFormat, barFormat, draftTitle) {
         derivedStateOf { describeSelection(selection.value, draftTitle, draftFormat, eventFormat, barFormat, dateFormat, months) }
     }
+    // Read in composition: switching the exclusion on and off lays the canvas out again, so the system takes the new rectangle (m7).
+    val barSelected by remember(selection) { derivedStateOf { selection.value is ActiveSelection.Bar } }
     Box(modifier) {
-        SelectionCanvas(selection, geometry, draftColor, measurer, draftTitle, hintText, titleStyle, pillStyle, hintStyle, palette)
+        SelectionCanvas(selection, geometry, draftColor, barSelected, measurer, draftTitle, hintText, titleStyle, pillStyle, hintStyle, palette)
         spoken?.let { text ->
+            // A node of one pixel: its live region announces the changes, but it does not cover the blocks below, so a screen
+            // reader's touch exploration still reaches them (m12).
             Box(
-                Modifier.fillMaxSize().semantics {
+                Modifier.size(1.dp).semantics {
                     liveRegion = LiveRegionMode.Polite
                     stateDescription = text.state
                     contentDescription = text.title
@@ -120,17 +125,17 @@ internal fun describeSelection(
 ): SelectionSpeech? = when (selection) {
     null -> null
     is ActiveSelection.Draft ->
-        SelectionSpeech(draftTitle, draftFormat.format(WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)))
+        SelectionSpeech(draftTitle, draftFormat.formatDe(WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)))
     is ActiveSelection.Event -> SelectionSpeech(
         selection.occurrence.title,
-        eventFormat.format(selection.occurrence.title, WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)),
+        eventFormat.formatDe(selection.occurrence.title, WeekTimeText.minute(selection.startMinute), WeekTimeText.minute(selection.endMinute)),
     )
     is ActiveSelection.Bar -> SelectionSpeech(
         selection.occurrence.title,
-        barFormat.format(
+        barFormat.formatDe(
             selection.occurrence.title,
-            dateFormat.format(selection.firstDay.dayOfMonth, months[selection.firstDay.monthValue - 1]),
-            dateFormat.format(selection.lastDay.dayOfMonth, months[selection.lastDay.monthValue - 1]),
+            dateFormat.formatDe(selection.firstDay.dayOfMonth, months[selection.firstDay.monthValue - 1]),
+            dateFormat.formatDe(selection.lastDay.dayOfMonth, months[selection.lastDay.monthValue - 1]),
         ),
     )
 }
@@ -140,6 +145,7 @@ private fun SelectionCanvas(
     selection: State<ActiveSelection?>,
     geometry: () -> GridGeometry,
     draftColor: Int,
+    barSelected: Boolean,
     measurer: TextMeasurer,
     draftTitle: String,
     hintText: String,
@@ -149,18 +155,17 @@ private fun SelectionCanvas(
     palette: SelectionPalette,
 ) {
     val lines = remember { LineCache() }
-    val reach = with(LocalDensity.current) { HANDLE_REACH.toPx() }
-    Canvas(
-        Modifier.fillMaxSize().systemGestureExclusion { _ ->
-            // The handles of a selected bar sit at its ends, so near the screen edge: the back gesture must not take them (A9).
-            val bar = selection.value as? ActiveSelection.Bar ?: return@systemGestureExclusion Rect.Zero
+    // The handles of a selected bar sit at the ends of the bar, near the screen edge: the back gesture must not take them (A9). The
+    // whole all-day strip is excluded while a bar is selected (the strip is at most 200 dp high), whatever the bar does (m7).
+    val exclusion = if (barSelected) {
+        Modifier.systemGestureExclusion { coordinates ->
             val g = geometry()
-            val first = ChronoDays.between(g.days.first(), bar.firstDay).coerceIn(0, g.columnCount - 1)
-            val last = ChronoDays.between(g.days.first(), bar.lastDay).coerceIn(0, g.columnCount - 1)
-            val r = g.barRect(first, last, bar.row)
-            Rect(r.left - reach, r.top - reach, r.right + reach, r.bottom + reach)
-        },
-    ) {
+            Rect(0f, g.metrics.headerHeight, coordinates.size.width.toFloat(), g.gridTop)
+        }
+    } else {
+        Modifier
+    }
+    Canvas(Modifier.fillMaxSize().then(exclusion)) {
         val current = selection.value ?: return@Canvas
         val g = geometry()
         val d = density
@@ -232,9 +237,6 @@ private class LineCache {
         return value
     }
 }
-
-/** Reach of the touch area around a handle, 22 dp (the hit area of 44). */
-private val HANDLE_REACH = 22.dp
 
 private object ChronoDays {
     fun between(from: java.time.LocalDate, to: java.time.LocalDate): Int = java.time.temporal.ChronoUnit.DAYS.between(from, to).toInt()

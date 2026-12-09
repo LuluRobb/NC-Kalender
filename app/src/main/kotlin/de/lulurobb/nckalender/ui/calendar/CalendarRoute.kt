@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -30,7 +31,9 @@ import de.lulurobb.nckalender.state.CalendarMode
 import de.lulurobb.nckalender.state.SelectionHandler
 import de.lulurobb.nckalender.state.SyncHint
 import de.lulurobb.nckalender.ui.calendar.day.DayPage
-import de.lulurobb.nckalender.ui.calendar.month.MonthPage
+import de.lulurobb.nckalender.ui.calendar.month.MonthLabels
+import de.lulurobb.nckalender.ui.calendar.month.MonthPageContent
+import de.lulurobb.nckalender.ui.calendar.month.rememberMonthLabels
 import de.lulurobb.nckalender.ui.calendar.week.TimeAxisState
 import de.lulurobb.nckalender.ui.calendar.week.SelectionLayer
 import de.lulurobb.nckalender.ui.calendar.week.WeekGestureController
@@ -41,18 +44,23 @@ import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.viewlogic.gesture.ActiveSelection
 import de.lulurobb.nckalender.viewlogic.gesture.EndReason
+import de.lulurobb.nckalender.viewlogic.gesture.GestureEffect
 import de.lulurobb.nckalender.viewlogic.grid.BarPlacement
 import de.lulurobb.nckalender.viewlogic.grid.GridBar
 import de.lulurobb.nckalender.viewlogic.grid.GridEvent
 import de.lulurobb.nckalender.viewlogic.grid.GridGeometry
+import de.lulurobb.nckalender.viewlogic.grid.GridMetrics
+import de.lulurobb.nckalender.viewlogic.grid.WeekGridLayout
 import de.lulurobb.nckalender.viewlogic.grid.LanePlacement
 import de.lulurobb.nckalender.viewlogic.month.MonthGeometry
+import de.lulurobb.nckalender.viewlogic.period.MonthGrid
 import de.lulurobb.nckalender.viewlogic.period.NewEventTimes
 import de.lulurobb.nckalender.viewlogic.period.Period
 import de.lulurobb.nckalender.viewlogic.period.TodayAction
 import java.time.LocalDate
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 
 /**
@@ -104,6 +112,9 @@ fun CalendarRoute(
     val insetNow by rememberUpdatedState(maxOf(barHeightPx, navigationInset))
     val host = remember { PageHost() }
     val periodNow by rememberUpdatedState(state.period)
+    // While the pages slide (300 ms) a touch would hit the geometry of the new page on the moving old one: no input then (m5).
+    var pagerBusy by remember { mutableStateOf(false) }
+    val busyNow by rememberUpdatedState(pagerBusy)
     val controller = remember(model, axis) {
         WeekGestureController(
             model = model,
@@ -126,6 +137,8 @@ fun CalendarRoute(
     }
     val dayController = remember(model) { DayGestureController(model, densityPx = { densityNow }) }
     val monthRange = model.dayRange.collectAsState()
+    // The day numbers and weekday names are measured once for all month pages (m10).
+    val monthLabels = rememberMonthLabels()
     var dayScrollTick by remember { mutableIntStateOf(0) }
 
     val selectionHandler by rememberUpdatedState(onSelectionHandler)
@@ -133,15 +146,28 @@ fun CalendarRoute(
     // Leaving the route unregisters the model: a handler of a view that is gone must not be asked to end a selection (A10).
     DisposableEffect(model) { onDispose { selectionHandler(null) } }
     // Effects of calls without a pointer event (ending a selection by back, a tab or the background, 9.7): the adapter applies them.
-    LaunchedEffect(model, controller) { model.gestureEffects.collect { controller.applyExternal(it) } }
+    LaunchedEffect(model, controller, monthController, dayController) {
+        model.gestureEffects.collect {
+            controller.applyExternal(it)
+            monthController.applyExternal(it)
+            dayController.applyExternal(it)
+        }
+    }
+    // A change of the view ends every swipe in progress: no adapter keeps an offset of the view that is gone (m6).
+    LaunchedEffect(state.period) {
+        val reset = GestureEffect.SwipeProgress(0f)
+        controller.applyExternal(reset)
+        monthController.applyExternal(reset)
+        dayController.applyExternal(reset)
+    }
 
     // One handler per kind of view, outside the moving container: only the adapter of the shown view takes a touch (A2, A7).
     val gestures = Modifier
-        .timeGridGestures(controller, enabled = { periodNow.isWeekType() && host.week != null }) { checkNotNull(host.week)() }
-        .touchGestures(monthController, monthController.longPressMs, enabled = { periodNow is Period.Month && host.month != null }) { input ->
-            monthController.dispatch(input, checkNotNull(host.month)())
+        .timeGridGestures(controller, enabled = { !busyNow && periodNow.isWeekType() && host.hasWeek() }) { host.weekGeometry() }
+        .touchGestures(monthController, monthController.longPressMs, enabled = { !busyNow && periodNow is Period.Month && host.hasMonth() }) { input ->
+            monthController.dispatch(input, host.monthGeometry())
         }
-        .touchGestures(dayController, 0L, enabled = { periodNow is Period.Day }) { input -> dayController.dispatch(input) }
+        .touchGestures(dayController, 0L, enabled = { !busyNow && periodNow is Period.Day }) { input -> dayController.dispatch(input) }
 
     CalendarScreen(
         title = calendarTitleText(state.title),
@@ -159,7 +185,13 @@ fun CalendarRoute(
                 }
             }
         },
-        onSelectView = { model.selectView(CalendarView.entries[it]) },
+        onSelectView = { index ->
+            val view = CalendarView.entries[index]
+            val before = state.period
+            model.selectView(view)
+            // From the month or the day list to a week view the time axis starts at the current time (AN-07, DESIGN 5.4).
+            if ((before is Period.Month || before is Period.Day) && view != CalendarView.MONTH) axis.focusOn(nowMinute)
+        },
         onSyncHint = onSyncHint,
         onAdd = { model.endSelectionThen(EndReason.OTHER_EVENT) { onAdd(model.plusButtonTimes()) } },
         bottomBarHeight = bottomBarHeight,
@@ -168,6 +200,7 @@ fun CalendarRoute(
         CalendarPager(
             period = state.period,
             gestures = gestures,
+            onTransitionRunning = { pagerBusy = it },
             dragOffset = {
                 when (state.period) {
                     is Period.Month -> monthController.swipeOffset
@@ -194,6 +227,7 @@ fun CalendarRoute(
                 monthController = monthController,
                 dayController = dayController,
                 monthRange = monthRange,
+                monthLabels = monthLabels,
                 dayScrollTick = dayScrollTick,
                 model = model,
                 selection = selection,
@@ -222,6 +256,33 @@ fun CalendarRoute(
 internal class PageHost {
     var week: (() -> GridGeometry)? = null
     var month: (() -> MonthGeometry)? = null
+    private var lastWeek: GridGeometry? = null
+    private var lastMonth: MonthGeometry? = null
+
+    fun hasWeek(): Boolean = week != null
+    fun hasMonth(): Boolean = month != null
+
+    /**
+     * The geometry of the shown week page; when the page has gone (it left during a touch) the last one, so the handler, and the
+     * `Cancel` in its `finally`, never throw (M2). Without any page ever: an empty one.
+     */
+    fun weekGeometry(): GridGeometry {
+        val current = week?.invoke()
+        if (current != null) lastWeek = current
+        return current ?: lastWeek ?: EMPTY_WEEK
+    }
+
+    /** The same for the month page. */
+    fun monthGeometry(): MonthGeometry {
+        val current = month?.invoke()
+        if (current != null) lastMonth = current
+        return current ?: lastMonth ?: EMPTY_MONTH
+    }
+
+    private companion object {
+        val EMPTY_WEEK = GridGeometry(WeekGridLayout(listOf(LocalDate.of(2000, 1, 3)), emptyList(), emptyList(), 0), GridMetrics.fromDensity(1f), 1f, 1f, 60f, 0f)
+        val EMPTY_MONTH = MonthGeometry(MonthGrid.of(YearMonth.of(2000, 1), WeekStart.MONDAY), 1f, 1f, 0f, 0f)
+    }
 }
 
 private fun Period.isWeekType(): Boolean = this is Period.WorkWeek || this is Period.Week
@@ -274,6 +335,7 @@ private fun CalendarPage(
     monthController: MonthGestureController,
     dayController: DayGestureController,
     monthRange: androidx.compose.runtime.State<Pair<LocalDate, LocalDate>?>,
+    monthLabels: MonthLabels,
     dayScrollTick: Int,
     model: CalendarModel,
     selection: androidx.compose.runtime.State<ActiveSelection?>,
@@ -315,7 +377,7 @@ private fun CalendarPage(
                 SelectionLayer(selection, geometry, draftColor, Modifier.fillMaxSize())
             },
         )
-        is Period.Month -> MonthPage(
+        is Period.Month -> MonthPageContent(
             month = period.month,
             weekStart = weekStart,
             showWeekNumbers = showWeekNumbers,
@@ -327,6 +389,7 @@ private fun CalendarPage(
             calendarNames = calendarNames,
             // The month grid ends above the navigation bar; the plus button floats over the last row like in the click-dummy.
             bottomPadding = bottomBarHeight,
+            labels = monthLabels,
             onDayClick = { day, geometry -> monthController.activate(day, geometry) },
             pageModifier = { geometry ->
                 DisposableEffect(geometry, isCurrent) {
@@ -350,8 +413,8 @@ private fun CalendarPage(
     }
 }
 
-/** The plus button (56) and its distance to the bar (16) and to the content (16): empty space below the hours (AN-07). */
-private val PLUS_BUTTON_SPACE = 72.dp
+/** The plus button (56) and its distance to the bar (16) and to the content (16): 88 dp of empty space below the hours (AN-07). */
+internal val PLUS_BUTTON_SPACE = 88.dp
 
 /**
  * "Serientermin ändern" (WH-05, DESIGN 5.9 / dummy `askScope`): which events of the series are changed. Only the scopes

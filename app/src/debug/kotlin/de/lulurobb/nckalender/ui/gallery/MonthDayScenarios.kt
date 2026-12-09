@@ -32,6 +32,7 @@ import de.lulurobb.nckalender.ui.calendar.CalendarModel
 import de.lulurobb.nckalender.ui.calendar.CalendarPager
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
 import de.lulurobb.nckalender.ui.calendar.CalendarScreen
+import de.lulurobb.nckalender.ui.calendar.PLUS_BUTTON_SPACE
 import de.lulurobb.nckalender.ui.calendar.calendarTitleText
 import de.lulurobb.nckalender.ui.calendar.day.DayPage
 import de.lulurobb.nckalender.ui.calendar.month.MonthData
@@ -202,7 +203,7 @@ private fun DayScenario(day: LocalDate, occurrences: List<Occurrence>) {
                     now = FakeWeek.now,
                     zone = FakeWeek.zone,
                     calendarNames = emptyMap(),
-                    bottomPadding = bottomBarHeight() + 72.dp,
+                    bottomPadding = bottomBarHeight() + PLUS_BUTTON_SPACE,
                     onBack = {},
                     onOpenDetail = {},
                 )
