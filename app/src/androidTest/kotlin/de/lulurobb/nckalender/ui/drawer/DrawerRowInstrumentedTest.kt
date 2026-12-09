@@ -57,7 +57,7 @@ class DrawerRowInstrumentedTest {
         scope.cancel()
     }
 
-    private fun show() {
+    private fun show(kind: CalendarKind = CalendarKind.OWN, readOnly: Boolean = false) {
         platform.calendars.value = listOf(
             CalendarInfo(
                 id = CalendarId(1),
@@ -65,10 +65,10 @@ class DrawerRowInstrumentedTest {
                 color = 0xFF2D6FD6.toInt(),
                 serverColor = 0xFF2D6FD6.toInt(),
                 colorOverride = null,
-                kind = CalendarKind.OWN,
-                shareKind = ShareKind.NONE,
+                kind = kind,
+                shareKind = if (kind == CalendarKind.SHARED) ShareKind.USER else ShareKind.NONE,
                 ownerName = null,
-                rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
+                rights = CalendarRights(canCreate = !readOnly, canModify = !readOnly, canDelete = !readOnly),
                 components = setOf(ComponentType.VEVENT),
                 hidden = false,
                 order = 1,
@@ -117,6 +117,28 @@ class DrawerRowInstrumentedTest {
         edit.assertHasClickAction()
         // A button of its own: it carries no switch state of the row.
         edit.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+    }
+
+    @Test
+    fun aReadOnlyRowAnnouncesItsHintWithTheToggle() {
+        show(CalendarKind.SHARED, readOnly = true)
+        val label = context.getString(R.string.drawer_visible_cd, name) + ", " + context.getString(R.string.drawer_read_only)
+        val row = rule.onNodeWithContentDescription(label)
+        row.assertIsOn()
+        row.performClick()
+        rule.waitForIdle()
+        assertEquals(true, isHidden())
+        row.assertIsOff()
+        // The hint is part of the toggle announcement, not a node of its own.
+        rule.onAllNodesWithText(context.getString(R.string.drawer_read_only)).assertCountEquals(0)
+    }
+
+    @Test
+    fun aSubscriptionRowAnnouncesItsHintWithTheToggle() {
+        show(CalendarKind.SUBSCRIPTION, readOnly = true)
+        val label = context.getString(R.string.drawer_visible_cd, name) + ", " + context.getString(R.string.drawer_subscription)
+        rule.onNodeWithContentDescription(label).assertIsOn()
+        rule.onAllNodesWithContentDescription(context.getString(R.string.drawer_visible_cd, name)).assertCountEquals(0)
     }
 
     @Test
