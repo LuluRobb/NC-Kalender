@@ -52,6 +52,9 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The token is not needed after the checkout and stays out of .git/config.
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -91,8 +94,18 @@ jobs:
       version: ${{ steps.apk.outputs.version }}
       apk_name: ${{ steps.apk.outputs.name }}
     steps:
+      - name: Check pinned fingerprint
+        run: |
+          if ! printf '%s' "$DEV_CERT_SHA256" | grep -Eq '^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$'; then
+            echo "::error::DEV_CERT_SHA256 in .github/workflows/dev.yml is not filled in yet. Enter the SHA-256 fingerprint of the dev certificate (32 hex pairs separated by colons)."
+            exit 1
+          fi
+
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The token is not needed after the checkout and stays out of .git/config.
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -101,6 +114,7 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
+        id: sdk
         uses: ./.github/actions/setup-android-sdk
 
       - name: Set up Gradle
@@ -109,18 +123,13 @@ jobs:
           # Open-source cache on GitHub Actions cache, not the commercial default.
           cache-provider: basic
 
-      - name: Check pinned fingerprint
-        run: |
-          if ! printf '%s' "$DEV_CERT_SHA256" | grep -Eq '^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$'; then
-            echo "::error::DEV_CERT_SHA256 in .github/workflows/dev.yml is not filled in yet. Enter the SHA-256 fingerprint of the dev certificate (32 hex pairs separated by colons)."
-            exit 1
-          fi
-
       - name: Provide signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.NCK_DEV_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.NCK_DEV_KEYSTORE_PASSWORD }}
         run: |
+          # The key file is readable for the runner user only.
+          umask 077
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::error::Secret NCK_DEV_KEYSTORE_BASE64 is missing"
             exit 1
@@ -143,6 +152,9 @@ jobs:
           NCK_DEV_KEY_PASSWORD: ${{ secrets.NCK_DEV_KEYSTORE_PASSWORD }}
           # Makes missing dev signing values fatal in Gradle: no fallback to the debug key.
           NCK_REQUIRE_DEV_SIGNING: "true"
+          # versionCode = run number of THIS workflow. Never rename, delete and re-add, or recreate
+          # this workflow file: the run number would start at 1 again, and Android refuses to
+          # install an app with a lower versionCode over a higher one (update check, installs).
           NCK_BUILD_NUMBER: ${{ github.run_number }}
         run: ./gradlew :app:assembleDev
 
@@ -151,8 +163,14 @@ jobs:
         run: rm -f "$RUNNER_TEMP/dev.jks"
 
       - name: Verify signature
+        env:
+          BUILD_TOOLS_DIR: ${{ steps.sdk.outputs.build-tools-dir }}
         run: |
-          build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          build_tools="$BUILD_TOOLS_DIR"
+          if [ -z "$build_tools" ] || [ ! -d "$build_tools" ]; then
+            echo "::error::The SDK setup step did not provide a build tools directory"
+            exit 1
+          fi
           certs=$("$build_tools/apksigner" verify --print-certs app/build/outputs/apk/dev/app-dev.apk)
           printf '%s\n' "$certs"
           if printf '%s\n' "$certs" | grep -q "CN=Android Debug"; then
@@ -171,10 +189,15 @@ jobs:
       - name: Check version and name APK
         id: apk
         env:
+          BUILD_TOOLS_DIR: ${{ steps.sdk.outputs.build-tools-dir }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           apk=app/build/outputs/apk/dev/app-dev.apk
-          build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          build_tools="$BUILD_TOOLS_DIR"
+          if [ -z "$build_tools" ] || [ ! -d "$build_tools" ]; then
+            echo "::error::The SDK setup step did not provide a build tools directory"
+            exit 1
+          fi
           badging=$("$build_tools/aapt2" dump badging "$apk")
           package=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
           version=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")

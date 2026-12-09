@@ -6,10 +6,19 @@
 name: Set up Android SDK
 description: Installs the Android platform and build tools of compileSdk and accepts the SDK licenses.
 
+outputs:
+  build-tools-dir:
+    description: >-
+      Directory of the build tools with apksigner and aapt2: the version of compileSdk when
+      it is there, otherwise the highest stable version (release candidates are skipped).
+      Empty when no build tools were found.
+    value: ${{ steps.sdk.outputs.build-tools-dir }}
+
 runs:
   using: composite
   steps:
     - name: Install platform and build tools
+      id: sdk
       shell: bash
       run: |
         set -euo pipefail
@@ -71,3 +80,27 @@ runs:
         if ! install_package "build-tools;$compile_sdk.0.0"; then
           echo "::warning::build-tools;$compile_sdk.0.0 could not be installed, the Android Gradle Plugin picks its own build tools"
         fi
+
+        # Build tools for apksigner and aapt2 (used by the release workflows): the version of
+        # compileSdk if it is complete, else the highest stable one. Names with a suffix such as
+        # 37.0.0-rc1 are skipped. The directory is handed on as an output, so the workflows do
+        # not have to guess it with ls.
+        has_tools() {
+          [ -f "$1/apksigner" ] && [ -f "$1/aapt2" ]
+        }
+        tools_dir="$sdk/build-tools/$compile_sdk.0.0"
+        if ! has_tools "$tools_dir"; then
+          tools_dir=""
+          for name in $(ls "$sdk/build-tools" 2>/dev/null | sed -n '/^[0-9][0-9]*\(\.[0-9][0-9]*\)*$/p' | sort -V -r); do
+            if has_tools "$sdk/build-tools/$name"; then
+              tools_dir="$sdk/build-tools/$name"
+              break
+            fi
+          done
+        fi
+        if [ -z "$tools_dir" ]; then
+          echo "::warning::No build tools with apksigner and aapt2 found in $sdk/build-tools"
+        else
+          echo "Build tools: $tools_dir"
+        fi
+        echo "build-tools-dir=$tools_dir" >> "$GITHUB_OUTPUT"
