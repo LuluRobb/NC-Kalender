@@ -112,7 +112,7 @@ internal object SharingScenarios {
                 openCalendarSettings(holidays.id)
             }
         },
-        Scenario("calendar-settings-system", "Teilen und Abonnements", "Kalender-Einstellungen: Geburtstage (eigener Kalender nur lesen)") {
+        Scenario("calendar-settings-system", "Teilen und Abonnements", "Kalender-Einstellungen: Systemkalender Geburtstage (eigener Kalender nur lesen, kein Abschnitt Farbe)") {
             SharingHost { _, _ -> openCalendarSettings(birthdays.id) }
         },
         Scenario("subscription-remove-confirm", "Teilen und Abonnements", "Abonnement entfernen?") {

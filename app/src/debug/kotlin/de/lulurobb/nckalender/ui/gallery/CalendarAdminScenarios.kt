@@ -11,9 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.CalendarId
-import de.lulurobb.nckalender.model.CalendarKind
-import de.lulurobb.nckalender.model.CalendarRights
-import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.FakeAppPlatform
@@ -55,20 +52,6 @@ internal object CalendarAdminScenarios {
                 openCalendarSettings(CalendarId(5))
             }
         },
-        Scenario("calendar-settings-system", "Kalenderverwaltung", "Kalender-Einstellungen: Systemkalender ohne Schreibrechte (kein Abschnitt Farbe)") {
-            AdminHost(prepare = {
-                calendars.value = calendars.value.map {
-                    if (it.id == CalendarId(5)) {
-                        it.copy(
-                            displayName = "Geburtstage", kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
-                            rights = CalendarRights(canCreate = false, canModify = false, canDelete = false),
-                        )
-                    } else {
-                        it
-                    }
-                }
-            }) { _ -> openCalendarSettings(CalendarId(5)) }
-        },
         Scenario("calendar-new", "Kalenderverwaltung", "Neuer Kalender (Vollbilddialog)") {
             AdminHost { _ -> openNewCalendar() }
         },
@@ -97,7 +80,7 @@ internal object CalendarAdminScenarios {
 }
 
 /** A server colour that is not part of the palette (the circle "Eigene Farbe" is the selected one). */
-private const val CUSTOM_DEMO_COLOR: Int = 0xFFD6336C.toInt()
+private const val CUSTOM_DEMO_COLOR: Int = 0xFF91D697.toInt()
 
 /** The server gives calendar [id] the colour [argb] (the shown colour follows). */
 private fun FakeAppPlatform.setServerColorOf(id: CalendarId, argb: Int) {
