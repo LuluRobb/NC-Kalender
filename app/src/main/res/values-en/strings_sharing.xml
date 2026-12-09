@@ -36,7 +36,7 @@
     <string name="subremove_title">Remove subscription?</string>
     <string name="subremove_text">“%1$s” will be removed in Nextcloud, including in the web calendar. The events disappear from this device.</string>
     <string name="subremove_confirm">Remove</string>
-    <string name="addsub_title">Add subscription</string>
+    <string name="addsub_title">New subscription</string>
     <string name="addsub_add">Add</string>
     <string name="addsub_address">Address</string>
     <string name="addsub_address_placeholder">https or webcal address of the ICS file</string>

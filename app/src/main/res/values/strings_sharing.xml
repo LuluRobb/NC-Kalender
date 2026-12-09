@@ -38,7 +38,7 @@
     <string name="subremove_title">Abonnement entfernen?</string>
     <string name="subremove_text">„%1$s“ wird in Nextcloud entfernt, auch im Webkalender. Die Termine verschwinden von diesem Gerät.</string>
     <string name="subremove_confirm">Entfernen</string>
-    <string name="addsub_title">Abonnement hinzufügen</string>
+    <string name="addsub_title">Neues Abonnement</string>
     <string name="addsub_add">Hinzufügen</string>
     <string name="addsub_address">Adresse</string>
     <string name="addsub_address_placeholder">https- oder webcal-Adresse der ICS-Datei</string>
