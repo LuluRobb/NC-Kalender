@@ -36,4 +36,5 @@ rootProject.name = "nc-kalender"
 // :remote    - pure Kotlin: OkHttp clients for Nextcloud (CalDAV, Login Flow v2, OCS) and GitHub releases
 // :viewlogic - pure Kotlin: periods, layout of the calendar views, gesture state machine
 // :model     - pure Kotlin: shared data types, no logic, no dependencies
-include(":app", ":platform", ":core", ":store", ":ical", ":remote", ":viewlogic", ":model")
+// :servercheck - JVM only: live checks against a real Nextcloud test server, run by task serverCheck, never by test
+include(":app", ":platform", ":core", ":store", ":ical", ":remote", ":viewlogic", ":model", ":servercheck")

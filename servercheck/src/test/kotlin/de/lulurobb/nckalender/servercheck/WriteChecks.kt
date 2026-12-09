@@ -1,0 +1,633 @@
+package de.lulurobb.nckalender.servercheck
+
+import de.lulurobb.nckalender.ical.event.EditResult
+import de.lulurobb.nckalender.ical.event.EventEditor
+import de.lulurobb.nckalender.ical.event.EventReader
+import de.lulurobb.nckalender.ical.event.NewEventBuilder
+import de.lulurobb.nckalender.ical.recur.TimeWindow
+import de.lulurobb.nckalender.ical.text.IcsEquivalence
+import de.lulurobb.nckalender.ical.text.IcsParser
+import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
+import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
+import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.EventFields
+import de.lulurobb.nckalender.model.event.Frequency
+import de.lulurobb.nckalender.model.event.RecurrenceChoice
+import de.lulurobb.nckalender.model.event.RecurrenceEnd
+import de.lulurobb.nckalender.model.event.RecurrenceSpec
+import de.lulurobb.nckalender.model.event.ReminderSpec
+import de.lulurobb.nckalender.model.event.SeriesScope
+import de.lulurobb.nckalender.remote.dav.DeleteOutcome
+import de.lulurobb.nckalender.remote.dav.Precondition
+import de.lulurobb.nckalender.remote.dav.PutOutcome
+import de.lulurobb.nckalender.remote.dav.RemoteCalendar
+import de.lulurobb.nckalender.servercheck.Xml.all
+import de.lulurobb.nckalender.servercheck.Xml.first
+import de.lulurobb.nckalender.servercheck.Xml.kids
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.MethodOrderer
+import org.junit.jupiter.api.Order
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestMethodOrder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * Part b: write checks, only with allowWrite=true. Everything happens inside one calendar the suite creates itself
+ * (nck-check-<timestamp>); it is deleted at the end and, as a safety net, after the last test even when checks failed.
+ * Requests the app does not have yet are small helpers in this file (candidate for :remote).
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation::class)
+class WriteChecks {
+
+    private val zone: ZoneId = ZoneId.of("Europe/Berlin")
+    private val resolver = TimeZoneResolver(WindowsZoneMapper.NONE)
+    private val reader = EventReader(resolver)
+    private val editor = EventEditor(resolver)
+    private val builder = NewEventBuilder()
+    private val now: Instant = Instant.now()
+
+    private val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+    private val slug = "nck-check-$stamp"
+    private var calName = slug
+    private lateinit var calHref: String
+    private var calCreated = false
+    private var calDeleted = false
+
+    private var subHref: String? = null
+    private var token0: String = ""
+    private var token1: String = ""
+
+    private var eventHref = ""
+    private var eventEtag = ""
+    private var eventIcs = ""
+
+    private var recurringHref = ""
+    private var schedulingUid: String? = null
+    private var storedSeries = ""
+
+    private var shareStage = "ro"
+    private var lastInviteAnswer: Resp? = null
+    private var lastInviteBody: String = ""
+
+    private fun s1() = Env.session1.prepare()
+    private fun s2() = Env.session2.prepare()
+
+    private fun begin() {
+        Env.requireWrite()
+        s2()
+        s1()
+    }
+
+    private fun needCalendar() {
+        if (!calCreated || calDeleted) skip("Testkalender fehlt (Schritt b1 nicht erfolgreich)")
+    }
+
+    private fun record(id: String, method: String, path: String, body: String?, answer: Resp, bodyFilter: ((String) -> String)? = null) =
+        Env.recorder.record(id, method, path, body, answer, bodyFilter = bodyFilter)
+
+    // ---------------------------------------------------------------- b1 to b8: calendar, events, sync
+
+    @Test
+    @Order(1)
+    fun `b1 mkcalendar`() = step("b1", "MKCALENDAR") {
+        begin()
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><c:mkcalendar xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:ic=\"http://apple.com/ns/ical/\"><d:set><d:prop>" +
+            "<d:displayname>$slug</d:displayname><ic:calendar-color>#3366CC</ic:calendar-color>" +
+            "<c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>"
+        calHref = s1().calendarPath(slug)
+        val a = s1().raw.call("MKCALENDAR", calHref, body)
+        record("b1-mkcalendar", "MKCALENDAR", calHref, body, a)
+        expect(a.status == 201, "HTTP ${a.status}")
+        calCreated = true
+        add("Kalender $slug angelegt")
+    }
+
+    @Test
+    @Order(2)
+    fun `b2 proppatch name and colour`() = step("b2", "PROPPATCH Name und Farbe") {
+        begin(); needCalendar()
+        val newName = "$slug (umbenannt)"
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propertyupdate xmlns:d=\"DAV:\" xmlns:ic=\"http://apple.com/ns/ical/\"><d:set><d:prop>" +
+            "<d:displayname>$newName</d:displayname><ic:calendar-color>#FF8800</ic:calendar-color></d:prop></d:set></d:propertyupdate>"
+        val a = s1().raw.call("PROPPATCH", calHref, body)
+        record("b2-proppatch", "PROPPATCH", calHref, body, a)
+        expect(a.status == 207, "HTTP ${a.status}")
+        val bad = Xml.parse(a.body).all(Ns.DAV, "status").filter { !it.textContent.contains("200") }
+        expect(bad.isEmpty(), "PROPPATCH nicht ueberall 200")
+        calName = newName
+        val cal = ownCalendar()
+        expect(cal.displayName == newName, "Name nach PROPPATCH nicht wie gesetzt")
+        expect(cal.colorRgb?.and(0xFFFFFF) == 0xFF8800, "Farbe nach PROPPATCH nicht wie gesetzt")
+        add("Name und Farbe gesetzt und mit dem App-Parser zurueckgelesen")
+        val delta = runBlocking { s1().dav.syncCollection(calHref, null) }.need("sync-collection")
+        token0 = delta.newToken
+        add("Ausgangs-Sync-Token (leerer Kalender, ${delta.changed.size} Objekte)")
+    }
+
+    private fun ownCalendar(): RemoteCalendar {
+        val listing = runBlocking { s1().dav.calendars(s1().home) }.need("calendars")
+        return listing.calendars.firstOrNull { it.href.trimEnd('/') == calHref.trimEnd('/') }
+            ?: throw ServerCheckError("Testkalender nicht in der Kalenderliste")
+    }
+
+    private fun singleFields(title: String, start: Instant) = EventFields(
+        title, EventTime.Timed(start, start.plus(1, ChronoUnit.HOURS), zone.id), CalendarId(1), "Pruefung $stamp", null,
+        emptyList(), RecurrenceChoice.Unchanged,
+    )
+
+    private fun tomorrowTen(): Instant = ZonedDateTime.now(zone).plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0).toInstant()
+
+    @Test
+    @Order(3)
+    fun `b3 put new event`() = step("b3", "PUT neuer Termin (If-None-Match *)") {
+        begin(); needCalendar()
+        val event = builder.build(singleFields("nck-check Termin", tomorrowTen()), now, zone)
+        eventHref = calHref + event.fileName
+        eventIcs = event.text
+        val a = s1().raw.call("PUT", eventHref, eventIcs, mapOf("If-None-Match" to "*"), Raw.ICS)
+        record("b3-put-create", "PUT", eventHref, eventIcs, a)
+        expect(a.status in 200..299, "HTTP ${a.status}")
+        add("HTTP ${a.status}, ETag-Header " + (if (a.header("etag") != null) "ja" else "nein (App holt ihn per GET)"))
+        // A second create on the same address must be refused.
+        val again = runBlocking { s1().dav.put(eventHref, eventIcs, Precondition.CreateOnly, false) }.need("zweites PUT")
+        expect(again == PutOutcome.PreconditionFailed || again is PutOutcome.UidConflict, "zweites Anlegen nicht abgelehnt: $again")
+        add("zweites Anlegen abgelehnt: ${again.javaClass.simpleName}")
+    }
+
+    @Test
+    @Order(4)
+    fun `b4 get and etag`() = step("b4", "GET und ETag") {
+        begin(); needCalendar()
+        val a = s1().raw.call("GET", eventHref)
+        record("b4-get", "GET", eventHref, null, a)
+        expect(a.status == 200, "HTTP ${a.status}")
+        val got = runBlocking { s1().dav.get(eventHref) }.need("get") ?: throw ServerCheckError("Termin nicht gefunden")
+        expect(got.etag != null, "kein verwendbarer ETag")
+        eventEtag = got.etag!!
+        add("ETag vorhanden, strong=" + !eventEtag.startsWith("W/"))
+        add("Inhalt unveraendert gespeichert: " + IcsEquivalence.sameContent(eventIcs.toByteArray(), got.ics))
+    }
+
+    @Test
+    @Order(5)
+    fun `b5 put update with if-match`() = step("b5", "PUT Aenderung mit If-Match") {
+        begin(); needCalendar()
+        val stored = String(runBlocking { s1().dav.get(eventHref) }.need("get")!!.ics, StandardCharsets.UTF_8)
+        val parsed = reader.parse(IcsParser.parse(stored), zone) ?: throw ServerCheckError("Termin nicht lesbar")
+        val spec = reader.occurrence(parsed, "", zone) ?: throw ServerCheckError("Termin ohne Vorkommen")
+        val c = reader.content(parsed, spec.source, spec.time, zone, emptyList())
+        val fields = EventFields("nck-check Termin geaendert", c.time, CalendarId(1), c.description, c.location, c.reminders, RecurrenceChoice.Unchanged)
+        val changed = editor.apply(stored, "", fields, SeriesScope.ALL, now, zone, emptyList()) as? EditResult.Changed
+            ?: throw ServerCheckError("EventEditor lieferte keine Aenderung")
+        val outcome = runBlocking { s1().dav.put(eventHref, changed.text, Precondition.IfMatch(eventEtag), false) }.need("put")
+        val stored1 = outcome as? PutOutcome.Stored ?: throw ServerCheckError("PUT nicht gespeichert: $outcome")
+        val after = runBlocking { s1().dav.get(eventHref) }.need("get")!!
+        expect(after.etag != null && after.etag != eventEtag, "ETag hat sich nicht geaendert")
+        add("ETag neu: ${after.etag != eventEtag}, ETag im PUT-Antwortkopf: ${stored1.etag != null}")
+        eventEtag = after.etag!!
+        eventIcs = String(after.ics, StandardCharsets.UTF_8)
+    }
+
+    @Test
+    @Order(6)
+    fun `b6 conflict with wrong if-match`() = step("b6", "Konflikt: falscher If-Match gibt 412") {
+        begin(); needCalendar()
+        val a = s1().raw.call("PUT", eventHref, eventIcs, mapOf("If-Match" to "\"nck-wrong-etag\""), Raw.ICS)
+        record("b6-put-wrong-if-match", "PUT", eventHref, eventIcs, a)
+        expect(a.status == 412, "erwartet 412, erhalten ${a.status}")
+        val outcome = runBlocking { s1().dav.put(eventHref, eventIcs, Precondition.IfMatch("\"nck-wrong-etag\""), false) }.need("put")
+        expect(outcome == PutOutcome.PreconditionFailed, "App-Client meldet $outcome statt PreconditionFailed")
+        add("412 beim Rohaufruf und PreconditionFailed im App-Client")
+    }
+
+    @Test
+    @Order(7)
+    fun `b7 sync collection delta`() = step("b7", "sync-collection Delta nach Anlegen/Aendern") {
+        begin(); needCalendar()
+        expect(token0.isNotEmpty(), "kein Ausgangs-Token (b2)")
+        val delta = runBlocking { s1().dav.syncCollection(calHref, token0) }.need("sync-collection")
+        expect(delta.changed.any { it.href == eventHref }, "Termin nicht im Delta")
+        expect(delta.deleted.isEmpty(), "unerwartete Loeschungen im Delta")
+        token1 = delta.newToken
+        val a = s1().raw.call("REPORT", calHref, syncBody(token0), mapOf("Depth" to "1"))
+        record("b7-sync-delta", "REPORT", calHref, syncBody(token0), a)
+        add("Delta: ${delta.changed.size} geaendert, ${delta.deleted.size} geloescht")
+    }
+
+    @Test
+    @Order(8)
+    fun `b8 delete event and delta shows it`() = step("b8", "DELETE Termin und Loeschung im Delta") {
+        begin(); needCalendar()
+        val outcome = runBlocking { s1().dav.delete(eventHref, eventEtag) }.need("delete")
+        expect(outcome == DeleteOutcome.Deleted, "DELETE: $outcome")
+        val delta = runBlocking { s1().dav.syncCollection(calHref, token1) }.need("sync-collection")
+        expect(delta.deleted.any { it == eventHref }, "Loeschung nicht im Delta")
+        val a = s1().raw.call("REPORT", calHref, syncBody(token1), mapOf("Depth" to "1"))
+        record("b8-sync-delta-delete", "REPORT", calHref, syncBody(token1), a)
+        val gone = runBlocking { s1().dav.get(eventHref) }.need("get")
+        expect(gone == null, "Termin nach DELETE noch lesbar")
+        token1 = delta.newToken
+        add("Termin geloescht, Loeschung im Delta, GET liefert 404")
+    }
+
+    private fun syncBody(token: String) =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:sync-collection xmlns:d=\"DAV:\"><d:sync-token>$token</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"
+
+    // ---------------------------------------------------------------- b9, b10: series, alarms
+
+    @Test
+    @Order(9)
+    fun `b9 recurring event with override round trip`() = step("b9", "Serie mit Ausnahme: EventEditor-Rundlauf verlustfrei") {
+        begin(); needCalendar()
+        val start = tomorrowTen()
+        val weekday = start.atZone(zone).dayOfWeek
+        val fields = singleFields("nck-check Serie", start).copy(
+            reminders = listOf(ReminderSpec.BeforeStart(15), ReminderSpec.BeforeStart(1440)),
+            recurrence = RecurrenceChoice.Set(RecurrenceSpec(Frequency.WEEKLY, 1, setOf(weekday), end = RecurrenceEnd.Count(4))),
+        )
+        val event = builder.build(fields, now, zone)
+        recurringHref = calHref + event.fileName
+        val created = runBlocking { s1().dav.put(recurringHref, event.text, Precondition.CreateOnly, false) }.need("put")
+        expect(created is PutOutcome.Stored, "PUT Serie: $created")
+        val first = runBlocking { s1().dav.get(recurringHref) }.need("get") ?: throw ServerCheckError("Serie nicht gefunden")
+        val firstText = String(first.ics, StandardCharsets.UTF_8)
+        val sameCreate = IcsEquivalence.sameContent(event.text, firstText)
+        add("Anlegen verlustfrei: $sameCreate")
+        if (!sameCreate) add("Abweichung Anlegen: " + lineDifference(event.text, firstText))
+
+        val parsed = reader.parse(IcsParser.parse(firstText), zone) ?: throw ServerCheckError("Serie nicht lesbar")
+        val window = TimeWindow(now.minus(1, ChronoUnit.DAYS), now.plus(60, ChronoUnit.DAYS))
+        val occurrences = reader.occurrences(parsed, window, zone).occurrences
+        expect(occurrences.size == 4, "erwartet 4 Termine, gefunden ${occurrences.size}")
+        val spec = occurrences[1]
+        val content = reader.content(parsed, spec.source, spec.time, zone, emptyList())
+        val edit = EventFields("nck-check Serie Ausnahme", content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged)
+        val result = editor.apply(firstText, spec.recurrenceKey, edit, SeriesScope.THIS, now, zone, emptyList())
+        val changed = result as? EditResult.Changed ?: throw ServerCheckError("EventEditor: $result")
+        val put = runBlocking { s1().dav.put(recurringHref, changed.text, Precondition.IfMatch(first.etag ?: ""), false) }.need("put Ausnahme")
+        expect(put is PutOutcome.Stored, "PUT Ausnahme: $put")
+        val a = s1().raw.call("GET", recurringHref)
+        record("b9-series-with-override", "GET", recurringHref, null, a)
+        storedSeries = a.body
+        val lossless = IcsEquivalence.sameContent(changed.text, a.body)
+        expect(lossless, "Server hat die Serie mit Ausnahme veraendert: " + lineDifference(changed.text, a.body))
+        val again = reader.parse(IcsParser.parse(a.body), zone) ?: throw ServerCheckError("Serie nach Rundlauf nicht lesbar")
+        val list = reader.occurrences(again, window, zone).occurrences
+        expect(list.size == 4 && list.count { it.isOverride } == 1, "nach dem Rundlauf ${list.size} Termine, ${list.count { it.isOverride }} Ausnahme(n)")
+        add("4 Termine, 1 Ausnahme, Inhalt nach Rundlauf gleich")
+    }
+
+    @Test
+    @Order(10)
+    fun `b10 valarm round trip`() = step("b10", "VALARM-Rundlauf") {
+        begin(); needCalendar()
+        expect(storedSeries.isNotEmpty(), "keine Serie aus b9")
+        val parsed = reader.parse(IcsParser.parse(storedSeries), zone) ?: throw ServerCheckError("Serie nicht lesbar")
+        val window = TimeWindow(now.minus(1, ChronoUnit.DAYS), now.plus(60, ChronoUnit.DAYS))
+        val spec = reader.occurrences(parsed, window, zone).occurrences.first { !it.isOverride }
+        val reminders = reader.content(parsed, spec.source, spec.time, zone, emptyList()).reminders
+        val minutes = reminders.filterIsInstance<ReminderSpec.BeforeStart>().map { it.minutes }.sorted()
+        expect(minutes == listOf(15, 1440), "Erinnerungen nach dem Server: ${reminders.size} Stueck, Minuten $minutes")
+        add("2 Erinnerungen (15 min, 1 Tag) unveraendert zurueckgelesen")
+    }
+
+    // ---------------------------------------------------------------- b11 to b13: sharing
+
+    private fun encoded(id: String) = URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20")
+
+    /** Candidate for :remote. Sets (true read-write, false read-only) or removes (null) the share of user2 (CalDAV sharing POST). */
+    private fun shareBody(readWrite: Boolean?): String {
+        val href = "<d:href>principal:principals/users/${encoded(s2().userId)}</d:href>"
+        val inner = when (readWrite) {
+            null -> "<o:remove>$href</o:remove>"
+            true -> "<o:set>$href<o:summary>nck-check</o:summary><o:read-write/></o:set>"
+            false -> "<o:set>$href<o:summary>nck-check</o:summary></o:set>"
+        }
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?><o:share xmlns:d=\"DAV:\" xmlns:o=\"http://owncloud.org/ns\">$inner</o:share>"
+    }
+
+    /** Candidate for :remote. Reads oc:invite of the calendar: pairs of principal href and access (read or read-write). */
+    private fun invites(): List<Pair<String, String>> {
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><oc:invite/></d:prop></d:propfind>"
+        val a = s1().raw.call("PROPFIND", calHref, body, mapOf("Depth" to "0"))
+        expect(a.status == 207, "oc:invite HTTP ${a.status}")
+        lastInviteAnswer = a
+        lastInviteBody = body
+        return Xml.parse(a.body).all(Ns.OC, "user").map { u ->
+            val href = u.first(Ns.DAV, "href")?.textContent?.trim().orEmpty()
+            val access = u.first(Ns.OC, "access")?.kids()?.firstOrNull()?.localName.orEmpty()
+            href to access
+        }
+    }
+
+    private fun isUser2(href: String) = href.endsWith("/" + s2().userId) || href.endsWith("/" + encoded(s2().userId))
+
+    /** The shared calendar as user2 sees it (null if not in the list). Records only the part about the suite's calendar. */
+    private fun sharedCopy(): RemoteCalendar? {
+        val listing = runBlocking { s2().dav.calendars(s2().home) }.need("calendars (user2)")
+        val raw = s2().raw.call("PROPFIND", s2().home, ReadChecksBodies.LIST, mapOf("Depth" to "1"))
+        record("b11-user2-calendar-list-$shareStage", "PROPFIND", s2().home, null, raw, bodyFilter = { onlyOwn(it) })
+        return listing.calendars.firstOrNull { it.displayName == calName }
+    }
+
+    /** The listing of user2 holds other calendars of that account: keep only the response about the suite's calendar. */
+    private fun onlyOwn(xml: String): String =
+        Xml.parse(xml).all(Ns.DAV, "response").filter { it.textContent.contains(slug) }.joinToString("\n") { r ->
+            r.first(Ns.DAV, "href")?.textContent.orEmpty() + " | privileges=" +
+                r.all(Ns.DAV, "privilege").joinToString(",") { it.kids().firstOrNull()?.localName.orEmpty() } +
+                " | read-only=" + r.first(Ns.OC, "read-only")?.textContent
+        }
+
+    @Test
+    @Order(11)
+    fun `b11 share read only`() = step("b11", "Teilen an user2 nur lesen (POST, oc:invite, Sicht von user2)") {
+        begin(); needCalendar()
+        shareStage = "ro"
+        val body = shareBody(false)
+        val a = s1().raw.call("POST", calHref, body)
+        record("b11-share-read-only", "POST", calHref, body, a)
+        expect(a.status == 200, "Freigabe HTTP ${a.status}")
+        val list = invites()
+        record("b11-invite-read-only", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
+        val mine = list.firstOrNull { isUser2(it.first) } ?: throw ServerCheckError("user2 fehlt in oc:invite (stilles 200 bei unbekanntem Nutzer?)")
+        expect(mine.second == "read", "oc:invite zeigt ${mine.second} statt read")
+        val copy = sharedCopy() ?: throw ServerCheckError("Kalender fehlt in der Liste von user2")
+        expect(!copy.rights.canCreate && !copy.rights.canModify && !copy.rights.canDelete, "user2 hat bei nur lesen Rechte: ${copy.rights}")
+        add("oc:invite read, user2 sieht den Kalender ohne Schreibrechte")
+    }
+
+    @Test
+    @Order(12)
+    fun `b12 share read write`() = step("b12", "Teilen an user2 lesen und schreiben, user2 schreibt") {
+        begin(); needCalendar()
+        shareStage = "rw"
+        val body = shareBody(true)
+        val a = s1().raw.call("POST", calHref, body)
+        record("b12-share-read-write", "POST", calHref, body, a)
+        expect(a.status == 200, "Freigabe HTTP ${a.status}")
+        val list = invites()
+        record("b12-invite-read-write", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
+        val mine = list.firstOrNull { isUser2(it.first) } ?: throw ServerCheckError("user2 fehlt in oc:invite")
+        expect(mine.second == "read-write", "oc:invite zeigt ${mine.second} statt read-write")
+        val copy = sharedCopy() ?: throw ServerCheckError("Kalender fehlt in der Liste von user2")
+        expect(copy.rights.canCreate && copy.rights.canModify, "user2 ohne Schreibrechte: ${copy.rights}")
+        // Practical proof: user2 writes an event into the shared calendar, user1 sees it.
+        val event = builder.build(singleFields("nck-check von User Two", tomorrowTen().plus(2, ChronoUnit.HOURS)), now, zone)
+        val out = runBlocking { s2().dav.put(copy.href + event.fileName, event.text, Precondition.CreateOnly, false) }.need("PUT durch user2")
+        expect(out is PutOutcome.Stored, "PUT durch user2: $out")
+        val seen = runBlocking { s1().dav.get(calHref + event.fileName) }.need("get durch user1")
+        expect(seen != null, "user1 sieht den Termin von user2 nicht")
+        add("oc:invite read-write, user2 hat geschrieben, user1 sieht es")
+    }
+
+    @Test
+    @Order(13)
+    fun `b13 unshare`() = step("b13", "Freigabe entfernen") {
+        begin(); needCalendar()
+        shareStage = "gone"
+        val body = shareBody(null)
+        val a = s1().raw.call("POST", calHref, body)
+        record("b13-unshare", "POST", calHref, body, a)
+        expect(a.status == 200, "HTTP ${a.status}")
+        val list = invites()
+        record("b13-invite-after-unshare", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
+        expect(list.none { isUser2(it.first) }, "user2 steht noch in oc:invite")
+        expect(sharedCopy() == null, "user2 sieht den Kalender noch")
+        add("user2 entfernt, Kalender fuer user2 verschwunden")
+    }
+
+    // ---------------------------------------------------------------- b14: subscription
+
+    @Test
+    @Order(14)
+    fun `b14 subscription`() = step("b14", "Abonnement anlegen (MKCOL cs:subscribed) und auflisten") {
+        begin()
+        val url = Env.config!!.subscriptionUrl ?: skip("subscriptionUrl nicht gesetzt")
+        val subSlug = "nck-check-sub-$stamp"
+        val path = s1().calendarPath(subSlug)
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:mkcol xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:ic=\"http://apple.com/ns/ical/\" xmlns:oc=\"http://owncloud.org/ns\"><d:set><d:prop>" +
+            "<d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype><d:displayname>$subSlug</d:displayname><ic:calendar-color>#44AA66</ic:calendar-color>" +
+            "<oc:calendar-enabled>1</oc:calendar-enabled><cs:source><d:href>${xmlEscape(url)}</d:href></cs:source></d:prop></d:set></d:mkcol>"
+        val a = s1().raw.call("MKCOL", path, body)
+        record("b14-subscription-create", "MKCOL", path, body, a)
+        expect(a.status == 201, "HTTP ${a.status}")
+        subHref = path
+        val list = s1().raw.call("PROPFIND", s1().home, ReadChecksBodies.LIST, mapOf("Depth" to "1"))
+        record("b14-subscription-list", "PROPFIND", s1().home, ReadChecksBodies.LIST, list, bodyFilter = { xml ->
+            Xml.parse(xml).all(Ns.DAV, "response").filter { it.textContent.contains(subSlug) }.joinToString("\n") { r ->
+                r.first(Ns.DAV, "href")?.textContent.orEmpty() + " | types=" + r.first(Ns.DAV, "resourcetype")?.kids()?.joinToString("+") { it.localName }
+            }
+        })
+        val mine = Xml.parse(list.body).all(Ns.DAV, "response").firstOrNull { it.textContent.contains(subSlug) }
+            ?: throw ServerCheckError("Abo fehlt in der Kalenderliste")
+        val types = mine.first(Ns.DAV, "resourcetype")?.kids()?.map { it.localName }.orEmpty()
+        expect("subscribed" in types, "resourcetype ohne subscribed: $types")
+        val listing = runBlocking { s1().dav.calendars(s1().home) }.need("calendars")
+        add("Abo angelegt, resourcetype $types, App-Parser nimmt es als Kalender auf: " + listing.calendars.any { it.href.trimEnd('/') == path.trimEnd('/') })
+    }
+
+    // ---------------------------------------------------------------- b15: scheduling
+
+    private fun queryByUid(uid: String) =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:prop-filter name=\"UID\"><c:text-match>$uid</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"
+
+    /** Hrefs of objects with this UID in a collection of the session's account (empty on any non-207 answer). */
+    private fun findByUid(s: Env.Session, collection: String, uid: String, recordId: String?): List<String> {
+        val body = queryByUid(uid)
+        val a = s.raw.call("REPORT", collection, body, mapOf("Depth" to "1"))
+        if (recordId != null) record(recordId, "REPORT", collection, body, a)
+        if (a.status != 207) return emptyList()
+        return Xml.parse(a.body).all(Ns.DAV, "href").map { it.textContent.trim() }.filter { it.endsWith(".ics") }
+    }
+
+    private fun unfold(text: String) = text.replace("\r\n ", "").replace("\n ", "")
+
+    @Test
+    @Order(15)
+    fun `b15 scheduling invitation and reply`() = step("b15", "Einladung an user2 und Antwort (PARTSTAT)") {
+        begin(); needCalendar()
+        val a1 = s1().principal.userAddresses.firstOrNull() ?: skip("user1 hat keine Mailadresse im Profil (calendar-user-address-set)")
+        val a2 = s2().principal.userAddresses.firstOrNull() ?: skip("user2 hat keine Mailadresse im Profil (calendar-user-address-set)")
+        val defaultCal = s2().principal.defaultCalendarHref ?: skip("user2 ohne Standardkalender")
+        val uid = UUID.randomUUID().toString()
+        schedulingUid = uid
+        val start = tomorrowTen().plus(1, ChronoUnit.DAYS)
+        val fmt = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneId.of("UTC"))
+        val ics = listOf(
+            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NC Kalender servercheck//DE", "BEGIN:VEVENT", "UID:$uid",
+            "DTSTAMP:${fmt.format(now)}", "DTSTART:${fmt.format(start)}", "DTEND:${fmt.format(start.plus(1, ChronoUnit.HOURS))}",
+            "SUMMARY:nck-check Einladung", "ORGANIZER;CN=User One:$a1",
+            "ATTENDEE;CN=User Two;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;ROLE=REQ-PARTICIPANT:$a2", "END:VEVENT", "END:VCALENDAR", "",
+        ).joinToString("\r\n")
+        val href = calHref + "$uid.ics"
+        val put = runBlocking { s1().dav.put(href, ics, Precondition.CreateOnly, false) }.need("PUT Einladung")
+        val stored = put as? PutOutcome.Stored ?: throw ServerCheckError("PUT Einladung: $put")
+        add("ETag nach PUT mit Teilnehmern: " + (stored.etag != null))
+
+        val inbox = s2().home + "inbox/"
+        var inInbox = emptyList<String>()
+        var inDefault = emptyList<String>()
+        for (attempt in 1..8) {
+            inInbox = findByUid(s2(), inbox, uid, if (attempt == 1) "b15-inbox-query" else null)
+            inDefault = findByUid(s2(), defaultCal, uid, null)
+            if (inInbox.isNotEmpty() || inDefault.isNotEmpty()) break
+            Thread.sleep(2000)
+        }
+        expect(inInbox.isNotEmpty() || inDefault.isNotEmpty(), "Einladung kam bei user2 weder im Posteingang noch im Standardkalender an")
+        add("user2: Posteingang ${inInbox.size}, Standardkalender ${inDefault.size}")
+
+        // Reply: user2 stores the event with PARTSTAT=ACCEPTED in the default calendar (what a client does on accept).
+        val sourceHref = inDefault.firstOrNull() ?: inInbox.first()
+        val fetched = runBlocking { s2().dav.get(sourceHref) }.need("GET Einladung") ?: throw ServerCheckError("Einladung bei user2 nicht lesbar")
+        val accepted = accept(String(fetched.ics, StandardCharsets.UTF_8), a2)
+        val target = if (inDefault.isNotEmpty()) inDefault.first() else defaultCal + "$uid.ics"
+        val precondition = if (inDefault.isNotEmpty()) Precondition.IfMatch(fetched.etag ?: "") else Precondition.CreateOnly
+        val reply = runBlocking { s2().dav.put(target, accepted, precondition, false) }.need("PUT Antwort")
+        expect(reply is PutOutcome.Stored, "PUT Antwort: $reply")
+        var seen = false
+        var organizerCopy = ""
+        for (attempt in 1..8) {
+            organizerCopy = s1().raw.call("GET", href).body
+            seen = unfold(organizerCopy).lines().any { it.startsWith("ATTENDEE") && it.contains(a2, ignoreCase = true) && it.contains("PARTSTAT=ACCEPTED") }
+            if (seen) break
+            Thread.sleep(2000)
+        }
+        record("b15-organizer-copy-after-reply", "GET", href, null, Resp(200, emptyMap(), organizerCopy))
+        expect(seen, "PARTSTAT=ACCEPTED kam beim Organisator nicht an")
+        add("Antwort von user2 ist im Termin von user1 angekommen (PARTSTAT=ACCEPTED)")
+    }
+
+    private fun accept(ics: String, address: String): String =
+        unfold(ics).split("\r\n", "\n").filterNot { it.startsWith("METHOD:") }.joinToString("\r\n") { line ->
+            if (line.startsWith("ATTENDEE") && line.contains(address, ignoreCase = true)) line.replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED") else line
+        }
+
+    // ---------------------------------------------------------------- b16: activity
+
+    @Test
+    @Order(16)
+    fun `b16 activity api`() = step("b16", "Activity-API: Urheber der letzten Aenderung") {
+        begin(); needCalendar()
+        val shown = "/ocs/v2.php/apps/activity/api/v2/activity/calendar?format=json&limit=100&sort=desc"
+        val path = s1().raw.basePath + shown
+        val headers = mapOf("OCS-APIRequest" to "true", "Accept" to "application/json")
+        var entries = emptyList<String>()
+        var answer: Resp? = null
+        for (attempt in 1..3) {
+            val r = s1().raw.call("GET", path, headers = headers)
+            answer = r
+            if (r.status == 404) skip("Activity-App nicht vorhanden oder abgeschaltet (HTTP 404)")
+            if (r.status == 200) {
+                entries = splitEntries(r.body).filter { it.contains("nck-check") }
+                if (entries.isNotEmpty()) break
+            } else {
+                expect(r.status == 204 || r.status == 304, "HTTP ${r.status}")
+            }
+            Thread.sleep(3000)
+        }
+        val last = answer ?: throw ServerCheckError("keine Antwort")
+        // Only entries about the suite's own calendar are kept in the recording.
+        record("b16-activity", "GET", shown, null, last, bodyFilter = { entries.joinToString("\n") })
+        expect(entries.isNotEmpty(), "keine Eintraege zum Testkalender (Activity-Einstellung des Nutzers oder Verzug)")
+        val authors = entries.mapNotNull { Regex("\"user\"\\s*:\\s*\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
+        add("Eintraege zum Testkalender: ${entries.size}")
+        add("Autor des neuesten: " + aliasOf(authors.firstOrNull()))
+        val user2Wrote = authors.any { it == s2().userId }
+        add("Eintrag von user2 (Schreiben im geteilten Kalender) vorhanden: $user2Wrote")
+        expect(authors.firstOrNull().let { it == s1().userId || it == s2().userId }, "Autor des neuesten Eintrags ist weder user1 noch user2")
+        expect(user2Wrote, "kein Eintrag mit user2 als Urheber")
+    }
+
+    private fun aliasOf(id: String?): String = when (id) {
+        null -> "unbekannt"
+        s1().userId -> "user1"
+        s2().userId -> "user2"
+        else -> "anderer Nutzer"
+    }
+
+    private fun splitEntries(body: String): List<String> = body.split(Regex("(?=\\{\\s*\"activity_id\")")).drop(1)
+
+    // ---------------------------------------------------------------- b17: delete and cleanup
+
+    @Test
+    @Order(17)
+    fun `b17 delete calendar`() = step("b17", "DELETE Testkalender") {
+        begin(); needCalendar()
+        cleanup()
+        expect(calDeleted, "Testkalender nicht geloescht")
+        add("Kalender $slug geloescht, Rest im Papierkorb best effort entfernt")
+    }
+
+    @AfterAll
+    fun safetyNet() {
+        if (Env.config?.allowWrite != true) return
+        try {
+            cleanup()
+        } catch (_: Throwable) {
+            Report.line("cleanup", "WARNUNG", "Aufraeumen unvollstaendig, bitte Kalender $slug und nck-check-sub-$stamp im Webkalender pruefen")
+        }
+    }
+
+    private fun cleanup() {
+        val one = Env.session1
+        schedulingUid?.let { uid ->
+            runCatching {
+                val two = Env.session2
+                val targets = findByUid(two, two.home + "inbox/", uid, null) + (two.principal.defaultCalendarHref?.let { findByUid(two, it, uid, null) } ?: emptyList())
+                targets.forEach { two.raw.call("DELETE", it) }
+            }
+            schedulingUid = null
+        }
+        subHref?.let { href ->
+            runCatching { one.raw.call("DELETE", href) }
+            subHref = null
+        }
+        if (calCreated && !calDeleted) {
+            val a = one.raw.call("DELETE", calHref)
+            if (a.status in 200..299 || a.status == 404) {
+                calDeleted = true
+                record("b17-delete-calendar", "DELETE", calHref, null, a)
+                runCatching { purgeTrash(one) }
+            }
+        }
+    }
+
+    /** Candidate for :remote. Nextcloud keeps a deleted calendar in a trashbin; remove the suite's own entry for good. */
+    private fun purgeTrash(s: Env.Session) {
+        val root = s.raw.basePath + "/remote.php/dav/trashbin/" + encoded(s.userId) + "/calendars/"
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:displayname/></d:prop></d:propfind>"
+        val a = s.raw.call("PROPFIND", root, body, mapOf("Depth" to "1"))
+        if (a.status != 207) return
+        Xml.parse(a.body).all(Ns.DAV, "href").map { it.textContent.trim() }.filter { it.contains(slug) }.forEach { s.raw.call("DELETE", it) }
+    }
+
+    private fun xmlEscape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    /** Names (not values) of the content lines that exist on one side only, for a loss report without event content. */
+    private fun lineDifference(sent: String, stored: String): String {
+        fun names(text: String) = unfold(text).split("\r\n", "\n").filter { it.isNotBlank() }.map { it.substringBefore(':').substringBefore(';') }
+        val a = names(sent).toMutableList()
+        val b = names(stored).toMutableList()
+        for (n in names(stored)) a.remove(n)
+        for (n in names(sent)) b.remove(n)
+        return "nur gesendet=${a.distinct()}, nur gespeichert=${b.distinct()}"
+    }
+}
+
+/** Request bodies shared by the checks. */
+object ReadChecksBodies {
+    const val LIST = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.com/ns\" xmlns:ic=\"http://apple.com/ns/ical/\" xmlns:sb=\"http://sabredav.org/ns\"><d:prop>" +
+        "<d:resourcetype/><d:displayname/><cs:getctag/><sb:sync-token/><c:supported-calendar-component-set/><ic:calendar-color/><ic:calendar-order/><d:current-user-privilege-set/><oc:owner-principal/><nc:owner-displayname/><oc:read-only/><nc:deleted-at/><cs:source/></d:prop></d:propfind>"
+}

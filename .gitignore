@@ -28,3 +28,6 @@ klickdummy/test/out/
 
 # Emulator screenshots of the UI review (local only).
 emulator-shots/
+
+# Raw server answers of the live check suite (sanitized, reviewed before anything is committed).
+servercheck/recorded/
