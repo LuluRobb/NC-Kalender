@@ -17,6 +17,8 @@ import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
+import de.lulurobb.nckalender.remote.dav.FetchedObject
+import de.lulurobb.nckalender.remote.dav.MultigetEntry
 import de.lulurobb.nckalender.remote.dav.Precondition
 import de.lulurobb.nckalender.remote.dav.PutOutcome
 import de.lulurobb.nckalender.remote.http.DavResult
@@ -48,6 +50,11 @@ class QueueUploader(
     private val reader: EventReader,
 ) : UploadPhase {
     override suspend fun upload(context: UploadContext): UploadResult = Run(context.dav).execute()
+
+    private companion object {
+        /** Status kept with a REJECTED tombstone whose server state could not be read (counts like a bad gateway). */
+        const val STATUS_UNREADABLE = 502
+    }
 
     private sealed interface Next {
         data object Continue : Next
@@ -271,28 +278,36 @@ class QueueUploader(
 
         private suspend fun processDelete(item: Item, etag: String?): Next {
             if (etag != null) return deleteWith(item, etag)
-            // A tombstone without ETag: the PUT may have reached the server and its answer got lost (M4). Look first.
-            return dav.get(item.row.href).then(item) { fetched ->
-                val serverEtag = fetched?.etag
-                val server = fetched?.let { readServerText(it.ics, reader) }
-                when {
-                    fetched != null && serverEtag != null && server != null && server.uid == item.row.uid -> deleteWith(item, serverEtag)
-                    // The object is there with our UID but the GET gave no usable ETag header (proxy suffix): never drop the tombstone
-                    // silently, the event would come back. Take the ETag from the listing; If-Match keeps this safe (412 if it changed).
-                    fetched != null && server != null && server.uid == item.row.uid -> deleteWithListedEtag(item)
-                    // Not at the server, or someone else's object under this address: nothing of ours to delete.
-                    else -> removeTombstone(item)
+            // A tombstone without ETag: the PUT may have reached the server and its answer got lost (M4). Look first, with one
+            // multiget of this href: it returns the ETag and the data in the same answer, so the UID that is checked and the ETag
+            // that is sent belong to the same content (an edit by another device in between gives 412, never a lost version).
+            val calendar = calendars.selectCalendarById(item.row.calendar_id).executeAsOneOrNull() ?: return Next.Continue
+            return when (val result = dav.multiget(calendar.href, listOf(item.row.href))) {
+                // A run-level failure of this single read is no reason to end every upload run for good: it counts like a
+                // server error (bounded by MAX_UPLOAD_ATTEMPTS, then REJECTED with a notice). Offline, 401 and the like still end the run.
+                is DavResult.Failed ->
+                    if (result.failure is RemoteFailure.Protocol) transientFailure(item, STATUS_UNREADABLE) else failure(item, result.failure)
+                is DavResult.Ok -> when (val entry = result.value.firstOrNull()) {
+                    is MultigetEntry.Found -> deleteIfOurs(item, entry.value)
+                    // Same meaning as a 404 on the GET: the server has nothing of ours under this address.
+                    is MultigetEntry.NotFound -> removeTombstone(item)
+                    // No answer for the href, or this object alone cannot be read: nothing is known, so the tombstone is neither
+                    // dropped nor deleted blindly. The attempt is counted: the fifth makes the object REJECTED with a notice.
+                    is MultigetEntry.Unknown, is MultigetEntry.Failed, null -> transientFailure(item, STATUS_UNREADABLE)
                 }
             }
         }
 
-        /** The tombstone's ETag from `objectEtags` of its calendar. Not found there: gone (or unreadable listing): the tombstone stays and is tried again. */
-        private suspend fun deleteWithListedEtag(item: Item): Next {
-            val calendar = calendars.selectCalendarById(item.row.calendar_id).executeAsOneOrNull() ?: return Next.Continue
-            return dav.objectEtags(calendar.href).then(item) { listed ->
-                val etag = listed.firstOrNull { it.href == item.row.href }?.etag
-                if (etag != null) deleteWith(item, etag) else Next.Continue
-            }
+        private suspend fun deleteIfOurs(item: Item, fetched: FetchedObject): Next {
+            val server = readServerText(fetched.ics, reader)
+                // The text cannot be parsed, so its UID cannot be verified: nothing provably ours is there. The tombstone is
+                // removed without a DELETE (a foreign or damaged object is never deleted on a guess).
+                ?: return removeTombstone(item)
+            // Someone else's object under this address: nothing of ours to delete.
+            if (server.uid != item.row.uid) return removeTombstone(item)
+            // Ours, but no usable ETag (proxy suffix): never drop the tombstone silently, the event would come back. Bounded retry.
+            val serverEtag = fetched.etag ?: return transientFailure(item, STATUS_UNREADABLE)
+            return deleteWith(item, serverEtag)
         }
 
         private suspend fun deleteWith(item: Item, etag: String): Next =

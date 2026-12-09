@@ -178,27 +178,34 @@ class SyncUploadTest {
         }
     }
 
+    /** A tombstone without ETag: the PUT reached the server, the answer was lost, the object was deleted locally. */
+    private suspend fun SyncEnv.tombstoneWithoutEtag(name: String = "a"): ObjectId {
+        ready()
+        val id = newLocal(name)
+        server.failAfter("put", RemoteFailure.Unreachable)
+        run()
+        assertTrue(work.has("$name.ics"), "the PUT took effect at the server")
+        assertNull(local("$name.ics")!!.etag)
+        assertEquals(DeleteOutcome.TOMBSTONED, store.deleteLocally(id, clock.now()))
+        server.calls.clear()
+        return id
+    }
+
+    private fun SyncEnv.serverCalls(vararg names: String): List<String> =
+        server.calls.map { it.substringBefore(':') }.filter { it in names }
+
     @Test
-    fun `M4 a tombstone without ETag after a lost answer looks first with GET and then deletes`() = runTest {
+    fun `M4 a tombstone without ETag after a lost answer looks first with one multiget and then deletes`() = runTest {
         withUploadSync { s ->
-            s.ready()
-            val id = s.newLocal("a")
-            s.server.failAfter("put", RemoteFailure.Unreachable)
-            val lost = s.run()
-            assertEquals(SyncOutcome.OFFLINE, lost.outcome)
-            assertTrue(s.work.has("a.ics"), "the PUT took effect at the server")
-            assertNull(s.local("a.ics")!!.etag)
-            assertTrue(s.local("a.ics")!!.ever_sent)
-            assertEquals(DeleteOutcome.TOMBSTONED, s.store.deleteLocally(id, s.clock.now()))
-            s.server.calls.clear()
+            s.tombstoneWithoutEtag()
 
             val report = s.run()
 
             assertEquals(SyncOutcome.SUCCESS, report.outcome)
             assertFalse(s.work.has("a.ics"))
             assertNull(s.local("a.ics"))
-            val order = s.server.calls.filter { it.startsWith("get:") || it.startsWith("delete:") }.map { it.substringBefore(':') }
-            assertEquals(listOf("get", "delete"), order)
+            assertEquals(listOf("multiget", "delete"), s.serverCalls("get", "multiget", "objectEtags", "delete"))
+            assertEquals(listOf(listOf(s.work.hrefOf("a.ics"))), s.server.multigetBatches.takeLast(1))
         }
     }
 
@@ -216,48 +223,147 @@ class SyncUploadTest {
 
             assertNull(s.local("a.ics"))
             assertEquals(0, s.server.callCount("delete"))
+            assertEquals(0, s.db.noticeQueries.selectOpenNotices().executeAsList().size)
         }
     }
 
     @Test
-    fun `M4 a tombstone without ETag whose GET has no usable ETag header takes the ETag from the listing and deletes`() = runTest {
+    fun `M4 a tombstone without ETag whose GET has no usable ETag header deletes with the ETag of the multiget`() = runTest {
         withUploadSync { s ->
-            s.ready()
-            val id = s.newLocal("a")
-            s.server.failAfter("put", RemoteFailure.Unreachable)
-            s.run()
-            assertTrue(s.work.has("a.ics"), "the PUT took effect at the server")
-            assertNull(s.local("a.ics")!!.etag)
-            s.store.deleteLocally(id, s.clock.now())
+            s.tombstoneWithoutEtag()
             s.server.getWithoutEtag += s.work.hrefOf("a.ics")
-            s.server.calls.clear()
+            val etag = s.work.etagOf("a.ics")!!
+            var deletedWith: String? = null
+            s.server.onCall = { call -> if (call == "delete") deletedWith = s.work.etagOf("a.ics") }
 
             val report = s.run()
 
             assertEquals(SyncOutcome.SUCCESS, report.outcome)
             assertFalse(s.work.has("a.ics"), "the object is deleted at the server")
             assertNull(s.local("a.ics"))
+            assertEquals(etag, deletedWith, "the server held the version the multiget showed")
             assertEquals(1, s.server.callCount("delete"))
+            assertEquals(0, s.server.callCount("objectEtags"), "no listing of the whole calendar")
+            assertEquals(0, s.server.callCount("get"), "no separate GET")
         }
     }
 
     @Test
-    fun `M4 a tombstone without ETag keeps the tombstone while the listing cannot be read`() = runTest {
+    fun `M4 a tombstone without ETag deletes with the ETag of the content that was checked - a change in between gives a conflict`() = runTest {
         withUploadSync { s ->
-            s.ready()
-            val id = s.newLocal("a")
-            s.server.failAfter("put", RemoteFailure.Unreachable)
-            s.run()
-            s.store.deleteLocally(id, s.clock.now())
-            s.server.getWithoutEtag += s.work.hrefOf("a.ics")
-            s.server.failOn("objectEtags:${s.work.href}", RemoteFailure.ServerError(500))
-            s.server.calls.clear()
+            val id = s.tombstoneWithoutEtag()
+            // Another device edits the object after the multiget answered and before our DELETE arrives.
+            s.server.onCall = { call -> if (call == "delete") s.work.put("a.ics", event("a", "Edited elsewhere")) }
 
-            s.run()
+            val report = s.run()
 
-            assertTrue(s.work.has("a.ics"), "nothing was deleted at the server")
-            assertNotNull(s.local("a.ics"), "the tombstone is not dropped without a DELETE")
+            assertEquals(1, report.newConflicts)
+            assertEquals(QueueOp.DELETE, s.store.conflict(id)!!.localOp)
+            assertEquals(ConflictKind.MODIFIED_ON_SERVER, s.store.conflict(id)!!.kind)
+            assertTrue(s.work.has("a.ics"), "the newer version is not deleted")
+            assertTrue(String(s.work.content(s.work.hrefOf("a.ics"))!!).contains("Edited elsewhere"))
+            assertNotNull(s.local("a.ics"))
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag whose address now holds another UID is dropped without a DELETE`() = runTest {
+        withUploadSync { s ->
+            s.tombstoneWithoutEtag()
+            s.work.put("a.ics", event("someone-else", "Foreign"))
+
+            val report = s.run()
+
+            assertEquals(SyncOutcome.SUCCESS, report.outcome)
+            assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is gone")
+            assertTrue(s.work.has("a.ics"), "the foreign object stays")
             assertEquals(0, s.server.callCount("delete"))
+            // The download then shows the foreign object under that address; it is not ours and not a tombstone.
+            assertEquals("someone-else", s.local("a.ics")!!.uid)
+            assertEquals(ObjectState.CLEAN, s.state("a.ics"))
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag whose object cannot be parsed is dropped without a DELETE`() = runTest {
+        withUploadSync { s ->
+            s.tombstoneWithoutEtag()
+            s.work.put("a.ics", "this is not an iCalendar text")
+
+            s.run()
+
+            assertEquals(0L, s.occ.env.count("pending_op"), "the tombstone is gone")
+            assertTrue(s.work.has("a.ics"), "the unverifiable object stays")
+            assertEquals(0, s.server.callCount("delete"))
+        }
+    }
+
+    /** Runs until the tombstone is REJECTED: four runs keep it (attempts counted), the fifth rejects it with a notice. */
+    private suspend fun SyncEnv.assertBoundedUntilRejected(id: ObjectId) {
+        for (attempt in 1..4) {
+            val report = run()
+            assertEquals(SyncOutcome.PARTIAL, report.outcome)
+            assertEquals(SyncProblem.SERVER_ERROR, report.problem)
+            assertEquals(attempt.toLong(), attempts(id), "attempt $attempt is counted")
+            assertNotNull(local("a.ics"), "the tombstone is kept")
+            assertEquals(ObjectState.PENDING, state("a.ics"))
+        }
+        val fifth = run()
+        assertEquals(1, fifth.newRejected)
+        assertEquals(ObjectState.REJECTED, state("a.ics"))
+        assertEquals(NoticeKind.OBJECT_REJECTED.name, notices().single().kind)
+        assertTrue(work.has("a.ics"), "nothing was deleted at the server")
+        assertEquals(0, server.callCount("delete"))
+        assertEquals(0, server.callCount("objectEtags"), "never a listing of the whole calendar")
+        // A rejected row is blocked: it stays REJECTED and nothing is deleted.
+        run()
+        assertEquals(ObjectState.REJECTED, state("a.ics"))
+        assertEquals(0, server.callCount("delete"))
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag is bounded when the multiget keeps failing with a server error`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.ServerError(500), times = 50)
+
+            s.assertBoundedUntilRejected(id)
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag is bounded when the multiget keeps failing with a protocol problem`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            // A truncated or too large answer must neither end every upload run nor block the queue for good.
+            s.server.failOn("multiget:${s.work.href}", RemoteFailure.Protocol("truncated"), times = 50)
+
+            s.assertBoundedUntilRejected(id)
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag is bounded when the multiget has no answer for the address`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.server.multigetUnknown += s.work.hrefOf("a.ics")
+
+            s.assertBoundedUntilRejected(id)
+        }
+    }
+
+    @Test
+    fun `M4 a tombstone without ETag whose multiget shows the object without an ETag is not deleted and not dropped`() = runTest {
+        withUploadSync { s ->
+            val id = s.tombstoneWithoutEtag()
+            s.server.multigetWithoutEtag += s.work.hrefOf("a.ics")
+
+            s.run()
+
+            assertEquals(0, s.server.callCount("delete"), "no DELETE without an ETag")
+            assertTrue(s.work.has("a.ics"))
+            assertNotNull(s.local("a.ics"), "the tombstone is not dropped")
+            assertEquals(1L, s.attempts(id), "the attempt is counted")
         }
     }
 
