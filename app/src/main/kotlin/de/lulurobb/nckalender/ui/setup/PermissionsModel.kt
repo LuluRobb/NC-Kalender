@@ -20,6 +20,10 @@ data class PermissionsUiState(
 ) {
     /** True while one of the two is missing: the page shows the hint that reminders may not arrive. */
     val missing: Boolean get() = !notificationsAllowed || !exactAlarmsAllowed
+
+    /** The user name stays out of logs (SE-02). */
+    override fun toString(): String =
+        "PermissionsUiState(notificationsAllowed=$notificationsAllowed, exactAlarmsAllowed=$exactAlarmsAllowed, userName=${if (userName != null) "present" else "none"})"
 }
 
 /** Builds the page state from the platform values. */

@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.state
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.importing.ImportProblem
 
 /** The tabs of the navigation bar (AN-16). Search is visible but has no function in the MVP. */
 enum class MainTab { CALENDAR, SEARCH, SETTINGS }
@@ -19,9 +20,10 @@ value class FormSessionId(val value: Long)
 
 /**
  * What an import screen shows: the text of the file and its name (IM-01, IM-05). The text is read before the
- * screen opens, so the route holds everything the preview needs.
+ * screen opens, so the route holds everything the preview needs. [problem] is set when the file could not be read
+ * ([ImportProblem.UNREADABLE] or [ImportProblem.TOO_LARGE]); the screen then shows it and [text] is empty.
  */
-data class ImportSource(val text: String, val fileName: String?)
+data class ImportSource(val text: String, val fileName: String?, val problem: ImportProblem? = null)
 
 /**
  * Which screen the app shows (9.2). Derived from the platform state by [computeRoute], never stored. [depth]

@@ -78,6 +78,7 @@
     <!-- Event detail (TE-08, TE-14, SY-08, 9.9) -->
     <string name="detail_notice_read_only">Dieser Kalender ist nur lesbar. Bearbeiten und Löschen sind hier nicht möglich.</string>
     <string name="detail_notice_invitation">Einladung - nur lesbar. Bearbeiten und Löschen sind bei Einladungen nicht möglich.</string>
+    <string name="detail_notice_invitation_from">Einladung von %1$s - nur lesbar. Bearbeiten und Löschen sind bei Einladungen nicht möglich.</string>
     <string name="detail_notice_conflict">Konflikt mit der Server-Version.</string>
     <string name="detail_notice_conflict_action">Lösen</string>
     <string name="detail_notice_rejected">Nicht hochgeladen - der Server hat die Änderung abgelehnt.</string>
@@ -131,6 +132,8 @@
     <string name="form_pill_date">%1$s, Datum: %2$s</string>
     <string name="form_pill_time">%1$s, Uhrzeit: %2$s</string>
     <string name="form_error_end_before_start">Das Ende liegt vor dem Beginn.</string>
+    <string name="form_error_end_not_after_start">Das Ende muss nach dem Beginn liegen.</string>
+    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern. Nur dieser Termin oder eine neue Wiederholung gehen.</string>
     <string name="form_recurrence">Wiederholung</string>
     <string name="form_recurrence_custom">Benutzerdefiniert</string>
     <string name="form_recurrence_custom_note">Diese Regel stammt aus einer anderen App und bleibt unverändert, bis du eine neue Wiederholung festlegst.</string>

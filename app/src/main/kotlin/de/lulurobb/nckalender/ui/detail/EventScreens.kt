@@ -1,8 +1,6 @@
 package de.lulurobb.nckalender.ui.detail
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.EventFields
@@ -37,8 +35,8 @@ import java.time.ZoneId
  *
  * - Opening: [openDetail] for a tap on an event, [openNewForm] for the plus button, the draft and the long press
  *   (GE-02, GE-08, GE-15), [openEditForm] after the scope question of the detail view.
- * - Form sessions: every open form is a [FormModel] under its [FormSessionId]; a session leaves when its screen leaves
- *   the stack. A route of a session this object does not know (a plain `controller.openForm(id)`) gets a new event.
+ * - Sessions: every open form is a [FormModel] under its [FormSessionId], every detail screen a [DetailModel] under its event;
+ *   both live on the app scope and leave when their entry leaves the stack. A route of a session this object does not know (a plain `controller.openForm(id)`) gets a new event.
  * - [onResolveConflict] is the link to the conflict dialog (SY-08, AP-22b); without it the conflict notice of the detail
  *   view opens the sync details, as the rejected-upload notice does.
  */
@@ -49,24 +47,32 @@ class EventScreens(
     private val onResolveConflict: ((OccurrenceRef) -> Unit)? = null,
 ) : EventHost {
 
-    /** A form model with the job of its own coroutines, so the model's flows end when its screen has left the stack. */
-    private class Session(val model: FormModel, val job: Job)
+    /** A model with the job of its own coroutines, so its flows end when its screen has left the stack. */
+    private class Session<M>(val model: M, val job: Job)
 
-    private val sessions = mutableMapOf<FormSessionId, Session>()
+    private val sessions = mutableMapOf<FormSessionId, Session<FormModel>>()
+    private val details = mutableMapOf<OccurrenceRef, Session<DetailModel>>()
     private var nextSession = FIRST_SESSION
 
     init {
-        // A form that leaves the stack (saved, discarded) takes its state holder with it.
+        // A screen that leaves the stack (saved, discarded, deleted) takes its state holder with it. The models live on the app scope,
+        // so a rotation keeps them: open dialogs and a running delete still reach their model.
         scope.launch {
             controller.state
-                .map { state -> state.stack.filterIsInstance<InAppScreen.Form>().map { it.session }.toSet() }
+                .map { state ->
+                    state.stack.filterIsInstance<InAppScreen.Form>().map { it.session }.toSet() to
+                        state.stack.filterIsInstance<InAppScreen.Detail>().map { it.ref }.toSet()
+                }
                 .distinctUntilChanged()
-                .collect { open ->
-                    val gone = sessions.keys.filter { it !in open }
-                    gone.forEach { sessions.remove(it)?.job?.cancel() }
+                .collect { (forms, refs) ->
+                    sessions.keys.filter { it !in forms }.forEach { sessions.remove(it)?.job?.cancel() }
+                    details.keys.filter { it !in refs }.forEach { details.remove(it)?.job?.cancel() }
                 }
         }
     }
+
+    /** The number of live models (tests check that nothing leaks). */
+    internal val sessionCount: Int get() = sessions.size + details.size
 
     /** The clock of the screens; the zone is read at every use (a changed system zone applies at once). */
     val timeSource: TimeSource get() = time
@@ -90,24 +96,33 @@ class EventScreens(
     /** Opens the form for an existing event in [scope] (WH-05); [SeriesScope.ALL] for an event that is not a series. */
     fun openEditForm(ref: OccurrenceRef, scope: SeriesScope) = openForm(FormTarget.Edit(ref, scope))
 
+    /**
+     * The session ids are unique for the life of this object (which lives as long as the controller) and never an id that is on the
+     * stack or known. A push the controller refuses (the setup screens are showing) leaves no session behind.
+     */
     private fun openForm(target: FormTarget) {
+        val onStack = controller.state.value.stack.filterIsInstance<InAppScreen.Form>().map { it.session }
+        while (FormSessionId(nextSession) in sessions || FormSessionId(nextSession) in onStack) nextSession++
         val session = FormSessionId(nextSession++)
         sessions[session] = newSession(target)
         controller.openForm(session)
+        if (controller.state.value.stack.none { it == InAppScreen.Form(session) }) sessions.remove(session)?.job?.cancel()
     }
 
-    private fun newSession(target: FormTarget): Session {
+    private fun newSession(target: FormTarget): Session<FormModel> {
         val job = SupervisorJob(scope.coroutineContext[Job])
-        val model = FormModel(controller.platform, CoroutineScope(scope.coroutineContext + job), time, controller.messages, target)
+        val model = FormModel(controller.platform, CoroutineScope(scope.coroutineContext + job), time, controller.messages, target, saveScope = scope)
         return Session(model, job)
     }
 
     /** The form model of [session]; an unknown session gets a new event (the gallery and `controller.openForm` use this). */
     fun formModel(session: FormSessionId): FormModel = sessions.getOrPut(session) { newSession(FormTarget.New()) }.model
 
-    /** The detail model of [ref] on [scope] (the scope of the screen, so its flows end with the screen). */
-    fun detailModel(ref: OccurrenceRef, scope: CoroutineScope): DetailModel =
-        DetailModel(controller.platform, scope, time, controller.messages, ref)
+    /** The detail model of the stack entry [ref]: one per entry, kept while the entry is on the stack (rotation, a form above it). */
+    fun detailModel(ref: OccurrenceRef): DetailModel = details.getOrPut(ref) {
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        Session(DetailModel(controller.platform, CoroutineScope(scope.coroutineContext + job), time, controller.messages, ref), job)
+    }.model
 
     /** The form on the stack (the last one): the form itself, or the one below the recurrence screen. */
     fun currentForm(): FormModel? {
@@ -166,9 +181,7 @@ class EventScreens(
 fun EventRoute(route: AppRoute, screens: EventScreens, modifier: Modifier = Modifier) {
     when (route) {
         is AppRoute.Detail -> {
-            val scope = rememberCoroutineScope()
-            val model = remember(route.ref, screens) { screens.detailModel(route.ref, scope) }
-            DetailRoute(model, screens, modifier, screens.zone)
+            DetailRoute(screens.detailModel(route.ref), screens, modifier, screens.zone)
         }
         is AppRoute.Form -> FormRoute(screens.formModel(route.session), screens, modifier, screens.today, screens.zone)
         AppRoute.Recurrence -> screens.currentForm()?.let { RecurrenceRoute(it.recurrence, screens, modifier, screens.zone) }

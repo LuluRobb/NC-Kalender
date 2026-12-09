@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.detail
 
+import de.lulurobb.nckalender.state.ScopePurpose
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
@@ -110,6 +111,19 @@ class DetailModelTest {
         env.model.onEdit()
         env.model.onDelete()
         assertTrue(env.effects.isEmpty())
+    }
+
+    @Test
+    fun `an invitation carries the name of its organizer`() = withDetail(
+        detailOf(isInvitation = true).copy(organizerName = "  Anna Muster "),
+    ) { env ->
+        assertEquals("Anna Muster", env.view.organizerName)
+        assertEquals(ReadOnlyReason.INVITATION, env.view.readOnly)
+    }
+
+    @Test
+    fun `an invitation without a known organizer has no name`() = withDetail(detailOf(isInvitation = true).copy(organizerName = " ")) { env ->
+        assertNull(env.view.organizerName)
     }
 
     @Test
@@ -237,6 +251,13 @@ class DetailModelTest {
         val ask = assertIs<DetailEffect.AskScope>(env.effects.single())
         assertEquals(ScopePurpose.DELETE, ask.purpose)
         assertEquals(3, ask.allowed.size)
+    }
+
+    @Test
+    fun `the scope question asks the platform with the purpose of the action`() = withDetail(series) { env ->
+        env.model.onEdit()
+        env.model.onDelete()
+        assertEquals(listOf(ScopePurpose.EDIT, ScopePurpose.DELETE), env.platform.scopePurposes)
     }
 
     @Test

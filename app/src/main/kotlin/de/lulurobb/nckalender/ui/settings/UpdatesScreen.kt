@@ -47,7 +47,7 @@ fun UpdatesScreen(
     SettingsScrollPage(settingsPageTitle(SettingsPage.UPDATES), onBack, bottomBarHeight, modifier) {
         val rows = buildList {
             add(stringResource(R.string.update_key_installed) to state.installedVersion)
-            state.lastCheck?.let { add(stringResource(R.string.update_key_last_check) to dayTimeText(it)) }
+            state.lastCheckAt?.let { add(stringResource(R.string.update_key_last_check) to dayTimeText(it)) }
         }
         KeyValueGroup(rows)
         when (val update = state.update) {
@@ -127,7 +127,7 @@ private fun DownloadCard(download: UpdateState.Downloading) {
     NcGroup(Modifier.padding(top = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(R.string.update_downloading, download.version, percent),
+                germanString(R.string.update_downloading, download.version, percent),
                 style = NcTheme.type.body,
                 color = NcTheme.colors.label,
             )

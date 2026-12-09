@@ -42,6 +42,52 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Calls from other apps (IM-01, IM-03, 10.1): open or share an .ics file, "Zum Kalender hinzufuegen". A separate activity in the task of
+            the caller, so back returns to the calling app. Exported on purpose: the intent filters are the interface; the input is checked in
+            ExternalIntents and nothing is read except the file the caller hands over.
+        -->
+        <activity
+            android:name=".ui.importing.ExternalEventActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Open with: .ics files by type (IM-01) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- Open with: .ics files that come as a generic type, by the name (IM-01) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.ics" />
+            </intent-filter>
+            <!-- Share (IM-01) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- Zum Kalender hinzufuegen (IM-03) -->
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

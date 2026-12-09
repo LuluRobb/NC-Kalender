@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +77,11 @@ fun SetupRoute(
     SetupSideEffects(model, state.pendingBrowserUrl)
     when (step) {
         SetupStep.PERMISSIONS -> PermissionsRoute(permissionsModel, onFinishPermissions, modifier)
-        SetupStep.SERVER_ENTRY, SetupStep.WAITING -> SetupScreenContent(state, model, onCancel, modifier)
+        SetupStep.SERVER_ENTRY, SetupStep.WAITING -> {
+            // The short discovery step has no cancel: back does nothing (it would otherwise leave a half set up account).
+            BackHandler(enabled = state.screen.blocksBack) {}
+            SetupScreenContent(state, model, onCancel, modifier)
+        }
     }
 }
 
@@ -179,10 +184,17 @@ internal fun ServerEntryScreen(
             HintBox(stringResource(R.string.setup_hint_device_entry), warning = true, announce = true)
         }
         Spacer(Modifier.height(16.dp))
-        NcButton(stringResource(R.string.setup_button_login), submit, wide = true, icon = NcIcons.External)
+        if (entry.loginOffered) {
+            NcButton(stringResource(R.string.setup_button_login), submit, wide = true, icon = NcIcons.External)
+        }
         if (entry.relogin) {
-            Spacer(Modifier.height(8.dp))
-            NcButton(stringResource(R.string.setup_relogin_later), onLater, style = NcButtonStyle.Tonal, wide = true)
+            if (entry.loginOffered) {
+                Spacer(Modifier.height(8.dp))
+                NcButton(stringResource(R.string.setup_relogin_later), onLater, style = NcButtonStyle.Tonal, wide = true)
+            } else {
+                // Without the login button "Später" is the main action.
+                NcButton(stringResource(R.string.setup_relogin_later), onLater, wide = true)
+            }
         }
     }
 }

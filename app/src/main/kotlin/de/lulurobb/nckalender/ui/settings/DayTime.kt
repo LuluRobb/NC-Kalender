@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.TimeSource
@@ -41,6 +42,16 @@ internal fun formatClock(time: LocalTime): String = timeFormat.format(time)
 internal fun formatShortDate(date: LocalDate): String = dateFormat.format(date)
 
 internal fun formatLongDate(date: LocalDate): String = longDateFormat.format(date)
+
+/**
+ * The clock the settings pages use to say "Heute" and "Gestern". The pages keep the instant in their state and compute
+ * the [DayTime] when they draw, so the word is right after midnight and after the clock or zone changed (SY-10).
+ */
+internal val LocalSettingsTime = staticCompositionLocalOf { TimeSource() }
+
+/** [dayTimeText] of [instant] seen from [LocalSettingsTime], computed while drawing. */
+@Composable
+fun dayTimeText(instant: Instant): String = dayTimeText(dayTimeOf(instant, LocalSettingsTime.current))
 
 /** "Heute, 10:00 Uhr", "Gestern, 10:00 Uhr" or "Mi., 9. Dez., 10:00 Uhr". */
 @Composable

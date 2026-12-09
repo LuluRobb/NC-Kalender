@@ -10,19 +10,25 @@ enum class NotificationStep {
 }
 
 /**
- * What a tap on "Öffnen" at the notifications row does first. From Android 13 ([sdkInt] 33) the runtime dialog is
- * asked, unless the permission is already granted ([runtimeGranted]) and the notifications are switched off in the
- * system settings; then only the settings help.
+ * What a tap on "Öffnen" at the notifications row does. From Android 13 ([sdkInt] 33) the runtime dialog is asked,
+ * unless the permission is already granted ([runtimeGranted]) and the notifications are switched off in the system
+ * settings; then only the settings help. [settingsNext] is the flag of [settingsNextAfterRequest]: the system answered
+ * the last request without asking, so this tap opens the settings.
  */
-fun notificationStep(sdkInt: Int, runtimeGranted: Boolean): NotificationStep =
-    if (sdkInt >= RUNTIME_NOTIFICATION_SDK && !runtimeGranted) NotificationStep.REQUEST_PERMISSION else NotificationStep.OPEN_SETTINGS
+fun notificationStep(sdkInt: Int, runtimeGranted: Boolean, settingsNext: Boolean = false): NotificationStep =
+    if (sdkInt >= RUNTIME_NOTIFICATION_SDK && !runtimeGranted && !settingsNext) {
+        NotificationStep.REQUEST_PERMISSION
+    } else {
+        NotificationStep.OPEN_SETTINGS
+    }
 
 /**
- * True when the notification settings should open after the runtime dialog returned: the answer was "no" and the system
- * will not show the dialog again ([rationaleNeeded] false), so only the settings can still help (8.6: permanently
- * refused). After a first "no" the rationale flag is true and a second tap asks again.
+ * Whether the NEXT tap has to open the notification settings after the runtime dialog returned: the answer was "no"
+ * and the system will not show the dialog again ([rationaleNeeded] false, 8.6: permanently refused). The settings never
+ * open right after the decline, the user just said no; they open on the next tap. After a first "no" the rationale flag
+ * is true and a second tap asks again.
  */
-fun openSettingsAfterRequest(granted: Boolean, rationaleNeeded: Boolean): Boolean = !granted && !rationaleNeeded
+fun settingsNextAfterRequest(granted: Boolean, rationaleNeeded: Boolean): Boolean = !granted && !rationaleNeeded
 
 /** The first Android version with the runtime permission for notifications. */
 const val RUNTIME_NOTIFICATION_SDK = 33

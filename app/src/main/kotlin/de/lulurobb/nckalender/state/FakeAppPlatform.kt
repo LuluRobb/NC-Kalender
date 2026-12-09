@@ -87,7 +87,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     /** Details returned by [eventDetail]. */
     val details = MutableStateFlow<Map<OccurrenceRef, EventDetail>>(emptyMap())
     val conflictList = MutableStateFlow<List<ConflictView>>(emptyList())
-    val rejectedList = MutableStateFlow<List<EventDetail>>(emptyList())
+    val rejectedList = MutableStateFlow<List<RejectedEvent>>(emptyList())
 
     /**
      * When set, every create, update, move, delete and undo call returns this result and changes nothing. Null (the
@@ -117,6 +117,13 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     val retriedObjects = mutableListOf<ObjectId>()
     val takenServerVersions = mutableListOf<ObjectId>()
     val committedImports = mutableListOf<Pair<Long, CalendarId>>()
+    val cancelledImports = mutableListOf<Long>()
+    val retargetedImports = mutableListOf<Pair<Long, CalendarId>>()
+    val importPreviews = mutableListOf<Triple<String, String?, CalendarId?>>()
+
+    /** Returned by [insertPrefill]; null = no prefill. */
+    var insertPrefillResult: EventFields? = null
+    val insertPrefillRequests = mutableListOf<Map<String, Any?>>()
     var cancelLoginCalls = 0
 
     /** Number of [onSetupForeground] and [onSetupBackground] calls, and whether the last one was the foreground. */
@@ -126,6 +133,14 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     var reloginCalls = 0
     var logoutCalls = 0
     var permissionRefreshes = 0
+
+    /** Number of [onAppStarted], [onAppResumed] and [onAppStopped] calls. */
+    var appStarts = 0
+    var appResumes = 0
+    var appStops = 0
+
+    /** The purposes [allowedScopes] was asked with, in order. */
+    val scopePurposes = mutableListOf<ScopePurpose>()
     var updateChecks = 0
     var updateStarts = 0
 
@@ -135,6 +150,9 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     private var nextToken = 1L
     private var nextObjectId = 1_000L
     private var nextReportId = 1L
+
+    /** The server address the flow showed or used last (the prefill of a cancelled login, like the core). */
+    private var shownBase = ""
 
     /** Whether the running login flow is a re-login (kept across the states without that flag). */
     private var reloginFlow = false
@@ -161,7 +179,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override fun conflicts(): Flow<List<ConflictView>> = conflictList
 
-    override fun rejectedEvents(): Flow<List<EventDetail>> = rejectedList
+    override fun rejectedEvents(): Flow<List<RejectedEvent>> = rejectedList
 
     override suspend fun newEventFields(start: LocalDateTime?, end: LocalDateTime?, allDay: Boolean): EventFields {
         val begin = start ?: time.localNow().withMinute(0).withSecond(0).withNano(0).plusHours(1)
@@ -198,15 +216,17 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         )
     }
 
-    override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope> {
+    override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> {
+        scopePurposes += purpose
         allowedScopeSet?.let { return it }
         val recurring = occurrenceList.value.firstOrNull { it.ref == ref }?.isRecurring
             ?: details.value[ref]?.let { it.recurrence !is RecurrenceInfo.None }
             ?: false
         if (!recurring) return setOf(SeriesScope.ALL)
         val custom = details.value[ref]?.recurrence is RecurrenceInfo.Custom
-        // 14.1 Nr. 13: a day shift of a rule the form cannot show does not offer "Alle Termine".
-        return if (dayShift && custom) setOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING) else SeriesScope.entries.toSet()
+        // 14.1 Nr. 13: a day shift of a rule the form cannot show does not offer "Alle Termine"; a deletion ignores the shift.
+        val shifted = dayShift && purpose == ScopePurpose.EDIT
+        return if (shifted && custom) setOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING) else SeriesScope.entries.toSet()
     }
 
     // ---- Events ----
@@ -370,8 +390,8 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override suspend fun retryRejected(objectId: ObjectId) {
         retriedObjects += objectId
-        val had = rejectedList.value.any { it.ref.objectId == objectId }
-        rejectedList.value = rejectedList.value.filterNot { it.ref.objectId == objectId }
+        val had = rejectedList.value.any { it.detail.ref.objectId == objectId }
+        rejectedList.value = rejectedList.value.filterNot { it.detail.ref.objectId == objectId }
         if (had) {
             syncOverview.value = syncOverview.value.copy(rejectedCount = rejectedList.value.size)
             markPending()
@@ -380,7 +400,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override suspend fun takeServerVersion(objectId: ObjectId) {
         takenServerVersions += objectId
-        rejectedList.value = rejectedList.value.filterNot { it.ref.objectId == objectId }
+        rejectedList.value = rejectedList.value.filterNot { it.detail.ref.objectId == objectId }
         syncOverview.value = syncOverview.value.copy(rejectedCount = rejectedList.value.size)
     }
 
@@ -394,9 +414,24 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         }
     }
 
-    override suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview = importPreview
+    override suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview {
+        importPreviews += Triple(text, fileName, calendarId)
+        return importPreview
+    }
 
-    override suspend fun retargetImport(sessionId: Long, calendarId: CalendarId): ImportPreview = importPreview
+    override suspend fun retargetImport(sessionId: Long, calendarId: CalendarId): ImportPreview {
+        retargetedImports += sessionId to calendarId
+        return importPreview
+    }
+
+    override suspend fun cancelImport(sessionId: Long) {
+        cancelledImports += sessionId
+    }
+
+    override suspend fun insertPrefill(extras: Map<String, Any?>): EventFields? {
+        insertPrefillRequests += extras
+        return insertPrefillResult
+    }
 
     override suspend fun commitImport(sessionId: Long, calendarId: CalendarId): ImportResult {
         committedImports += sessionId to calendarId
@@ -454,6 +489,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         deviceEntryMayRemain.value = false
         val relogin = currentRelogin()
         val trimmed = address.trim()
+        if (trimmed.isNotEmpty()) shownBase = trimmed
         val error = when {
             trimmed.isEmpty() -> SetupError.EMPTY_ADDRESS
             trimmed.startsWith("http://", ignoreCase = true) -> SetupError.HTTPS_REQUIRED
@@ -471,11 +507,18 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         if (error == null) browserEvents.trySend(DEMO_LOGIN_URL)
     }
 
+    /**
+     * Like `SetupFlow.doCancel`: the entry is prefilled with the base address of the login that was cancelled (the last
+     * submitted one), else with the address of the account, else with the address shown last.
+     */
     override fun cancelLogin() {
         cancelLoginCalls++
         deviceEntryMayRemain.value = false
         val relogin = currentRelogin()
-        setup.value = SetupView.EnterServer(prefill = if (relogin) account.value?.server.orEmpty() else "", error = null, relogin = relogin)
+        val pending = setup.value.let { it == SetupView.CheckingServer || it is SetupView.WaitingForBrowser || it == SetupView.Discovering }
+        val prefill = (if (pending) shownBase.takeIf { it.isNotEmpty() } else null) ?: account.value?.server ?: shownBase
+        shownBase = prefill
+        setup.value = SetupView.EnterServer(prefill = prefill, error = null, relogin = relogin)
     }
 
     override fun onSetupForeground() {
@@ -526,6 +569,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     override suspend fun logout() {
         logoutCalls++
         reloginFlow = false
+        shownBase = ""
         deviceEntryMayRemain.value = false
         account.value = null
         setup.value = SetupView.EnterServer(prefill = "", error = null, relogin = false)
@@ -546,6 +590,18 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override fun refreshPermissions() {
         permissionRefreshes++
+    }
+
+    override fun onAppResumed() {
+        appResumes++
+    }
+
+    override fun onAppStarted() {
+        appStarts++
+    }
+
+    override fun onAppStopped() {
+        appStops++
     }
 
     override fun checkForUpdate() {

@@ -11,18 +11,28 @@ import de.lulurobb.nckalender.model.sync.SyncOverview
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.sync.SyncReport
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.state.RejectedEvent
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.common.UiMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -49,6 +59,7 @@ data class RunSummary(val outcome: SyncOutcome, val uploaded: Int, val downloade
 /**
  * One rejected event of the list (7.7): the server did not take the upload, the local version stays. [date] and [time]
  * are local to the device; [time] is null for an all-day event. [busy] is true while an action on it runs.
+ * [knownToServer] false: the server never had the event, "take the server version" only removes it from the device.
  */
 data class RejectedRow(
     val objectId: ObjectId,
@@ -57,12 +68,16 @@ data class RejectedRow(
     val time: LocalTime?,
     val calendarName: String?,
     val busy: Boolean,
-)
+    val knownToServer: Boolean = true,
+) {
+    /** The title and the calendar name are user data and stay out of logs (SE-02). */
+    override fun toString(): String = "RejectedRow(objectId=$objectId, busy=$busy, knownToServer=$knownToServer)"
+}
 
 /** What the sync details page shows (SY-06, SY-10, 7.10). */
 data class SyncDetailsState(
-    /** The last successful sync, null = never. */
-    val lastSync: DayTime?,
+    /** The last successful sync, null = never. The screen turns it into "Heute" or "Gestern" when it draws (SY-10). */
+    val lastSyncAt: Instant?,
     val pendingCount: Int,
     val conflictCount: Int,
     val issue: SyncIssue,
@@ -73,37 +88,55 @@ data class SyncDetailsState(
     /** The notes that are not acknowledged yet, newest first (SY-07, stay until "OK"). */
     val notices: List<Notice>,
     val rejected: List<RejectedRow>,
-)
+    /** The list of rejected events could not be read; the page shows a line with "Erneut laden" ([SyncDetailsModel.reloadRejected]). */
+    val rejectedLoadFailed: Boolean = false,
+) {
+    /** Notes and event titles are user data and stay out of logs (SE-02): only the sizes are printed. */
+    override fun toString(): String =
+        "SyncDetailsState(pendingCount=$pendingCount, conflictCount=$conflictCount, issue=$issue, interval=$interval, " +
+            "running=$running, notices=${notices.size}, rejected=${rejected.size}, rejectedLoadFailed=$rejectedLoadFailed)"
+}
 
 /**
  * State holder of the sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, 7.7): the figures of
  * the [SyncOverview], the error kind, the last run, the interval chips, the notes until they are acknowledged and the
  * rejected events with their two actions "Erneut versuchen" ([retry]) and "Server-Fassung übernehmen"
  * ([takeServerVersion]). An action on a rejected event marks its row busy until the platform has removed it, so a
- * double tap acts once.
+ * double tap acts once; a failing action posts [UiMessage.RejectedActionFailed]. A failing list flow is shown as
+ * [SyncDetailsState.rejectedLoadFailed] (not as "no rejected events") and read again by [reloadRejected].
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SyncDetailsModel(
     private val platform: AppPlatform,
     private val scope: CoroutineScope,
     private val time: TimeSource = TimeSource(),
+    private val messages: AppMessages = AppMessages(),
 ) {
     private val busy = MutableStateFlow<Set<ObjectId>>(emptySet())
+    private val reloadCount = MutableStateFlow(0)
+
+    /** The rejected events and whether reading them failed; a new [reloadCount] starts the flow again. */
+    private val rejectedSource: Flow<Pair<List<RejectedEvent>, Boolean>> = reloadCount.flatMapLatest {
+        flow { emitAll(platform.rejectedEvents()) }
+            .map { list -> list to false }
+            .catch { emit(emptyList<RejectedEvent>() to true) }
+    }
 
     val state: StateFlow<SyncDetailsState> = combine(
         combine(platform.syncOverview, platform.lastSyncReport, platform.notices) { overview, report, notices ->
             Triple(overview, report, notices)
         },
         combine(
-            platform.rejectedEvents().catch { emit(emptyList()) },
+            rejectedSource,
             platform.calendars,
             platform.settings,
             busy,
-        ) { rejected, calendars, settings, busyIds ->
+        ) { (rejected, failed), calendars, settings, busyIds ->
             val names: Map<CalendarId, String> = calendars.associate { it.id to it.displayName }
-            rejected.map { rejectedRow(it, names, busyIds) } to settings.syncInterval
+            Triple(rejected.map { rejectedRow(it, names, busyIds) }, failed, settings.syncInterval)
         },
-    ) { (overview, report, notices), (rejected, interval) ->
-        build(overview, report, notices, rejected, interval)
+    ) { (overview, report, notices), (rejected, failed, interval) ->
+        build(overview, report, notices, rejected, interval, failed)
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
@@ -113,6 +146,7 @@ class SyncDetailsModel(
             platform.notices.value,
             emptyList(),
             platform.settings.value.syncInterval,
+            false,
         ),
     )
 
@@ -122,8 +156,9 @@ class SyncDetailsModel(
         notices: List<Notice>,
         rejected: List<RejectedRow>,
         interval: SyncInterval,
+        rejectedFailed: Boolean,
     ) = SyncDetailsState(
-        lastSync = overview.lastSuccessAt?.let { dayTimeOf(it, time) },
+        lastSyncAt = overview.lastSuccessAt,
         pendingCount = overview.pendingCount,
         conflictCount = overview.conflictCount,
         issue = syncIssue(overview),
@@ -132,9 +167,11 @@ class SyncDetailsModel(
         running = overview.running,
         notices = notices.filter { !it.acknowledged }.sortedByDescending { it.createdAt },
         rejected = rejected,
+        rejectedLoadFailed = rejectedFailed,
     )
 
-    private fun rejectedRow(detail: EventDetail, names: Map<CalendarId, String>, busyIds: Set<ObjectId>): RejectedRow {
+    private fun rejectedRow(rejectedEvent: RejectedEvent, names: Map<CalendarId, String>, busyIds: Set<ObjectId>): RejectedRow {
+        val detail: EventDetail = rejectedEvent.detail
         val (date, clock) = when (val t = detail.time) {
             is EventTime.Timed -> time.local(t.start).let { it.toLocalDate() to it.toLocalTime() }
             is EventTime.AllDay -> t.start to null
@@ -146,7 +183,13 @@ class SyncDetailsModel(
             time = clock,
             calendarName = names[detail.calendarId],
             busy = detail.ref.objectId in busyIds,
+            knownToServer = rejectedEvent.knownToServer,
         )
+    }
+
+    /** The page is entered or "Erneut laden" was tapped: reads the rejected events again after a failure. Does nothing while the list works. */
+    fun reloadRejected() {
+        if (state.value.rejectedLoadFailed) reloadCount.update { it + 1 }
     }
 
     /** SY-06. */
@@ -181,6 +224,7 @@ class SyncDetailsModel(
                 throw e
             } catch (_: Exception) {
                 // The platform keeps the object in the list when it failed; the row is free again below.
+                messages.post(UiMessage.RejectedActionFailed)
             } finally {
                 busy.update { it - objectId }
             }

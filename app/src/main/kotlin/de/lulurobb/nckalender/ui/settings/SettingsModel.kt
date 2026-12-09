@@ -23,7 +23,12 @@ data class SettingsState(
     /** For the summary line of the "Updates" row on the root. */
     val update: UpdateState,
     val versionName: String,
-)
+) {
+    /** The account holds the server address and the names and stays out of logs (SE-02). */
+    override fun toString(): String =
+        "SettingsState(settings=$settings, account=${if (account != null) "present" else "none"}, permissions=$permissions, " +
+            "update=${update::class.simpleName}, versionName=$versionName)"
+}
 
 /** The choices of ES-04 in minutes. */
 val DURATION_OPTIONS: List<Int> = listOf(15, 30, 45, 60, 90, 120)

@@ -13,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,7 +43,7 @@ internal val INTERVAL_OPTIONS: List<SyncInterval> = listOf(SyncInterval.MIN_15, 
  * The sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, DESIGN 5.11): the figures as a value
  * group ("Letzter Sync", "Wartende Änderungen", "Konflikte" only when there are some, "Fehler", "Letzter Lauf" once a
  * run happened), the notes with "OK" (they stay until acknowledged), the rejected events with "Erneut versuchen" and
- * "Server-Fassung übernehmen" (7.7), then the interval chips and "Jetzt synchronisieren" (tonal, full width).
+ * "Server-Fassung übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval chips and "Jetzt synchronisieren" (tonal, full width).
  */
 @Composable
 fun SyncDetailsScreen(
@@ -51,6 +53,7 @@ fun SyncDetailsScreen(
     onAcknowledge: (Long) -> Unit,
     onRetry: (ObjectId) -> Unit,
     onTakeServerVersion: (RejectedRow) -> Unit,
+    onReload: () -> Unit,
     onBack: () -> Unit,
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
@@ -59,7 +62,7 @@ fun SyncDetailsScreen(
         val rows = buildList {
             add(
                 stringResource(R.string.sync_key_last_sync) to
-                    (state.lastSync?.let { dayTimeText(it) } ?: stringResource(R.string.sync_value_never)),
+                    (state.lastSyncAt?.let { dayTimeText(it) } ?: stringResource(R.string.sync_value_never)),
             )
             add(stringResource(R.string.sync_key_pending) to state.pendingCount.toString())
             if (state.conflictCount > 0) add(stringResource(R.string.sync_key_conflicts) to state.conflictCount.toString())
@@ -76,7 +79,22 @@ fun SyncDetailsScreen(
                 }
             }
         }
-        if (state.rejected.isNotEmpty()) {
+        if (state.rejectedLoadFailed) {
+            NcSectionHeader(stringResource(R.string.sync_section_rejected))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.sync_rejected_load_failed),
+                    style = NcTheme.type.bodySmall,
+                    color = NcTheme.colors.danger,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                NcTextButton(stringResource(R.string.sync_rejected_reload), onReload)
+            }
+        } else if (state.rejected.isNotEmpty()) {
             NcSectionHeader(stringResource(R.string.sync_section_rejected))
             Text(
                 stringResource(R.string.sync_rejected_note),
@@ -146,7 +164,7 @@ private fun RejectedItem(row: RejectedRow, onRetry: () -> Unit, onTakeServerVers
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NcButton(stringResource(R.string.sync_rejected_retry), onRetry, style = NcButtonStyle.Tonal, small = true, enabled = !row.busy)
             NcButton(
-                stringResource(R.string.sync_rejected_take_server),
+                stringResource(if (row.knownToServer) R.string.sync_rejected_take_server else R.string.sync_rejected_remove_local),
                 onTakeServerVersion,
                 style = NcButtonStyle.Outlined,
                 small = true,
@@ -167,18 +185,20 @@ private fun rejectedWhenText(row: RejectedRow): String {
 }
 
 /**
- * "Server-Fassung übernehmen?" (7.7): the local version of the event is dropped, so the page asks first. "Abbrechen"
- * or back leave everything as it is; "Übernehmen" closes the dialog and calls [onConfirm].
+ * "Server-Fassung übernehmen?" (7.7): the local version of the event is dropped, so the page asks first. For an event
+ * the server never knew ([knownToServer] false) there is no server version: the dialog says that the event is removed
+ * from this device and the button reads "Vom Gerät entfernen". "Abbrechen" or back leave everything as it is; the
+ * confirming button closes the dialog and calls [onConfirm].
  */
-fun takeServerVersionDialog(title: String, onConfirm: () -> Unit): AppDialog = AppDialog { actions ->
+fun takeServerVersionDialog(title: String, knownToServer: Boolean, onConfirm: () -> Unit): AppDialog = AppDialog { actions ->
     NcDialog(
-        title = stringResource(R.string.sync_take_server_title),
-        text = stringResource(R.string.sync_take_server_text, title),
+        title = stringResource(if (knownToServer) R.string.sync_take_server_title else R.string.sync_remove_local_title),
+        text = if (knownToServer) stringResource(R.string.sync_take_server_text, title) else stringResource(R.string.sync_remove_local_text),
         onDismissRequest = actions.cancel,
         buttons = listOf(
             NcDialogButton(stringResource(R.string.sync_take_server_cancel), actions.cancel),
             NcDialogButton(
-                text = stringResource(R.string.sync_take_server_confirm),
+                text = stringResource(if (knownToServer) R.string.sync_take_server_confirm else R.string.sync_rejected_remove_local),
                 onClick = {
                     actions.close()
                     onConfirm()

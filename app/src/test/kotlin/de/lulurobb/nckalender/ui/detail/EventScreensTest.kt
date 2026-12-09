@@ -160,6 +160,66 @@ class EventScreensTest {
     }
 
     @Test
+    fun `a detail model survives while its entry is on the stack, also under a form`() = withScreens { env ->
+        env.screens.openDetail(EVENT_REF)
+        val model = env.screens.detailModel(EVENT_REF)
+        // A "rotation" asks again for the model of the same entry: it is the same one, with its state.
+        assertSame(model, env.screens.detailModel(EVENT_REF))
+        env.screens.openForm(EVENT_REF, SeriesScope.ALL)
+        assertSame(model, env.screens.detailModel(EVENT_REF))
+        assertNotNull(model.state.value.view)
+    }
+
+    @Test
+    fun `a dialog answer after a rotation reaches the same model and a delete keeps its snackbar`() = withScreens { env ->
+        env.screens.openDetail(EVENT_REF)
+        val before = env.screens.detailModel(EVENT_REF)
+        val after = env.screens.detailModel(EVENT_REF)
+        after.delete(SeriesScope.ALL)
+        assertSame(before, after)
+        assertEquals(listOf(EVENT_REF to SeriesScope.ALL), env.platform.deletedEvents)
+        assertIs<de.lulurobb.nckalender.ui.common.UiMessage.EventDeleted>(env.controller.messages.message.value)
+    }
+
+    @Test
+    fun `a detail model ends when its entry leaves the stack`() = withScreens { env ->
+        env.screens.openDetail(EVENT_REF)
+        val first = env.screens.detailModel(EVENT_REF)
+        env.screens.back()
+        env.platform.details.value = emptyMap()
+        // Cancelled with its entry: it no longer follows the platform.
+        assertNotNull(first.state.value.view)
+        env.screens.openDetail(EVENT_REF)
+        assertNotSame(first, env.screens.detailModel(EVENT_REF))
+    }
+
+    @Test
+    fun `a push the controller refuses leaves no form session behind`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = testPlatform()
+        val controller = AppController(platform, backgroundScope, eventTime())
+        val screens = EventScreens(controller, backgroundScope, eventTime())
+        advanceUntilIdle()
+        // No account: the setup screens show and a push is refused.
+        screens.openNewForm()
+        assertTrue(controller.state.value.stack.isEmpty())
+        assertEquals(0, screens.sessionCount)
+        platform.account.value = TEST_ACCOUNT
+        advanceUntilIdle()
+        screens.openNewForm()
+        assertEquals(1, screens.sessionCount)
+        assertIs<InAppScreen.Form>(controller.state.value.stack.single())
+    }
+
+    @Test
+    fun `session ids are never reused while one is on the stack`() = withScreens { env ->
+        env.controller.openForm(FormSessionId(1))
+        env.screens.formModel(FormSessionId(1))
+        env.screens.openNewForm()
+        val ids = env.controller.state.value.stack.filterIsInstance<InAppScreen.Form>().map { it.session.value }
+        assertEquals(2, ids.distinct().size)
+    }
+
+    @Test
     fun `the model of a form for an own calendar offers it`() = withScreens { env ->
         env.screens.openNewForm()
         assertEquals(OWN, env.screens.formModel(topSession(env)).state.value.calendarId)

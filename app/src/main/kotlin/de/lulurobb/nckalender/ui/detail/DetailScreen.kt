@@ -138,7 +138,10 @@ private fun DetailContent(
     )
     when (view.readOnly) {
         ReadOnlyReason.CALENDAR -> NcNotice(stringResource(R.string.detail_notice_read_only))
-        ReadOnlyReason.INVITATION -> NcNotice(stringResource(R.string.detail_notice_invitation))
+        ReadOnlyReason.INVITATION -> NcNotice(
+            view.organizerName?.let { stringResource(R.string.detail_notice_invitation_from, it) }
+                ?: stringResource(R.string.detail_notice_invitation),
+        )
         null -> Unit
     }
     if (view.hasConflict) {

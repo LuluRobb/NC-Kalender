@@ -104,11 +104,56 @@ class SetupModelTest {
     }
 
     @Test
-    fun `leaving the waiting step returns to an empty entry and keeps nothing typed`() = withModel { model, platform ->
+    fun `leaving the waiting step returns to the entry with the address of the cancelled login (like the core)`() = withModel { model, platform ->
         model.onAddressChange("cloud.example.org")
         model.submit()
         platform.cancelLogin()
-        assertEquals(SetupScreen.Entry("", relogin = false, error = null), model.screen)
+        assertEquals(SetupScreen.Entry("cloud.example.org", relogin = false, error = null), model.screen)
+    }
+
+    @Test
+    fun `a field error is hidden once the text differs from the address it was raised for and returns with it`() = withModel { model, platform ->
+        model.onAddressChange("cloud.example.org")
+        platform.setup.value = SetupView.CheckingServer
+        platform.setup.value = SetupView.EnterServer("cloud.example.org", SetupError.UNREACHABLE, relogin = false)
+        assertEquals(SetupError.UNREACHABLE, model.entry.error)
+        model.onAddressChange("cloud.example.or")
+        assertNull(model.entry.error)
+        assertEquals("cloud.example.or", model.entry.address)
+        model.onAddressChange("cloud.example.org")
+        assertEquals(SetupError.UNREACHABLE, model.entry.error)
+    }
+
+    @Test
+    fun `a new error is shown for the new address`() = withModel { model, platform ->
+        platform.setup.value = SetupView.EnterServer("a.example.org", SetupError.UNREACHABLE, relogin = false)
+        model.onAddressChange("b.example.org")
+        assertNull(model.entry.error)
+        platform.setup.value = SetupView.CheckingServer
+        platform.setup.value = SetupView.EnterServer("b.example.org", SetupError.NOT_NEXTCLOUD, relogin = false)
+        assertEquals(SetupError.NOT_NEXTCLOUD, model.entry.error)
+    }
+
+    @Test
+    fun `system back does nothing during the discovery step only`() = withModel { model, platform ->
+        assertFalse(model.screen.blocksBack)
+        platform.setup.value = SetupView.CheckingServer
+        assertFalse(model.screen.blocksBack)
+        platform.setup.value = SetupView.WaitingForBrowser("https://nextcloud.example.org/login", Instant.EPOCH, relogin = false)
+        assertFalse(model.screen.blocksBack)
+        platform.setup.value = SetupView.Discovering
+        assertTrue(model.screen.blocksBack)
+    }
+
+    @Test
+    fun `the login is offered unless a re-login ran into a host change (KO-04)`() = withModel(account = true) { model, platform ->
+        platform.startRelogin()
+        assertTrue(model.entry.loginOffered)
+        platform.failLogin(SetupError.UNREACHABLE)
+        assertTrue(model.entry.loginOffered)
+        platform.failLogin(SetupError.HOST_CHANGED)
+        assertFalse(model.entry.loginOffered)
+        assertTrue(SetupScreen.Entry("x", relogin = false, error = SetupError.HOST_CHANGED).loginOffered)
     }
 
     // ---- The address field ----

@@ -37,6 +37,7 @@ import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.MainTab
+import de.lulurobb.nckalender.state.RejectedEvent
 import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.state.TimeSource
 import de.lulurobb.nckalender.ui.AppRoot
@@ -242,7 +243,7 @@ private fun SettingsHarness(
         }
         val platform: AppPlatform = wrap?.invoke(fake) ?: fake
         val controller = AppController(platform, scope, time)
-        val models = SettingsModels(platform, scope, AssetLicenseSource(assets), appName, time)
+        val models = SettingsModels(platform, scope, AssetLicenseSource(assets), appName, time, controller.messages)
         controller.selectTab(MainTab.SETTINGS)
         when (start) {
             is Start.Page -> start.page?.let(controller::openSettingsPage)
@@ -343,8 +344,8 @@ private object FakeSettingsData {
             Notice(4, NoticeKind.WRITE_REVOKED, "Familie", null, 3, NOW.minus(Duration.ofDays(2)), snackbarShown = true, acknowledged = true),
         )
         rejectedList.value = listOf(
-            rejected(21, "Kundentermin", LocalDateTime.of(2026, 12, 14, 14, 0), calendar = 2),
-            rejected(22, "Betriebsausflug", null, calendar = 1, day = LocalDate.of(2026, 12, 18)),
+            RejectedEvent(rejected(21, "Kundentermin", LocalDateTime.of(2026, 12, 14, 14, 0), calendar = 2), knownToServer = true),
+            RejectedEvent(rejected(22, "Betriebsausflug", null, calendar = 1, day = LocalDate.of(2026, 12, 18)), knownToServer = false),
         )
     }
 
@@ -354,7 +355,7 @@ private object FakeSettingsData {
         syncOverview.value = syncOverview.value.copy(pendingCount = 2, oldestPendingAt = NOW.minus(Duration.ofSeconds(30)))
         pendingForLogout = 2
         notices.value = listOf(Notice(1, NoticeKind.CALENDAR_GONE, "Verein", null, 2, NOW.minus(Duration.ofHours(5)), snackbarShown = true, acknowledged = false))
-        rejectedList.value = listOf(rejected(21, "Kundentermin", LocalDateTime.of(2026, 12, 14, 14, 0), calendar = 2))
+        rejectedList.value = listOf(RejectedEvent(rejected(21, "Kundentermin", LocalDateTime.of(2026, 12, 14, 14, 0), calendar = 2), knownToServer = true))
         update.value = UpdateState.Available("0.2.0", 6_400_000)
     }
 

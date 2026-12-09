@@ -30,6 +30,7 @@ import java.time.LocalTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -133,22 +134,34 @@ class FormModelTest {
     }
 
     @Test
-    fun `switching all-day after the user changed the reminders drops the wrong kind and adds no default`() = withForm(FormTarget.New()) { env ->
-        env.model.addReminder(ReminderSpec.BeforeStart(60))
+    fun `switching all-day after the user changed the reminders converts them and adds no default`() = withForm(FormTarget.New()) { env ->
+        env.model.addReminder(ReminderSpec.BeforeStart(2880))
         env.model.setAllDay(true)
-        assertEquals(emptyList(), env.state.reminders)
-        env.model.addReminder(ReminderSpec.AllDayAt(2, LocalTime.of(9, 0)))
+        assertEquals(listOf<ReminderSpec>(ReminderSpec.AllDayAt(0, LocalTime.of(9, 0)), ReminderSpec.AllDayAt(2, LocalTime.of(9, 0))), env.state.reminders)
         env.model.setAllDay(false)
-        assertEquals(emptyList(), env.state.reminders)
+        assertEquals(listOf<ReminderSpec>(ReminderSpec.BeforeStart(0), ReminderSpec.BeforeStart(2880)), env.state.reminders)
     }
 
     @Test
-    fun `an all-day switch keeps the kept alarms and a fixed point in time`() = withForm(
+    fun `an all-day switch keeps the kept alarms and converts the other reminders to the nearest kind`() = withForm(
         editAll,
         setup = existing(detailOf(reminders = listOf(ReminderSpec.Kept("k1", true), ReminderSpec.BeforeStart(15), ReminderSpec.Kept("k2", false)))),
     ) { env ->
         env.model.setAllDay(true)
-        assertEquals(listOf(ReminderSpec.Kept("k1", true), ReminderSpec.Kept("k2", false)), env.state.reminders)
+        assertEquals(listOf(ReminderSpec.Kept("k1", true), ReminderSpec.AllDayAt(0, LocalTime.of(9, 0)), ReminderSpec.Kept("k2", false)), env.state.reminders)
+        env.model.setAllDay(false)
+        assertEquals(listOf(ReminderSpec.Kept("k1", true), ReminderSpec.BeforeStart(0), ReminderSpec.Kept("k2", false)), env.state.reminders)
+    }
+
+    @Test
+    fun `converting reminders of an existing event loses nothing and merges duplicates`() = withForm(
+        editAll,
+        setup = existing(detailOf(reminders = listOf(ReminderSpec.BeforeStart(1440), ReminderSpec.BeforeStart(2880), ReminderSpec.BeforeStart(1500)))),
+    ) { env ->
+        env.model.setAllDay(true)
+        assertEquals(listOf(ReminderSpec.AllDayAt(1, LocalTime.of(9, 0)), ReminderSpec.AllDayAt(2, LocalTime.of(9, 0))), env.state.reminders)
+        env.model.setAllDay(false)
+        assertEquals(listOf(ReminderSpec.BeforeStart(1440), ReminderSpec.BeforeStart(2880)), env.state.reminders)
     }
 
     @Test
@@ -172,6 +185,17 @@ class FormModelTest {
     }
 
     @Test
+    fun `a multi-day all-day event switched to timed lasts the default duration on its first day`() = withForm(
+        FormTarget.New(LocalDateTime.of(2026, 12, 11, 0, 0), LocalDateTime.of(2026, 12, 13, 0, 0), allDay = true),
+    ) { env ->
+        assertEquals(date(2026, 12, 13), env.state.endDate)
+        env.model.setAllDay(false)
+        assertEquals(date(2026, 12, 11), env.state.endDate)
+        assertEquals(LocalTime.of(9, 0), env.state.startTime)
+        assertEquals(LocalTime.of(10, 0), env.state.endTime)
+    }
+
+    @Test
     fun `a timed event ending at midnight becomes an all-day event of the day before`() = withForm(
         FormTarget.New(LocalDateTime.of(2026, 12, 11, 20, 0), LocalDateTime.of(2026, 12, 12, 0, 0)),
     ) { env ->
@@ -183,8 +207,17 @@ class FormModelTest {
     // ---- Calendar chips ----
 
     @Test
-    fun `only writable calendars that take events are offered`() = withForm(FormTarget.New()) { env ->
+    fun `only writable visible calendars that take events are offered`() = withForm(FormTarget.New()) { env ->
+        assertEquals(listOf(OWN, SHARED), env.state.calendars.map { it.id })
+    }
+
+    @Test
+    fun `a hidden calendar stays selectable only as the current calendar of an edited event`() = withForm(
+        editAll,
+        setup = existing(detailOf(calendar = HIDDEN)),
+    ) { env ->
         assertEquals(listOf(OWN, SHARED, HIDDEN), env.state.calendars.map { it.id })
+        assertEquals(HIDDEN, env.state.calendarId)
     }
 
     @Test
@@ -235,6 +268,55 @@ class FormModelTest {
         assertEquals(emptyList(), env.platform.updatedEvents)
         assertTrue(env.effects.isEmpty())
         env.model.setEndTime(LocalTime.of(15, 0))
+        assertNull(env.state.error)
+    }
+
+    @Test
+    fun `an end equal to the start is an error unless the event was zero-length`() {
+        val same = instantOf(2026, 12, 10, 14, 0)
+        withForm(editAll, setup = existing(detailOf())) { env ->
+            env.model.setEndTime(LocalTime.of(14, 0))
+            env.model.save()
+            assertEquals(FormError.END_NOT_AFTER_START, env.state.error)
+            assertEquals(emptyList(), env.platform.updatedEvents)
+        }
+        withForm(editAll, setup = existing(detailOf(time = EventTime.Timed(same, same, "Europe/Berlin")))) { env ->
+            env.model.setTitle("x")
+            env.model.save()
+            assertNull(env.state.error)
+            assertEquals(1, env.platform.updatedEvents.size)
+        }
+        withForm(FormTarget.New()) { env ->
+            env.model.setEndTime(LocalTime.of(11, 0))
+            env.model.save()
+            assertEquals(FormError.END_NOT_AFTER_START, env.state.error)
+        }
+    }
+
+    @Test
+    fun `the end rule compares instants so a DST overlap with equal local times is fine`() {
+        // 25 October 2026: 02:30 happens twice in Berlin (00:30Z is CEST, 01:30Z is CET).
+        val start = java.time.Instant.parse("2026-10-25T00:30:00Z")
+        val end = java.time.Instant.parse("2026-10-25T01:30:00Z")
+        withForm(editAll, setup = existing(detailOf(time = EventTime.Timed(start, end, "Europe/Berlin")))) { env ->
+            assertEquals(env.state.startTime, env.state.endTime)
+            env.model.setTitle("x")
+            env.model.save()
+            assertNull(env.state.error)
+            val saved = env.platform.updatedEvents.single().third.time as EventTime.Timed
+            // The untouched fields keep the original instants, not the first 02:30 twice.
+            assertEquals(start, saved.start)
+            assertEquals(end, saved.end)
+        }
+    }
+
+    @Test
+    fun `a refusal of the end by the service shows the error until a time field changes`() = withForm(editAll, setup = existing()) { env ->
+        env.platform.rejectChanges(ChangeRejection.END_BEFORE_START)
+        env.model.setTitle("x")
+        env.model.save()
+        assertNotNull(env.state.error)
+        env.model.setEndTime(LocalTime.of(16, 0))
         assertNull(env.state.error)
     }
 
@@ -327,10 +409,10 @@ class FormModelTest {
     }
 
     @Test
-    fun `saving into a hidden calendar says so`() = withForm(FormTarget.New()) { env ->
-        env.model.setCalendar(HIDDEN)
+    fun `a change of an event in a hidden calendar says changed`() = withForm(editAll, setup = existing(detailOf(calendar = HIDDEN))) { env ->
+        env.model.setTitle("x")
         env.model.save()
-        assertEquals(UiMessage.EventCreatedInHiddenCalendar, env.messages.message.value)
+        assertIs<UiMessage.EventChanged>(env.messages.message.value)
     }
 
     @Test
@@ -388,6 +470,75 @@ class FormModelTest {
         assertEquals(RecurrenceChoice.Unchanged, fields.recurrence)
         val message = assertIs<UiMessage.EventChanged>(env.messages.message.value)
         assertEquals(UndoToken(1), message.undo)
+    }
+
+    @Test
+    fun `saving an unchanged edit form just closes without a call or a snackbar`() = withForm(editAll, setup = existing()) { env ->
+        env.model.save()
+        assertEquals(emptyList(), env.platform.updatedEvents)
+        assertNull(env.messages.message.value)
+        assertEquals(listOf<FormEffect>(FormEffect.Saved), env.effects)
+    }
+
+    @Test
+    fun `text the user did not touch is handed back as it was`() = withForm(
+        editAll,
+        setup = existing(detailOf(title = "  Teamrunde ", description = " Notiz\n", location = " Raum ")),
+    ) { env ->
+        env.model.setLocation("Raum 2")
+        env.model.save()
+        val saved = env.platform.updatedEvents.single().third
+        assertEquals("  Teamrunde ", saved.title)
+        assertEquals(" Notiz\n", saved.description)
+        assertEquals("Raum 2", saved.location)
+    }
+
+    @Test
+    fun `dates of all events of a series with a custom rule are locked`() = withForm(
+        editAll,
+        setup = existing(detailOf(recurrence = RecurrenceInfo.Custom("FREQ=DAILY;BYHOUR=9,17"))),
+    ) { env ->
+        assertTrue(env.state.datesLocked)
+        env.model.setStartDate(date(2026, 12, 20))
+        env.model.setEndDate(date(2026, 12, 21))
+        assertEquals(date(2026, 12, 10), env.state.startDate)
+        assertEquals(date(2026, 12, 10), env.state.endDate)
+        env.model.setStartTime(LocalTime.of(15, 0))
+        assertEquals(LocalTime.of(15, 0), env.state.startTime)
+        env.model.recurrence.setFrequency(Frequency.DAILY)
+        assertFalse(env.state.datesLocked)
+    }
+
+    @Test
+    fun `only this event and following of a custom rule keep their dates editable`() {
+        for (scope in listOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING)) {
+            withForm(
+                FormTarget.Edit(EVENT_REF, scope),
+                setup = existing(detailOf(recurrence = RecurrenceInfo.Custom("FREQ=DAILY;BYHOUR=9,17"))),
+            ) { env -> assertFalse(env.state.datesLocked) }
+        }
+    }
+
+    @Test
+    fun `a save outlives the form that started it`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = testPlatform()
+        val messages = AppMessages()
+        val formJob = kotlinx.coroutines.SupervisorJob()
+        val formScope = kotlinx.coroutines.CoroutineScope(coroutineContext + formJob)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : de.lulurobb.nckalender.state.AppPlatform by platform {
+            override suspend fun createEvent(fields: EventFields): de.lulurobb.nckalender.model.event.ChangeResult {
+                gate.await()
+                return platform.createEvent(fields)
+            }
+        }
+        val model = FormModel(slow, formScope, eventTime(), messages, FormTarget.New(), saveScope = backgroundScope)
+        advanceUntilIdle()
+        model.save()
+        formJob.cancel()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(UiMessage.EventCreated, messages.message.value)
     }
 
     @Test

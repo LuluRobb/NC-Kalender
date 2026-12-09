@@ -255,10 +255,10 @@ class FakeAppPlatformTest {
             null, null, emptyList(), RecurrenceInfo.None, canEdit = true, canDelete = true, isInvitation = false,
             hasConflict = false, uploadRejected = true,
         )
-        fake.rejectedList.value = listOf(detail(1), detail(2))
+        fake.rejectedList.value = listOf(RejectedEvent(detail(1), true), RejectedEvent(detail(2), false))
         fake.syncOverview.value = FakeAppPlatform.IDLE_OVERVIEW.copy(rejectedCount = 2)
         fake.retryRejected(ObjectId(1))
-        assertEquals(listOf(ObjectId(2)), fake.rejectedList.value.map { it.ref.objectId })
+        assertEquals(listOf(ObjectId(2)), fake.rejectedList.value.map { it.detail.ref.objectId })
         assertEquals(1, fake.syncOverview.value.rejectedCount)
         assertEquals(1, fake.syncOverview.value.pendingCount)
         fake.takeServerVersion(ObjectId(2))
@@ -278,7 +278,8 @@ class FakeAppPlatformTest {
         val waiting = fake.setup.value as SetupView.WaitingForBrowser
         assertEquals(false, waiting.relogin)
         fake.cancelLogin()
-        assertEquals(SetupView.EnterServer("", null, relogin = false), fake.setup.value)
+        // Like SetupFlow.doCancel: the entry shows the address of the cancelled login again.
+        assertEquals(SetupView.EnterServer("https://nextcloud.example.org", null, relogin = false), fake.setup.value)
         fake.completeLogin(TEST_ACCOUNT)
         assertEquals(SetupView.Done, fake.setup.value)
         assertEquals(TEST_ACCOUNT, fake.account.value)

@@ -95,7 +95,7 @@ fun RecurrenceRoute(
     val view = RecurrenceView(
         state = state,
         start = model.start,
-        monthlyOptions = model.monthlyOptions(),
+        monthlyOptions = model.monthlyOptions(state),
         selectedMonthly = model.selectedMonthly(state),
         endKind = model.endKind(state),
     )

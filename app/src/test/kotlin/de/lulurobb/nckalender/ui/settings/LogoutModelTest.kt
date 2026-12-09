@@ -1,6 +1,8 @@
 package de.lulurobb.nckalender.ui.settings
 
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.state.AppController
+import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.TEST_ACCOUNT
@@ -11,7 +13,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -46,6 +51,60 @@ class LogoutModelTest {
         fake.account.value = TEST_ACCOUNT
         val platform = Controlled(fake)
         block(LogoutModel(platform, backgroundScope), platform)
+    }
+
+    private fun withModels(block: suspend TestScope.(SettingsModels, AppController, Controlled) -> Unit) = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeAppPlatform()
+        fake.account.value = TEST_ACCOUNT
+        val platform = Controlled(fake)
+        val source = object : LicenseSource {
+            override fun readList(): String = ""
+            override fun readText(spdx: String): String? = null
+        }
+        val models = SettingsModels(platform, backgroundScope, source, "NC Kalender")
+        block(models, AppController(platform, backgroundScope), platform)
+    }
+
+    @Test
+    fun `the dialog is shown over another open dialog and the other one is cancelled`() = withModels { models, controller, _ ->
+        var otherCancelled = false
+        val other = AppDialog(onCancel = { otherCancelled = true }) {}
+        controller.showDialog(other)
+        models.logout.request()
+        showLogoutDialogIfDue(models, controller)
+        val shown = controller.state.value.dialog
+        assertNotNull(shown)
+        assertNotSame(other, shown)
+        assertTrue(otherCancelled)
+        // Cancelling it leaves the flow: the state does not stick at Confirming.
+        controller.cancelDialog()
+        assertEquals(LogoutState.Idle, models.logout.state.value)
+    }
+
+    @Test
+    fun `an open log out dialog is not replaced again when the screen is composed anew`() = withModels { models, controller, _ ->
+        models.logout.request()
+        showLogoutDialogIfDue(models, controller)
+        val first = controller.state.value.dialog
+        showLogoutDialogIfDue(models, controller)
+        assertSame(first, controller.state.value.dialog)
+        // The replacement would have cancelled the flow.
+        assertEquals(LogoutState.Confirming(0), models.logout.state.value)
+    }
+
+    @Test
+    fun `without a confirmation due no dialog is shown`() = withModels { models, controller, _ ->
+        showLogoutDialogIfDue(models, controller)
+        assertNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `the dialog is also due with no waiting changes`() = withModels { models, controller, platform ->
+        platform.fake.pendingForLogout = 0
+        models.logout.request()
+        assertEquals(LogoutState.Confirming(0), models.logout.state.value)
+        showLogoutDialogIfDue(models, controller)
+        assertNotNull(controller.state.value.dialog)
     }
 
     @Test

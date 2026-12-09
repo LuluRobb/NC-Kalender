@@ -26,14 +26,14 @@ interface SystemSettings {
     /** The app info page (`ACTION_APPLICATION_DETAILS_SETTINGS`), the place for a missing exact alarm permission (8.6). */
     fun openAppDetails()
 
-    /** "Unbekannte Apps installieren" for this app (`ACTION_MANAGE_UNKNOWN_APP_SOURCES`, UP-03). */
-    fun openInstallSources()
+    /** "Unbekannte Apps installieren" for this app (`ACTION_MANAGE_UNKNOWN_APP_SOURCES`, UP-03). False when the device has no such screen. */
+    fun openInstallSources(): Boolean
 
     /** Does nothing; for the gallery and previews. */
     object None : SystemSettings {
         override fun openNotificationSettings() = Unit
         override fun openAppDetails() = Unit
-        override fun openInstallSources() = Unit
+        override fun openInstallSources() = false
     }
 }
 
@@ -48,18 +48,17 @@ class ContextSystemSettings(private val context: Context) : SystemSettings {
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri()))
     }
 
-    override fun openInstallSources() {
+    override fun openInstallSources(): Boolean =
         start(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri()))
-    }
 
     private fun packageUri(): Uri = Uri.fromParts("package", context.packageName, null)
 
-    private fun start(intent: Intent) {
-        try {
-            context.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            // No such system screen on this device: nothing to open.
-        }
+    private fun start(intent: Intent): Boolean = try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        // No such system screen on this device: nothing to open.
+        false
     }
 }
 

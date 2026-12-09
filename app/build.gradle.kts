@@ -152,10 +152,10 @@ android {
 }
 
 dependencies {
-    // The UI works against :model and :viewlogic only. Temporary decision of the orchestrator: no project
-    // dependency on :platform (and through it :core, :ical, :remote, :store) while the logic packages are
-    // developed in the same working tree, so that building :app compiles only :model, :viewlogic and :app.
-    // implementation(project(":platform")) comes back in the wiring package (AP-21).
+    // The screens work against :model and :viewlogic (AppPlatform). Only the wiring (package wiring: NcPlatformAdapter,
+    // NcApplication) uses :platform and, through its api dependency, the service types of :core. :ical, :remote and
+    // :store stay implementation details of :platform and are not visible here.
+    implementation(project(":platform"))
     implementation(project(":model"))
     implementation(project(":viewlogic"))
 

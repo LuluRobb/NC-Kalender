@@ -3,10 +3,6 @@
 <resources>
     <string name="app_name">NC Kalender</string>
 
-    <!-- Placeholder screen until the screens exist (wiring package) -->
-    <string name="placeholder_title">NC Kalender</string>
-    <string name="placeholder_body">Hier entsteht dein Kalender. Die Oberfläche folgt in den nächsten Arbeitspaketen.</string>
-
     <!-- Navigation bar (AN-16) -->
     <string name="nav_calendar">Kalender</string>
     <string name="nav_search">Suche</string>

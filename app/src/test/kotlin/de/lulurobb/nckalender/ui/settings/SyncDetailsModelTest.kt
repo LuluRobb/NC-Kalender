@@ -19,13 +19,18 @@ import de.lulurobb.nckalender.model.sync.SyncOverview
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.sync.SyncReport
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.state.RejectedEvent
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.TEST_NOW
 import de.lulurobb.nckalender.state.testTime
+import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.state.TEST_CALENDAR
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -48,6 +53,17 @@ class SyncDetailsModelTest {
         var gate: CompletableDeferred<Unit>? = null
         var fail: Throwable? = null
 
+        /** The next this many calls of [rejectedEvents] return a flow that fails. */
+        var rejectedFailures = 0
+
+        override fun rejectedEvents(): Flow<List<RejectedEvent>> {
+            if (rejectedFailures > 0) {
+                rejectedFailures--
+                return flow { throw IllegalStateException("db") }
+            }
+            return fake.rejectedEvents()
+        }
+
         override suspend fun retryRejected(objectId: ObjectId) {
             gate?.await()
             fail?.let { throw it }
@@ -61,11 +77,13 @@ class SyncDetailsModelTest {
         }
     }
 
+    private val messages = AppMessages()
+
     private fun withModel(block: suspend TestScope.(SyncDetailsModel, Gated) -> Unit) = runTest(UnconfinedTestDispatcher()) {
         val time = testTime()
         val fake = FakeAppPlatform(time)
         val platform = Gated(fake)
-        block(SyncDetailsModel(platform, backgroundScope, time), platform)
+        block(SyncDetailsModel(platform, backgroundScope, time, messages), platform)
     }
 
     private fun overview(block: (SyncOverview) -> SyncOverview): SyncOverview = block(FakeAppPlatform.IDLE_OVERVIEW)
@@ -73,7 +91,12 @@ class SyncDetailsModelTest {
     private fun notice(id: Long, kind: NoticeKind, createdAt: Instant = TEST_NOW, acknowledged: Boolean = false, count: Int = 1) =
         Notice(id, kind, calendarName = "Verein", eventTitle = "Kundentermin", count = count, createdAt = createdAt, snackbarShown = true, acknowledged = acknowledged)
 
-    private fun rejected(id: Long, title: String = "Kundentermin", time: EventTime = EventTime.Timed(Instant.parse("2026-12-14T13:00:00Z"), Instant.parse("2026-12-14T14:00:00Z"), "UTC")) =
+    private fun rejected(
+        id: Long,
+        title: String = "Kundentermin",
+        time: EventTime = EventTime.Timed(Instant.parse("2026-12-14T13:00:00Z"), Instant.parse("2026-12-14T14:00:00Z"), "UTC"),
+        known: Boolean = true,
+    ) = RejectedEvent(
         EventDetail(
             ref = OccurrenceRef(ObjectId(id), ""),
             calendarId = TEST_CALENDAR,
@@ -88,14 +111,16 @@ class SyncDetailsModelTest {
             isInvitation = false,
             hasConflict = false,
             uploadRejected = true,
-        )
+        ),
+        knownToServer = known,
+    )
 
     // ---- Overview ----
 
     @Test
     fun `nothing happened yet`() = withModel { model, _ ->
         val state = model.state.value
-        assertNull(state.lastSync)
+        assertNull(state.lastSyncAt)
         assertEquals(0, state.pendingCount)
         assertEquals(SyncIssue.None, state.issue)
         assertNull(state.lastRun)
@@ -108,11 +133,12 @@ class SyncDetailsModelTest {
     @Test
     fun `the last sync is told relative to the day`() = withModel { model, platform ->
         platform.fake.syncOverview.value = overview { it.copy(lastSuccessAt = TEST_NOW.minus(Duration.ofMinutes(5))) }
-        assertEquals(DayTime.Today(LocalTime.of(9, 55)), model.state.value.lastSync)
+        val time = testTime()
+        assertEquals(DayTime.Today(LocalTime.of(9, 55)), model.state.value.lastSyncAt?.let { dayTimeOf(it, time) })
         platform.fake.syncOverview.value = overview { it.copy(lastSuccessAt = TEST_NOW.minus(Duration.ofHours(15))) }
-        assertEquals(DayTime.Yesterday(LocalTime.of(19, 0)), model.state.value.lastSync)
+        assertEquals(DayTime.Yesterday(LocalTime.of(19, 0)), model.state.value.lastSyncAt?.let { dayTimeOf(it, time) })
         platform.fake.syncOverview.value = overview { it.copy(lastSuccessAt = TEST_NOW.minus(Duration.ofDays(3))) }
-        assertEquals(DayTime.Earlier(LocalDate.of(2026, 12, 6), LocalTime.of(10, 0)), model.state.value.lastSync)
+        assertEquals(DayTime.Earlier(LocalDate.of(2026, 12, 6), LocalTime.of(10, 0)), model.state.value.lastSyncAt?.let { dayTimeOf(it, time) })
     }
 
     @Test
@@ -165,7 +191,7 @@ class SyncDetailsModelTest {
         model.syncNow()
         assertEquals(listOf(SyncTrigger.MANUAL), platform.fake.syncRequests)
         assertEquals(0, model.state.value.pendingCount)
-        assertEquals(DayTime.Today(LocalTime.of(10, 0)), model.state.value.lastSync)
+        assertEquals(TEST_NOW, model.state.value.lastSyncAt)
     }
 
     @Test
@@ -211,6 +237,24 @@ class SyncDetailsModelTest {
         assertEquals(LocalTime.of(13, 0), row.time)
         assertEquals("Persönlich", row.calendarName)
         assertFalse(row.busy)
+        assertTrue(row.knownToServer)
+    }
+
+    @Test
+    fun `an event the server never knew is marked`() = withModel { model, platform ->
+        platform.fake.rejectedList.value = listOf(rejected(21, known = false), rejected(22))
+        assertEquals(listOf(false, true), model.state.value.rejected.map { it.knownToServer })
+    }
+
+    @Test
+    fun `toString hides titles, calendar names and notes (SE-02)`() = withModel { model, platform ->
+        platform.fake.calendars.value = listOf(calendarNamed(1, "Geheimer Kalender"))
+        platform.fake.rejectedList.value = listOf(rejected(21, "Geheimer Termin"))
+        platform.fake.notices.value = listOf(notice(1, NoticeKind.OBJECT_REJECTED))
+        val state = model.state.value
+        assertFalse(state.toString().contains("Geheim"))
+        assertFalse(state.toString().contains("Kundentermin"))
+        assertFalse(state.rejected.single().toString().contains("Geheim"))
     }
 
     @Test
@@ -262,9 +306,44 @@ class SyncDetailsModelTest {
         model.retry(ObjectId(21))
         val row = model.state.value.rejected.single()
         assertFalse(row.busy)
+        assertEquals(UiMessage.RejectedActionFailed, messages.message.value)
         platform.fail = null
         model.retry(ObjectId(21))
         assertTrue(model.state.value.rejected.isEmpty())
+    }
+
+    @Test
+    fun `a failing take server version posts the failure message`() = withModel { model, platform ->
+        platform.fake.rejectedList.value = listOf(rejected(21))
+        platform.fail = IllegalStateException("db")
+        model.takeServerVersion(ObjectId(21))
+        assertEquals(UiMessage.RejectedActionFailed, messages.message.value)
+        assertEquals(1, model.state.value.rejected.size)
+    }
+
+    @Test
+    fun `a successful action posts nothing`() = withModel { model, platform ->
+        platform.fake.rejectedList.value = listOf(rejected(21))
+        model.retry(ObjectId(21))
+        assertNull(messages.message.value)
+    }
+
+    @Test
+    fun `a failing rejected flow is an error and not an empty list, and is read again on reload`() = runTest(UnconfinedTestDispatcher()) {
+        val time = testTime()
+        val fake = FakeAppPlatform(time)
+        val platform = Gated(fake)
+        platform.rejectedFailures = 1
+        fake.rejectedList.value = listOf(rejected(21))
+        val model = SyncDetailsModel(platform, backgroundScope, time, messages)
+        assertTrue(model.state.value.rejectedLoadFailed)
+        assertTrue(model.state.value.rejected.isEmpty())
+        model.reloadRejected()
+        assertFalse(model.state.value.rejectedLoadFailed)
+        assertEquals(listOf(ObjectId(21)), model.state.value.rejected.map { it.objectId })
+        // Nothing to repeat while the list works: no second subscription is needed.
+        model.reloadRejected()
+        assertFalse(model.state.value.rejectedLoadFailed)
     }
 
     private fun calendarNamed(id: Long, name: String) = CalendarInfo(

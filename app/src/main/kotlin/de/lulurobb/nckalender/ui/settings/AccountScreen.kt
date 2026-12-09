@@ -8,7 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -105,7 +104,7 @@ fun logoutDialog(pendingChanges: Int?, onConfirm: () -> Unit, onCancel: () -> Un
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val warning = when {
                 pendingChanges == null -> stringResource(R.string.logout_pending_unknown)
-                pendingChanges > 0 -> pluralStringResource(R.plurals.logout_pending_warning, pendingChanges, pendingChanges)
+                pendingChanges > 0 -> germanPlural(R.plurals.logout_pending_warning, pendingChanges, pendingChanges)
                 else -> null
             }
             if (warning != null) {

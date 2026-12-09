@@ -35,7 +35,7 @@ import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.discardChangesDialog
 import de.lulurobb.nckalender.ui.detail.EventRoute
 import de.lulurobb.nckalender.ui.detail.EventScreens
-import de.lulurobb.nckalender.ui.detail.ScopePurpose
+import de.lulurobb.nckalender.state.ScopePurpose
 import de.lulurobb.nckalender.ui.detail.deleteEventDialog
 import de.lulurobb.nckalender.ui.detail.seriesScopeDialog
 import de.lulurobb.nckalender.ui.form.EndKind

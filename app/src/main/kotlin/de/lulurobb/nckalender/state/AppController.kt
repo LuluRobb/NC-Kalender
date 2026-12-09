@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.state
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.ui.common.undoToken
 import de.lulurobb.nckalender.ui.components.discardChangesDialog
@@ -171,7 +172,11 @@ class AppController(
                 firstRunPermissionsOpen = firstRunPermissionsOpen || firstRunFinished,
                 reloginDismissed = reloginDismissed && keepDismissed,
             )
-            if (!loggedOut) {
+            if (firstRunFinished) {
+                // A first setup starts from a fresh main view: navigation restored from a process without an account
+                // (or left from before a log out) does not apply to the new account.
+                updated.copy(stack = emptyList(), tab = MainTab.CALENDAR, settingsPage = null, calendarMode = initialMode())
+            } else if (!loggedOut) {
                 updated
             } else {
                 updated.copy(
@@ -348,7 +353,7 @@ class AppController(
         val token = slot.message.undoToken ?: return
         scope.launch {
             val result = try {
-                platform.undo(token).toMessage(ChangeKind.UNDO)
+                platform.undo(token).also { if (it is ChangeResult.Saved) onChangeUndone() }.toMessage(ChangeKind.UNDO)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -357,6 +362,12 @@ class AppController(
             messages.post(result)
         }
     }
+
+    /**
+     * Called after an undo of the snackbar was saved, before its message is posted: the wiring connects the calendar view
+     * here (`CalendarModel.onChangeUndone`), so an optimistic time of the undone change is dropped (GE-03, 14.1 Nr. 6).
+     */
+    var onChangeUndone: () -> Unit = {}
 
     /** [onMessageAction] for callers that only have the message: acts when it is the current one. */
     fun onMessageAction(message: UiMessage) {

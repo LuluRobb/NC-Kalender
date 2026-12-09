@@ -63,6 +63,7 @@
     <string name="perm_alarms_title">Genaue Alarme</string>
     <string name="perm_alarms_text">Damit Erinnerungen auf die Minute genau kommen, auch ohne Verbindung zum Server.</string>
     <string name="perm_open">Öffnen</string>
+    <string name="perm_open_cd">Berechtigung für %1$s öffnen</string>
     <string name="perm_allowed">Erlaubt</string>
     <string name="perm_missing_note">Ohne diese Berechtigungen kommen Erinnerungen nicht zuverlässig an. Du kannst sie später in den Einstellungen erteilen.</string>
     <string name="perm_continue">Weiter zum Kalender</string>

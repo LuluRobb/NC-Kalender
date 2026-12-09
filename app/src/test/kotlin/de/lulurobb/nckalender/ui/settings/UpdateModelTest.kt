@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.settings
 
+import androidx.lifecycle.SavedStateHandle
 import de.lulurobb.nckalender.model.update.UpdateFailure
 import de.lulurobb.nckalender.model.update.UpdateState
 import de.lulurobb.nckalender.state.FakeAppPlatform
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.LocalTime
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -22,10 +24,9 @@ import kotlin.test.assertTrue
 class UpdateModelTest {
 
     private fun withModel(block: suspend TestScope.(UpdateModel, FakeAppPlatform) -> Unit) = runTest(UnconfinedTestDispatcher()) {
-        val time = testTime()
-        val platform = FakeAppPlatform(time)
+        val platform = FakeAppPlatform(testTime())
         platform.versionName = "0.1.0"
-        block(UpdateModel(platform, backgroundScope, time), platform)
+        block(UpdateModel(platform, backgroundScope), platform)
     }
 
     private fun FakeAppPlatform.shows(state: UpdateState) {
@@ -53,7 +54,7 @@ class UpdateModelTest {
         val state = model.state.value
         assertTrue(state.canCheck)
         assertFalse(state.canInstall)
-        assertEquals(DayTime.Yesterday(LocalTime.of(14, 0)), state.lastCheck)
+        assertEquals(DayTime.Yesterday(LocalTime.of(14, 0)), dayTimeOf(state.lastCheckAt!!, testTime()))
         model.check()
         assertEquals(1, platform.updateChecks)
     }
@@ -61,7 +62,7 @@ class UpdateModelTest {
     @Test
     fun `idle without a check has no last check`() = withModel { model, platform ->
         platform.shows(UpdateState.Idle(null))
-        assertNull(model.state.value.lastCheck)
+        assertNull(model.state.value.lastCheckAt)
         assertTrue(model.state.value.canCheck)
     }
 
@@ -81,7 +82,7 @@ class UpdateModelTest {
         val state = model.state.value
         assertTrue(state.canCheck)
         assertFalse(state.canInstall)
-        assertEquals(DayTime.Today(LocalTime.of(9, 58)), state.lastCheck)
+        assertEquals(DayTime.Today(LocalTime.of(9, 58)), dayTimeOf(state.lastCheckAt!!, testTime()))
     }
 
     @Test
@@ -166,7 +167,7 @@ class UpdateModelTest {
         var opened = 0
         assertTrue(model.state.value.canCheck)
         assertFalse(model.state.value.canInstall)
-        model.openInstallPermission { opened++ }
+        model.openInstallPermission { opened++; true }
         assertEquals(1, opened)
         assertEquals(0, platform.updateStarts)
     }
@@ -174,11 +175,39 @@ class UpdateModelTest {
     @Test
     fun `coming back from the setting continues the update once`() = withModel { model, platform ->
         platform.shows(UpdateState.NeedsInstallPermission("0.2.0"))
-        model.openInstallPermission {}
+        model.openInstallPermission { true }
         model.onResumed()
         assertEquals(1, platform.updateStarts)
         model.onResumed()
         assertEquals(1, platform.updateStarts)
+    }
+
+    @Test
+    fun `the wait for the setting survives the death of the process`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = FakeAppPlatform(testTime())
+        platform.shows(UpdateState.NeedsInstallPermission("0.2.0"))
+        val saved = SavedStateHandle()
+        UpdateModel(platform, backgroundScope, saved).openInstallPermission { true }
+        // A new model on the restored state, as after the death of the process.
+        val restored = UpdateModel(platform, backgroundScope, saved)
+        restored.onResumed()
+        assertEquals(1, platform.updateStarts)
+    }
+
+    @Test
+    fun `a setting that could not be opened is not awaited`() = withModel { model, platform ->
+        platform.shows(UpdateState.NeedsInstallPermission("0.2.0"))
+        model.openInstallPermission { false }
+        model.onResumed()
+        assertEquals(0, platform.updateStarts)
+    }
+
+    @Test
+    fun `a setting that throws is not awaited either`() = withModel { model, platform ->
+        platform.shows(UpdateState.NeedsInstallPermission("0.2.0"))
+        assertFailsWith<IllegalStateException> { model.openInstallPermission { throw IllegalStateException("no screen") } }
+        model.onResumed()
+        assertEquals(0, platform.updateStarts)
     }
 
     @Test
@@ -192,7 +221,7 @@ class UpdateModelTest {
     fun `the setting is only opened in the permission state`() = withModel { model, platform ->
         platform.shows(UpdateState.Available("0.2.0", null))
         var opened = 0
-        model.openInstallPermission { opened++ }
+        model.openInstallPermission { opened++; true }
         model.onResumed()
         assertEquals(0, opened)
         assertEquals(0, platform.updateStarts)
@@ -201,7 +230,7 @@ class UpdateModelTest {
     @Test
     fun `when the state moved on during the setting the update is not started again`() = withModel { model, platform ->
         platform.shows(UpdateState.NeedsInstallPermission("0.2.0"))
-        model.openInstallPermission {}
+        model.openInstallPermission { true }
         platform.shows(UpdateState.Downloading("0.2.0", 0.1f))
         model.onResumed()
         assertEquals(0, platform.updateStarts)

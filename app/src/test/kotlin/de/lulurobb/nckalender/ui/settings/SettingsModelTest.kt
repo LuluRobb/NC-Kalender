@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -112,6 +113,14 @@ class SettingsModelTest {
         assertEquals(AccountState.AUTH_INVALID, model.state.value.account?.state)
         platform.account.value = null
         assertNull(model.state.value.account)
+    }
+
+    @Test
+    fun `toString hides the account (SE-02)`() = withModel { model, _ ->
+        val text = model.state.value.toString()
+        assertFalse(text.contains(TEST_ACCOUNT.server))
+        assertFalse(text.contains(TEST_ACCOUNT.loginName))
+        assertTrue(text.contains("account=present"))
     }
 
     @Test

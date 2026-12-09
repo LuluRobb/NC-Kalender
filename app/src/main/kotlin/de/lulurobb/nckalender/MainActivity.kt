@@ -1,44 +1,84 @@
 package de.lulurobb.nckalender
 
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import de.lulurobb.nckalender.model.settings.ThemeMode
+import de.lulurobb.nckalender.platform.NcPlatform
+import de.lulurobb.nckalender.platform.system.CustomTabsLauncher
+import de.lulurobb.nckalender.state.AppViewModel
+import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.rememberBarMaterial
+import de.lulurobb.nckalender.ui.settings.AssetLicenseSource
+import de.lulurobb.nckalender.ui.setup.LocalLoginBrowser
+import de.lulurobb.nckalender.ui.setup.LoginBrowser
 import de.lulurobb.nckalender.ui.theme.AccentPalette
 import de.lulurobb.nckalender.ui.theme.ApplyWindowTheme
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.ui.theme.SystemAccent
 import de.lulurobb.nckalender.ui.theme.ThemeBootstrap
 import de.lulurobb.nckalender.ui.theme.isDarkTheme
+import de.lulurobb.nckalender.wiring.AppContent
+import de.lulurobb.nckalender.wiring.StartupScreen
+import de.lulurobb.nckalender.wiring.openOccurrenceRef
+import de.lulurobb.nckalender.wiring.startupScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
- * The one activity of the app. It sets window background and system bar symbols for the theme setting before
- * `setContent`, so nothing flashes in the wrong colour in the first frame, and keeps them in step with the setting
- * and the system mode while it runs ([ApplyWindowTheme], DA-02, 9.5). The setting is read from the shared
- * preferences (`ThemeBootstrap`) and followed through a preference listener. The content is still a placeholder: the
- * screens, `AppViewModel` and `AppRoot` are wired to the real platform in the wiring package (AP-21); until then the
- * debug gallery shows the building blocks.
+ * The one activity of the app (9.1, 9.2, AP-26).
+ *
+ * - **Theme.** Window background and system bar symbols follow the theme setting before `setContent`, so nothing flashes
+ *   in the wrong colour in the first frame, and stay in step with the setting and the system mode ([ApplyWindowTheme],
+ *   DA-02, 9.5). The setting is read from the shared preferences (`ThemeBootstrap`) and followed through a preference
+ *   listener; the settings screen writes the same file.
+ * - **Start-up (7.11).** Until the database is open only the window background shows; a logout or wipe that could not be
+ *   finished shows "Erneut versuchen" ([NcPlatform.retryTeardown]); a start-up that threw (the local data could not be
+ *   opened) shows an error with "Erneut versuchen" ([NcApplication.startPlatform]); while the process restarts nothing is
+ *   drawn.
+ * - **State.** One [AppViewModel] holds the controller and all screen models (rotation keeps them).
+ * - **Lifecycle (9.2).** `ON_START` asks for a sync if one is due (7.9) and lets a kept series change ask its question;
+ *   `ON_RESUME` delivers due reminders, reads the permissions and the clock again (8.5, ER-07, AN-13); `ON_STOP` (not for a
+ *   rotation) ends a selection by the background rule.
+ * - **Notification tap (ER-04).** `OPEN_OCCURRENCE` in [onCreate] (not again after a rotation) and [onNewIntent] opens
+ *   the detail of that occurrence.
+ * - **Login browser (KO-02).** The setup screens open the login page in a Custom Tab ([LocalLoginBrowser]).
+ * - **Import (IM-05).** The drawer entry opens the system file picker (`text/calendar`, any file as fallback); the picked
+ *   file goes to [onImportPicked] and the import screen.
  */
 class MainActivity : ComponentActivity() {
 
@@ -47,6 +87,12 @@ class MainActivity : ComponentActivity() {
     // Strong reference: SharedPreferences holds its listeners weakly.
     private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == ThemeBootstrap.KEY_THEME_MODE) themeMode.value = ThemeBootstrap.read(this)
+    }
+
+    private lateinit var viewModel: AppViewModel
+
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportPicked(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +104,20 @@ class MainActivity : ComponentActivity() {
         val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         getSharedPreferences(ThemeBootstrap.PREFS_NAME, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(themeListener)
+
+        val app = application as NcApplication
+        val platform = NcPlatform.get(this)
+        val factory = AppViewModel.Factory(
+            platform = app.appPlatform,
+            licenseSource = AssetLicenseSource(applicationContext.assets),
+            appName = getString(R.string.app_name),
+        )
+        viewModel = ViewModelProvider(this, factory)[AppViewModel::class.java]
+        // After a rotation the intent is the same one: its detail is open already.
+        if (savedInstanceState == null) handleIntent(intent)
+
         val accent = SystemAccent.read(this)
+        val loginBrowser = LoginBrowser { url -> platform.customTabs.open(this, url) != CustomTabsLauncher.Outcome.NOT_OPENED }
         setContent {
             val mode by themeMode.collectAsState()
             val currentDark = isDarkTheme(mode, isSystemInDarkTheme())
@@ -68,32 +127,126 @@ class MainActivity : ComponentActivity() {
                 accentTones = accent,
                 barMaterial = rememberBarMaterial(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(NcTheme.colors.bg)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    Text(
-                        text = stringResource(R.string.placeholder_title),
-                        style = NcTheme.type.display,
-                        color = NcTheme.colors.label,
+                val startup by platform.startupState.collectAsState()
+                val startFailed by app.startFailed.collectAsState()
+                when (startupScreen(startup, startFailed)) {
+                    StartupScreen.APP -> CompositionLocalProvider(LocalLoginBrowser provides loginBrowser) {
+                        AppContent(viewModel.screens, onImportFile = ::openFilePicker)
+                    }
+                    StartupScreen.TEARDOWN_INCOMPLETE -> StartProblemScreen(
+                        title = stringResource(R.string.start_teardown_title),
+                        text = stringResource(R.string.start_teardown_text),
+                        retry = stringResource(R.string.start_teardown_retry),
+                        onRetry = { platform.retryTeardown() },
                     )
-                    Text(
-                        text = stringResource(R.string.placeholder_body),
-                        style = NcTheme.type.body,
-                        color = NcTheme.colors.label2,
-                        modifier = Modifier.padding(top = 12.dp),
+                    StartupScreen.START_FAILED -> StartProblemScreen(
+                        title = null,
+                        text = stringResource(R.string.start_failed_text),
+                        retry = stringResource(R.string.start_failed_retry),
+                        onRetry = { app.startPlatform() },
                     )
+                    StartupScreen.LOADING, StartupScreen.NOTHING -> Box(Modifier.fillMaxSize().background(NcTheme.colors.bg))
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIntent(intent: Intent?) {
+        val extras = intent?.extras
+        val ref = openOccurrenceRef(intent?.action) { key -> extras?.get(key) } ?: return
+        viewModel.screens.openOccurrence(ref)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.screens.onStarted()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.screens.onResumed()
+    }
+
+    override fun onStop() {
+        viewModel.screens.onStopped(changingConfigurations = isChangingConfigurations)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         getSharedPreferences(ThemeBootstrap.PREFS_NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(themeListener)
         super.onDestroy()
+    }
+
+    /** ".ics-Datei importieren" in the drawer (IM-05): the system file picker; files without a calendar type are allowed too. */
+    private fun openFilePicker() {
+        pickFile.launch(arrayOf(CALENDAR_MIME_TYPE, ANY_MIME_TYPE))
+    }
+
+    /** The file the user picked for the import (IM-05): read in the background, then the import screen opens (IM-01). */
+    private fun onImportPicked(uri: Uri) {
+        viewModel.screens.imports.openFile(contentResolver, uri)
+    }
+
+    private companion object {
+        const val CALENDAR_MIME_TYPE = "text/calendar"
+        const val ANY_MIME_TYPE = "*/*"
+    }
+}
+
+/**
+ * The start-up cannot go on (7.11): a logout or remote wipe stopped half way (its local data must be removed before
+ * anything else runs), or the local calendar data could not be opened. [title] is optional, [text] says what happened;
+ * the button runs [onRetry] (the start-up again, which finishes a pending teardown first). While it runs the button is
+ * disabled; a failing attempt leaves the screen as it is.
+ */
+@Composable
+private fun StartProblemScreen(title: String?, text: String, retry: String, onRetry: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val colors = NcTheme.colors
+    Column(
+        modifier = Modifier.fillMaxSize().background(colors.bg).safeDrawingPadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = NcTheme.type.title,
+                color = colors.label,
+                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
+            )
+        }
+        Text(
+            text = text,
+            style = if (title == null) NcTheme.type.title else NcTheme.type.body,
+            color = if (title == null) colors.label else colors.label2,
+            modifier = Modifier.padding(bottom = 24.dp),
+        )
+        NcButton(
+            text = retry,
+            enabled = !busy,
+            onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        onRetry()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Still not possible: the screen stays and the button can be tapped again.
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+        )
     }
 }

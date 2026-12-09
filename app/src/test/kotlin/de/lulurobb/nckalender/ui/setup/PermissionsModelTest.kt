@@ -66,13 +66,25 @@ class PermissionsModelTest {
     }
 
     @Test
-    fun `the settings open after the dialog only when the system will not ask again`() {
-        assertFalse(openSettingsAfterRequest(granted = true, rationaleNeeded = false))
-        assertFalse(openSettingsAfterRequest(granted = true, rationaleNeeded = true))
+    fun `after a decline without a dialog the next tap opens the settings, not the dialog`() {
+        assertEquals(NotificationStep.OPEN_SETTINGS, notificationStep(33, runtimeGranted = false, settingsNext = true))
+        assertEquals(NotificationStep.REQUEST_PERMISSION, notificationStep(33, runtimeGranted = false, settingsNext = false))
+    }
+
+    @Test
+    fun `toString hides the user name (SE-02)`() = withModel { model, _ ->
+        assertFalse(model.state.value.toString().contains("Anna"))
+        assertFalse(model.state.value.toString().contains("anna"))
+    }
+
+    @Test
+    fun `the settings are due on the next tap only when the system will not ask again`() {
+        assertFalse(settingsNextAfterRequest(granted = true, rationaleNeeded = false))
+        assertFalse(settingsNextAfterRequest(granted = true, rationaleNeeded = true))
         // First "no": the user may be asked again with the next tap.
-        assertFalse(openSettingsAfterRequest(granted = false, rationaleNeeded = true))
-        // Refused for good.
-        assertTrue(openSettingsAfterRequest(granted = false, rationaleNeeded = false))
+        assertFalse(settingsNextAfterRequest(granted = false, rationaleNeeded = true))
+        // Refused for good (or the system did not show the dialog): the next tap opens the settings.
+        assertTrue(settingsNextAfterRequest(granted = false, rationaleNeeded = false))
     }
 
     @Test

@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.ui.settings
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -14,17 +15,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import de.lulurobb.nckalender.BuildConfig
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppController
+import de.lulurobb.nckalender.state.AppDialog
+import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.setup.rememberPermissionActions
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -32,20 +38,27 @@ import kotlinx.coroutines.CoroutineScope
  * platform and the clock. The dialogs the routes hand to `AppController` call these models and live as long as the
  * controller (they outlive the activity on rotation), so the models must live as long: the app holds them in a view
  * model scope ([rememberSettingsModels]), the gallery builds them on its own scope. The scope must outlive the screens;
- * the log out also runs non-cancellable, so it finishes even when its screen is gone.
+ * the log out also runs non-cancellable, so it finishes even when its screen is gone. [messages] is the snackbar slot
+ * of the activity (a failing action on a rejected event posts there), [savedState] keeps the wait for the "Unbekannte
+ * Apps installieren" setting across the death of the process.
  */
 class SettingsModels(
     platform: AppPlatform,
     scope: CoroutineScope,
     licenseSource: LicenseSource,
     appName: String,
-    time: TimeSource = TimeSource(),
+    val time: TimeSource = TimeSource(),
+    messages: AppMessages = AppMessages(),
+    savedState: SavedStateHandle = SavedStateHandle(),
 ) {
     val settings = SettingsModel(platform, scope)
     val logout = LogoutModel(platform, scope)
-    val sync = SyncDetailsModel(platform, scope, time)
-    val update = UpdateModel(platform, scope, time)
+    val sync = SyncDetailsModel(platform, scope, time, messages)
+    val update = UpdateModel(platform, scope, savedState)
     val licenses = LicensesModel(licenseSource, appName)
+
+    /** The log out dialog this model asked the controller for, so a recreated screen does not replace (and cancel) it. */
+    internal var logoutDialog: AppDialog? = null
 }
 
 /** Keeps the [SettingsModels] across configuration changes, on the scope of the view model. */
@@ -54,8 +67,10 @@ internal class SettingsViewModel(
     licenseSource: LicenseSource,
     appName: String,
     time: TimeSource,
+    messages: AppMessages,
+    savedState: SavedStateHandle,
 ) : ViewModel() {
-    val models = SettingsModels(platform, viewModelScope, licenseSource, appName, time)
+    val models = SettingsModels(platform, viewModelScope, licenseSource, appName, time, messages, savedState)
 }
 
 /**
@@ -72,12 +87,12 @@ fun rememberSettingsModels(controller: AppController, time: TimeSource = TimeSou
         val source = AssetLicenseSource(context.applicationContext.assets)
         val owner = context.findViewModelStoreOwner()
         if (owner == null) {
-            SettingsModels(controller.platform, scope, source, appName, time)
+            SettingsModels(controller.platform, scope, source, appName, time, controller.messages)
         } else {
             val factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T =
-                    SettingsViewModel(controller.platform, source, appName, time) as T
+                    SettingsViewModel(controller.platform, source, appName, time, controller.messages, extras.createSavedStateHandle()) as T
             }
             ViewModelProvider(owner, factory)["settings-${System.identityHashCode(controller)}", SettingsViewModel::class.java].models
         }
@@ -113,6 +128,22 @@ fun SettingsTabRoute(
     about: AboutInfo = rememberAboutInfo(models),
 ) {
     val onBack = { controller.onBack(); Unit }
+    CompositionLocalProvider(LocalSettingsTime provides models.time) {
+        SettingsPageContent(page, models, controller, bottomBarHeight, onBack, modifier, systemSettings, about)
+    }
+}
+
+@Composable
+private fun SettingsPageContent(
+    page: SettingsPage?,
+    models: SettingsModels,
+    controller: AppController,
+    bottomBarHeight: Dp,
+    onBack: () -> Unit,
+    modifier: Modifier,
+    systemSettings: SystemSettings,
+    about: AboutInfo,
+) {
     when (page) {
         null -> {
             val state by models.settings.state.collectAsState()
@@ -140,6 +171,8 @@ fun SettingsTabRoute(
         SettingsPage.REMINDERS -> {
             val state by models.settings.state.collectAsState()
             OnResume(models.settings::refreshPermissions)
+            // The runtime dialog first, the system settings only when the system will not ask any more (ER-07, 8.6).
+            val permissionActions = rememberPermissionActions(onChanged = models.settings::refreshPermissions)
             RemindersScreen(
                 timed = state.settings.defaultTimedReminder,
                 allDay = state.settings.defaultAllDayReminder,
@@ -147,7 +180,7 @@ fun SettingsTabRoute(
                 exactAlarmsAllowed = state.permissions.exactAlarmsAllowed,
                 onTimed = models.settings::setDefaultTimedReminder,
                 onAllDay = models.settings::setDefaultAllDayReminder,
-                onOpenNotificationSettings = systemSettings::openNotificationSettings,
+                onOpenNotificationSettings = permissionActions::openNotifications,
                 onOpenAlarmSettings = systemSettings::openAppDetails,
                 onBack = onBack,
                 bottomBarHeight = bottomBarHeight,
@@ -183,12 +216,7 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
     val logout by models.logout.state.collectAsState()
     // The dialog belongs to the controller (it is the one place for dialogs and back, AN-18); the model only asks for it.
     // After a rotation the dialog is still open: it is not shown a second time.
-    LaunchedEffect(logout) {
-        val confirming = logout as? LogoutState.Confirming
-        if (confirming != null && controller.state.value.dialog == null) {
-            controller.showDialog(logoutDialog(confirming.pendingChanges, onConfirm = models.logout::confirm, onCancel = models.logout::cancel))
-        }
-    }
+    LaunchedEffect(logout) { showLogoutDialogIfDue(models, controller) }
     // Leaving the page while the changes are still being counted ends the flow, so no dialog appears later.
     DisposableEffect(models) { onDispose { if (models.logout.state.value == LogoutState.Counting) models.logout.cancel() } }
     // The account is gone while the log out runs; the controller then switches to the setup.
@@ -196,7 +224,8 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
     AccountScreen(
         account = account,
         working = logout == LogoutState.LoggingOut,
-        enabled = logout == LogoutState.Idle || logout == LogoutState.Failed,
+        // After a failure only "Erneut versuchen" is offered, which goes straight to the confirmation (7.11).
+        enabled = logout == LogoutState.Idle,
         failed = logout == LogoutState.Failed,
         onLogout = models.logout::request,
         onRetryLogout = models.logout::confirm,
@@ -207,19 +236,38 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
     )
 }
 
+/**
+ * Shows the log out dialog while the model waits for the confirmation. The dialog of another flow that is open is
+ * replaced (the controller cancels it first), so the state never stays at `Confirming` without a dialog; the dialog
+ * of this model that is already open stays (a rotation does not cancel it).
+ */
+internal fun showLogoutDialogIfDue(models: SettingsModels, controller: AppController) {
+    val confirming = models.logout.state.value as? LogoutState.Confirming ?: return
+    val open = controller.state.value.dialog
+    if (open != null && open === models.logoutDialog) return
+    val dialog = logoutDialog(confirming.pendingChanges, onConfirm = models.logout::confirm, onCancel = models.logout::cancel)
+    models.logoutDialog = dialog
+    controller.showDialog(dialog)
+}
+
 @Composable
 private fun SyncDetailsRoute(models: SettingsModels, controller: AppController, onBack: () -> Unit, bottomBarHeight: Dp, modifier: Modifier) {
     val state by models.sync.state.collectAsState()
     val untitled = stringResource(R.string.sync_rejected_untitled)
+    // Entering the page reads a failed list again.
+    LaunchedEffect(models) { models.sync.reloadRejected() }
     SyncDetailsScreen(
         state = state,
         onInterval = models.sync::setInterval,
         onSyncNow = models.sync::syncNow,
         onAcknowledge = models.sync::acknowledge,
         onRetry = models.sync::retry,
+        onReload = models.sync::reloadRejected,
         onTakeServerVersion = { row ->
             val objectId = row.objectId
-            controller.showDialog(takeServerVersionDialog(row.title.ifBlank { untitled }) { models.sync.takeServerVersion(objectId) })
+            controller.showDialog(
+                takeServerVersionDialog(row.title.ifBlank { untitled }, row.knownToServer) { models.sync.takeServerVersion(objectId) },
+            )
         },
         onBack = onBack,
         bottomBarHeight = bottomBarHeight,

@@ -1,14 +1,15 @@
 package de.lulurobb.nckalender.ui.settings
 
+import androidx.lifecycle.SavedStateHandle
 import de.lulurobb.nckalender.model.update.UpdateFailure
 import de.lulurobb.nckalender.model.update.UpdateState
 import de.lulurobb.nckalender.state.AppPlatform
-import de.lulurobb.nckalender.state.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -16,8 +17,11 @@ import kotlin.math.roundToInt
 data class UpdateScreenState(
     val installedVersion: String,
     val update: UpdateState,
-    /** When the last check ended, if known (UP-01); only [UpdateState.Idle] and [UpdateState.UpToDate] know it. */
-    val lastCheck: DayTime? = null,
+    /**
+     * When the last check ended, if known (UP-01); only [UpdateState.Idle] and [UpdateState.UpToDate] know it. The
+     * screen says "Heute" or "Gestern" while it draws, see [dayTimeText].
+     */
+    val lastCheckAt: Instant? = null,
 ) {
 
     /** "Nach Updates suchen" can start a check: not while the check is not set up, or a check, download or install runs. */
@@ -52,12 +56,14 @@ data class UpdateScreenState(
  * platform and starts its actions. The permission step (UP-03): in [UpdateState.NeedsInstallPermission] the page opens
  * the system setting "Unbekannte Apps installieren" through [openInstallPermission]; when the user comes back
  * ([onResumed]) the model asks the platform to start the update again, which re-checks the permission and goes on
- * with the download, or stays in the same state when it was not granted.
+ * with the download, or stays in the same state when it was not granted. The wait for the permission is kept in
+ * [savedState], so it survives the death of the process while the system screen is open; it is dropped when the
+ * system screen could not be opened.
  */
 class UpdateModel(
     private val platform: AppPlatform,
     scope: CoroutineScope,
-    private val time: TimeSource = TimeSource(),
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) {
 
     val state: StateFlow<UpdateScreenState> = platform.update
@@ -70,10 +76,14 @@ class UpdateModel(
             is UpdateState.UpToDate -> update.checkedAt
             else -> null
         }
-        return UpdateScreenState(platform.versionName, update, checked?.let { dayTimeOf(it, time) })
+        return UpdateScreenState(platform.versionName, update, checked)
     }
 
-    private var awaitingPermission = false
+    private var awaitingPermission: Boolean
+        get() = savedState.get<Boolean>(KEY_AWAITING_PERMISSION) == true
+        set(value) {
+            savedState[KEY_AWAITING_PERMISSION] = value
+        }
 
     /** "Nach Updates suchen" (UP-01). Does nothing while it cannot start (see [UpdateScreenState.canCheck]). */
     fun check() {
@@ -87,12 +97,18 @@ class UpdateModel(
 
     /**
      * "Einstellung öffnen" (UP-03): remembers that the user went to the system setting and calls [open], which starts the
-     * system screen. Only in [UpdateState.NeedsInstallPermission].
+     * system screen and tells whether it could. When it could not (or threw), nothing is awaited. Only in
+     * [UpdateState.NeedsInstallPermission].
      */
-    fun openInstallPermission(open: () -> Unit) {
+    fun openInstallPermission(open: () -> Boolean) {
         if (state.value.update !is UpdateState.NeedsInstallPermission) return
         awaitingPermission = true
-        open()
+        var opened = false
+        try {
+            opened = open()
+        } finally {
+            if (!opened) awaitingPermission = false
+        }
     }
 
     /** The screen is in the foreground again (`ON_RESUME`): after the permission step the update goes on (UP-03). */
@@ -102,6 +118,8 @@ class UpdateModel(
         if (state.value.update is UpdateState.NeedsInstallPermission) platform.startUpdate()
     }
 }
+
+private const val KEY_AWAITING_PERMISSION = "update-awaiting-install-permission"
 
 /** True when the failure is a normal outcome (no connection, nothing to install, cancelled) and not a defect: it is shown calmly (UP-05). */
 val UpdateFailure.isCalm: Boolean

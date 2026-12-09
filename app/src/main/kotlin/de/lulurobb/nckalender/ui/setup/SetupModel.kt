@@ -21,6 +21,12 @@ sealed interface SetupScreen {
     data class Entry(val address: String, val relogin: Boolean, val error: SetupError?) : SetupScreen {
         val addressConfirmation: Boolean get() = error?.isAddressConfirmation(relogin) == true
 
+        /**
+         * "Im Browser anmelden" is offered. Not at a re-login whose server moved to another host (KO-04): logging in
+         * there would mix two servers, so the user first logs out and "Später" is the only way on.
+         */
+        val loginOffered: Boolean get() = !(relogin && error == SetupError.HOST_CHANGED)
+
         /** The address is a server address and stays out of [toString] like it does in the account record (SE-02). */
         override fun toString(): String = "Entry(relogin=$relogin, error=$error)"
     }
@@ -35,6 +41,9 @@ sealed interface SetupScreen {
     data class Discovering(val relogin: Boolean) : SetupScreen
 }
 
+/** True while system back must do nothing: the short discovery step has no cancel (the account is being set up). */
+val SetupScreen.blocksBack: Boolean get() = this is SetupScreen.Discovering
+
 /**
  * Everything the setup screens draw. [pendingBrowserUrl] is a login address that waits to be opened in the browser
  * (taken with [SetupModel.takeBrowserUrl]). [browserFailed] says that the last try to open it found no browser.
@@ -48,6 +57,8 @@ data class SetupUiState(
     internal val view: SetupView,
     internal val typedAddress: String,
     internal val relogin: Boolean,
+    /** The address the shown error was raised for; the error disappears while the field text differs from it. */
+    internal val errorAddress: String? = null,
 ) {
     /** Keeps the server address and the login address out of logs (SE-02). */
     override fun toString(): String = "SetupUiState(screen=$screen, notices=$notices, deviceEntryMayRemain=$deviceEntryMayRemain)"
@@ -168,7 +179,10 @@ class SetupModel(private val platform: AppPlatform, scope: CoroutineScope) {
 
 private fun SetupUiState.withTypedAddress(text: String): SetupUiState {
     val entry = screen as? SetupScreen.Entry ?: return copy(typedAddress = text)
-    return copy(typedAddress = text, screen = entry.copy(address = if (entry.relogin) entry.address else text))
+    // The error belongs to the address it was raised for: another text hides it, the same text brings it back.
+    val raised = (view as? SetupView.EnterServer)?.error
+    val error = if (entry.relogin || errorAddress == null || text == errorAddress) raised else null
+    return copy(typedAddress = text, screen = entry.copy(address = if (entry.relogin) entry.address else text, error = error))
 }
 
 /** The state after the platform reported [next]. */
@@ -201,6 +215,7 @@ private fun SetupUiState.withView(next: SetupView): SetupUiState {
         view = next,
         typedAddress = typed,
         relogin = relogin,
+        errorAddress = if (next is SetupView.EnterServer && next.error != null) next.prefill else null,
         // A finished flow ends the hints; a new one is latched again from the settings flags.
         notices = if (next == SetupView.Done) emptyList() else notices,
     )

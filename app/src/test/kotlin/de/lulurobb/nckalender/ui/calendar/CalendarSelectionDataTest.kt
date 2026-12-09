@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.MutableClock
+import de.lulurobb.nckalender.state.ScopePurpose
 import de.lulurobb.nckalender.state.TEST_NOW
 import de.lulurobb.nckalender.state.TimeSource
 import de.lulurobb.nckalender.ui.calendar.GestureEnv.Companion.WED
@@ -58,10 +59,10 @@ class CalendarSelectionDataTest {
             return if (keepData) ChangeResult.Saved(UndoToken(1)) else inner.moveEvent(ref, scope, newTime)
         }
 
-        override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope> {
+        override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> {
             scopeGate?.await()
             if (scopesFail) throw IllegalStateException("scopes")
-            return inner.allowedScopes(ref, dayShift)
+            return inner.allowedScopes(ref, dayShift, purpose)
         }
     }
 

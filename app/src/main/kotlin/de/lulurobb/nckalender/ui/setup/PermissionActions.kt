@@ -13,13 +13,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
 /**
  * The two buttons of the permission rows (ER-07, 8.6). [openNotifications] asks the runtime permission or opens the
- * notification settings, [openExactAlarms] opens the app info (there is no switch for exact alarms in the system, they
+ * notification settings (never right after a decline, see [settingsNextAfterRequest]), [openExactAlarms] opens the app info (there is no switch for exact alarms in the system, they
  * are allowed by `USE_EXACT_ALARM`).
  */
 interface PermissionActions {
@@ -35,17 +39,20 @@ interface PermissionActions {
 fun rememberPermissionActions(onChanged: () -> Unit): PermissionActions {
     val context = LocalContext.current
     val changed = rememberUpdatedState(onChanged)
+    // The system answered "no" without asking again: the next tap opens the settings, this one only reads the state.
+    var settingsNext by rememberSaveable { mutableStateOf(false) }
+    val settingsNextState = rememberUpdatedState(settingsNext)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val activity = context.findActivity()
         val rationale = activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ?: true
-        if (openSettingsAfterRequest(granted, rationale)) context.openNotificationSettings()
+        settingsNext = settingsNextAfterRequest(granted, rationale)
         changed.value()
     }
     return remember(context, launcher) {
         object : PermissionActions {
             override fun openNotifications() {
                 val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                when (notificationStep(Build.VERSION.SDK_INT, granted)) {
+                when (notificationStep(Build.VERSION.SDK_INT, granted, settingsNextState.value)) {
                     NotificationStep.REQUEST_PERMISSION -> launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     NotificationStep.OPEN_SETTINGS -> context.openNotificationSettings()
                 }

@@ -59,6 +59,18 @@ object ReminderOptions {
         is ReminderSpec.Absolute, is ReminderSpec.Kept -> true
     }
 
+    /**
+     * [spec] as the nearest reminder of the right kind (like the service when it creates an event): minutes before the start become
+     * whole days before at 09:00, days before become that many days of minutes. Other reminders stay as they are.
+     */
+    fun fit(spec: ReminderSpec, allDay: Boolean): ReminderSpec = when {
+        spec is ReminderSpec.BeforeStart && allDay -> ReminderSpec.AllDayAt(spec.minutes / MINUTES_PER_DAY, MORNING)
+        spec is ReminderSpec.AllDayAt && !allDay -> ReminderSpec.BeforeStart(spec.daysBefore * MINUTES_PER_DAY)
+        else -> spec
+    }
+
+    private const val MINUTES_PER_DAY = 1440
+
     /** Whether the form shows [spec] as a chip: alarms kept silently (`Kept` with `visible` false) stay out of sight (14.1 Nr. 11). */
     fun isShown(spec: ReminderSpec): Boolean = spec !is ReminderSpec.Kept || spec.visible
 }

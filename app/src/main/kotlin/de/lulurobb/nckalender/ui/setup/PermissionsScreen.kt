@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -139,8 +141,13 @@ fun PermissionGroup(state: PermissionsUiState, onOpenNotifications: () -> Unit, 
 @Composable
 private fun PermissionRow(title: String, text: String, allowed: Boolean, onOpen: () -> Unit) {
     val colors = NcTheme.colors
+    val openDescription = stringResource(R.string.perm_open_cd, title)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            // Name and "Erlaubt" are one statement for a screen reader; with the button the row stays separate.
+            .then(if (allowed) Modifier.semantics(mergeDescendants = true) {} else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -154,7 +161,13 @@ private fun PermissionRow(title: String, text: String, allowed: Boolean, onOpen:
                 Text(stringResource(R.string.perm_allowed), style = NcTheme.type.button, color = colors.positive)
             }
         } else {
-            NcButton(stringResource(R.string.perm_open), onOpen, style = NcButtonStyle.Tonal, small = true)
+            NcButton(
+                stringResource(R.string.perm_open),
+                onOpen,
+                modifier = Modifier.semantics { contentDescription = openDescription },
+                style = NcButtonStyle.Tonal,
+                small = true,
+            )
         }
     }
 }

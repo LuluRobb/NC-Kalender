@@ -126,6 +126,11 @@ class RecurrenceModel(start: LocalDate) {
             if (state.frequency == Frequency.MONTHLY && mode is MonthlyMode.ByNthWeekday) {
                 next = next.copy(monthly = normalizedNth(mode.nth))
             }
+            // An end date before the new start would leave no occurrence: it moves to the start day (like [setUntil]).
+            val end = state.end
+            if (state.frequency != null && end is RecurrenceEnd.Until && end.date.isBefore(date)) {
+                next = next.copy(end = RecurrenceEnd.Until(date))
+            }
             next
         }
     }
@@ -136,6 +141,8 @@ class RecurrenceModel(start: LocalDate) {
         val last = isLastWeek(startDate)
         val resolved = when {
             nth == LAST && last -> LAST
+            // A rule of the 5th weekday stays that while the start is a 5th weekday (a 5th is not the same as the last).
+            nth == MAX_NTH && position == MAX_NTH -> MAX_NTH
             position > MAX_NTH_OFFERED -> LAST
             else -> position
         }
@@ -173,10 +180,15 @@ class RecurrenceModel(start: LocalDate) {
 
     // ---- Monthly ----
 
-    /** The radio rows of the monthly choice for the start date: by date; by n-th weekday up to the 4th; by the last weekday in the last week. */
-    fun monthlyOptions(): List<MonthlyOption> = buildList {
+    /**
+     * The radio rows of the monthly choice for the start date: by date; by n-th weekday up to the 4th (or the 5th, while the rule
+     * is one); by the last weekday in the last week.
+     */
+    fun monthlyOptions(state: RecurrenceState = mutableState.value): List<MonthlyOption> = buildList {
         add(MonthlyOption.DATE)
-        if (nthOfMonth(startDate) <= MAX_NTH_OFFERED) add(MonthlyOption.NTH)
+        val mode = state.monthly
+        val fifth = mode is MonthlyMode.ByNthWeekday && mode.nth == MAX_NTH
+        if (nthOfMonth(startDate) <= MAX_NTH_OFFERED || fifth) add(MonthlyOption.NTH)
         if (isLastWeek(startDate)) add(MonthlyOption.LAST)
     }
 
@@ -277,6 +289,10 @@ class RecurrenceModel(start: LocalDate) {
 
         private const val DAYS_PER_WEEK = 7
         private const val MAX_NTH_OFFERED = 4
+        private const val MAX_NTH = 5
+
+        /** The n-th (1..5) of an n-th weekday rule, or [LAST]; null for a rule by date. */
+        fun nthOf(mode: MonthlyMode): Int? = (mode as? MonthlyMode.ByNthWeekday)?.nth
 
         /** The n-th weekday of the month [date] is: the 9th of a month is at most the 2nd of its weekday. */
         fun nthOfMonth(date: LocalDate): Int = (date.dayOfMonth - 1) / DAYS_PER_WEEK + 1

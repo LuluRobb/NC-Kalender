@@ -143,6 +143,12 @@
     <string name="sync_rejected_take_server">Server-Fassung übernehmen</string>
     <string name="sync_take_server_title">Server-Fassung übernehmen?</string>
     <string name="sync_take_server_text">Deine Änderung an \"%1$s\" geht verloren. Der Termin wird durch die Fassung vom Server ersetzt.</string>
+    <string name="sync_rejected_remove_local">Vom Gerät entfernen</string>
+    <string name="sync_remove_local_title">Vom Gerät entfernen?</string>
+    <string name="sync_remove_local_text">Der Server kennt diesen Termin nicht. Er wird von diesem Gerät entfernt.</string>
+    <string name="sync_rejected_load_failed">Die abgelehnten Änderungen konnten nicht geladen werden.</string>
+    <string name="sync_rejected_reload">Erneut laden</string>
+    <string name="msg_rejected_action_failed">Das hat nicht geklappt. Bitte versuche es noch einmal.</string>
     <string name="sync_take_server_cancel">Abbrechen</string>
     <string name="sync_take_server_confirm">Übernehmen</string>
 

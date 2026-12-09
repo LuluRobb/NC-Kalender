@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -192,7 +193,7 @@ internal fun <T> ChipField(
             color = NcTheme.colors.label2,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() },
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
                 NcChoiceChip(text(option), selected = option == selected, onClick = { onSelect(option) })
             }

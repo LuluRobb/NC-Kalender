@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -63,7 +64,13 @@ data class CalendarChoice(val id: CalendarId, val name: String, val color: Int)
 data class ReminderChip(val index: Int, val spec: ReminderSpec)
 
 /** Errors the form shows below the time rows. */
-enum class FormError { END_BEFORE_START }
+enum class FormError {
+    /** The end is before the start. */
+    END_BEFORE_START,
+
+    /** The end equals the start of a timed event (the editor refuses it unless the event was zero-length before). */
+    END_NOT_AFTER_START,
+}
 
 /** What the form tells its screen, once. */
 sealed interface FormEffect {
@@ -87,6 +94,8 @@ data class FormState(
     val calendarLocked: Boolean = false,
     /** The chosen calendar is shared: the reminder hint of ER-11. */
     val sharedCalendarHint: Boolean = false,
+    /** "Alle Termine" of a series with a custom rule: the dates cannot change (spec 6.7, 14.1 Nr. 13). */
+    val datesLocked: Boolean = false,
     val allDay: Boolean = false,
     val startDate: LocalDate = LocalDate.EPOCH,
     val startTime: LocalTime = LocalTime.MIDNIGHT,
@@ -131,6 +140,8 @@ class FormModel(
     private val time: TimeSource,
     private val messages: AppMessages,
     val target: FormTarget,
+    /** Saving runs here, so a save that started survives the form: the snackbar and its undo are never lost (the app scope). */
+    private val saveScope: CoroutineScope = scope,
 ) {
     private val isNew: Boolean = target is FormTarget.New
     private val editScope: SeriesScope? = (target as? FormTarget.Edit)?.scope
@@ -141,6 +152,7 @@ class FormModel(
     private val draft = MutableStateFlow(Draft())
     private var initial: Snapshot? = null
     private var originalCalendar: CalendarId? = null
+    private var base: EventFields? = null
     private val channel = Channel<FormEffect>(Channel.BUFFERED)
 
     /** Effects for the screen: collect once. */
@@ -173,13 +185,36 @@ class FormModel(
         val description: String = "",
         val showErrors: Boolean = false,
         val saving: Boolean = false,
+        /** The service refused the last save because of the end: the error shows until a time field changes. */
+        val endRejected: Boolean = false,
+        /** The event was zero-length when the form opened: an end equal to the start stays allowed (the editor's rule). */
+        val zeroLength: Boolean = false,
+        /** The start and end of the opened timed event with the local times they showed (DST overlap: the same local time can be two instants). */
+        val original: OriginalTimes? = null,
     ) {
         fun startDateTime(): LocalDateTime = LocalDateTime.of(startDate, startTime)
 
         fun endDateTime(): LocalDateTime = LocalDateTime.of(endDate, endTime)
 
-        /** The end is before the start (all-day: the last day before the first). */
-        fun endBeforeStart(): Boolean = if (allDay) endDate.isBefore(startDate) else endDateTime().isBefore(startDateTime())
+        /** The error of the time fields, null if they are fine (all-day: the last day before the first; timed: end before start, or equal unless zero-length before). */
+        fun endError(zone: ZoneId): FormError? {
+            if (allDay) return if (endDate.isBefore(startDate)) FormError.END_BEFORE_START else null
+            // Instants, not local times: in a DST overlap the same local time is two instants.
+            val start = startInstant(zone)
+            val end = endInstant(zone)
+            return when {
+                end.isBefore(start) -> FormError.END_BEFORE_START
+                end == start && !zeroLength -> FormError.END_NOT_AFTER_START
+                else -> null
+            }
+        }
+
+        /** The start as an instant: the original one while the local fields are unchanged (DST overlap), else in [zone]. */
+        fun startInstant(zone: ZoneId): Instant =
+            if (original != null && startDateTime() == original.startLocal) original.start else startDateTime().atZone(zone).toInstant()
+
+        fun endInstant(zone: ZoneId): Instant =
+            if (original != null && endDateTime() == original.endLocal) original.end else endDateTime().atZone(zone).toInstant()
 
         fun snapshot() = Snapshot(
             title, calendarId, allDay, startDate, endDate,
@@ -187,6 +222,8 @@ class FormModel(
             reminders, location, description,
         )
     }
+
+    private data class OriginalTimes(val start: Instant, val end: Instant, val startLocal: LocalDateTime, val endLocal: LocalDateTime)
 
     private data class Snapshot(
         val title: String,
@@ -212,6 +249,7 @@ class FormModel(
                     val reminders = fields.reminders.ifEmpty { ReminderOptions.defaults(platform.settings.value, fields.time is EventTime.AllDay) }
                     val loaded = draftOf(fields.copy(reminders = reminders), zone)
                     originalCalendar = null
+                    base = fields
                     val choice = fields.recurrence
                     if (choice is RecurrenceChoice.Set) recurrence.loadSpec(choice.spec, loaded.startDate) else recurrence.load(RecurrenceInfo.None, loaded.startDate)
                     initial = loaded.snapshot()
@@ -225,6 +263,7 @@ class FormModel(
                     }
                     val loaded = draftOf(fields, zone)
                     originalCalendar = fields.calendarId
+                    base = fields
                     val choice = fields.recurrence
                     val info = if (choice is RecurrenceChoice.Set) {
                         RecurrenceInfo.Representable(choice.spec)
@@ -271,6 +310,8 @@ class FormModel(
                     endDate = end.toLocalDate(),
                     endTime = end.toLocalTime(),
                     zoneId = t.zoneId,
+                    zeroLength = t.start == t.end,
+                    original = OriginalTimes(t.start, t.end, start, end),
                 )
             }
         }
@@ -290,12 +331,13 @@ class FormModel(
             calendarId = d.calendarId,
             calendarLocked = locked,
             sharedCalendarHint = selected?.kind == CalendarKind.SHARED,
+            datesLocked = datesLocked(r),
             allDay = d.allDay,
             startDate = d.startDate,
             startTime = d.startTime,
             endDate = d.endDate,
             endTime = d.endTime,
-            error = if (d.showErrors && d.endBeforeStart()) FormError.END_BEFORE_START else null,
+            error = if (d.endRejected) d.endError(time.zone) ?: FormError.END_BEFORE_START else if (d.showErrors) d.endError(time.zone) else null,
             recurrence = r,
             recurrenceLocked = locked,
             removesSeries = !locked && recurrence.removesSeries(r),
@@ -305,18 +347,25 @@ class FormModel(
             description = d.description,
             canOpenMap = d.location.isNotBlank(),
             saving = d.saving,
-            dirty = d.loaded && !d.notFound && (d.snapshot() != initial || (!locked && recurrence.changed)),
+            dirty = isDirty(d),
         )
     }
 
+    private fun isDirty(d: Draft): Boolean =
+        d.loaded && !d.notFound && (d.snapshot() != initial || (editScope != SeriesScope.THIS && recurrence.changed))
+
+    /** "Alle Termine" of a series whose rule the form cannot show: moving the dates would break the rule (spec 6.7, 14.1 Nr. 13). */
+    private fun datesLocked(r: RecurrenceState): Boolean = editScope == SeriesScope.ALL && r.isCustom
+
     /**
      * The calendars the chips offer (TE-16): those the user can create events in and that take events; the current calendar of
-     * an event stays even if it only allows changes. Hidden calendars stay (the save then says so, KA-02).
+     * an event stays even if it only allows changes. Hidden calendars are not offered, as the service refuses them for new events and
+     * calendar changes; the current calendar of an edited event stays even when it is hidden.
      */
     private fun choicesOf(calendars: List<CalendarInfo>): List<CalendarChoice> = calendars
         .filter { calendar ->
             val takesEvents = calendar.components.isEmpty() || ComponentType.VEVENT in calendar.components
-            (calendar.rights.canCreate && takesEvents) || calendar.id == originalCalendar
+            (calendar.rights.canCreate && takesEvents && !calendar.hidden) || calendar.id == originalCalendar
         }
         .sortedBy { it.order }
         .map { CalendarChoice(it.id, it.displayName, it.color) }
@@ -350,23 +399,26 @@ class FormModel(
             val kept = d.keptTimes
             val startTime = kept?.first ?: DEFAULT_START
             val start = LocalDateTime.of(d.startDate, startTime)
-            var end = LocalDateTime.of(maxOf(d.startDate, d.endDate), kept?.second ?: startTime.plusMinutes(duration))
+            // Without remembered times (an all-day event, also a multi-day one) the event lasts the default duration on its first day.
+            var end = if (kept != null) LocalDateTime.of(maxOf(d.startDate, d.endDate), kept.second) else start.plusMinutes(duration)
             if (!end.isAfter(start)) end = start.plusMinutes(duration)
             d.copy(allDay = false, startTime = startTime, endDate = end.toLocalDate(), endTime = end.toLocalTime())
         }
         val reminders = if (isNew && !d.remindersTouched) {
             d.reminders.filter { it !is ReminderSpec.BeforeStart && it !is ReminderSpec.AllDayAt } + ReminderOptions.defaults(settings, on)
         } else {
-            d.reminders.filter { ReminderOptions.fits(it, on) }
+            // The nearest reminder of the right kind, like the service does when it creates an event: nothing is lost silently.
+            d.reminders.map { ReminderOptions.fit(it, on) }.distinct()
         }
-        moved.copy(reminders = reminders)
+        moved.copy(reminders = reminders, endRejected = false)
     }
 
     /** The start moves the end with it: the duration stays. */
     fun setStartDate(date: LocalDate) {
+        if (state.value.datesLocked) return
         edit { d ->
             val shift = ChronoUnit.DAYS.between(d.startDate, date)
-            d.copy(startDate = date, endDate = d.endDate.plusDays(shift))
+            d.copy(startDate = date, endDate = d.endDate.plusDays(shift), endRejected = false)
         }
         recurrence.setStart(date)
     }
@@ -374,12 +426,15 @@ class FormModel(
     fun setStartTime(value: LocalTime) = edit { d ->
         val duration = Duration.between(d.startDateTime(), d.endDateTime()).coerceAtLeast(Duration.ZERO)
         val end = LocalDateTime.of(d.startDate, value).plus(duration)
-        d.copy(startTime = value, endDate = end.toLocalDate(), endTime = end.toLocalTime())
+        d.copy(startTime = value, endDate = end.toLocalDate(), endTime = end.toLocalTime(), endRejected = false)
     }
 
-    fun setEndDate(date: LocalDate) = edit { it.copy(endDate = date) }
+    fun setEndDate(date: LocalDate) {
+        if (state.value.datesLocked) return
+        edit { it.copy(endDate = date, endRejected = false) }
+    }
 
-    fun setEndTime(value: LocalTime) = edit { it.copy(endTime = value) }
+    fun setEndTime(value: LocalTime) = edit { it.copy(endTime = value, endRejected = false) }
 
     /** The reminders the "+ Erinnerung" sheet offers now (ER-01): the presets of the event's kind that are not in the form yet. */
     fun reminderOptions(): List<ReminderSpec> = ReminderOptions.available(draft.value.allDay, draft.value.reminders)
@@ -403,19 +458,24 @@ class FormModel(
     // ---- Saving ----
 
     /**
-     * Saves the form (TE-01). An end before the start only shows the error (the user fixes it); the platform's answer
-     * becomes the snackbar ("Termin gespeichert" or "Termin geändert" with "Rückgängig", or the reason). [FormEffect.Saved]
-     * follows a saved change, a refusal keeps the form open.
+     * Saves the form (TE-01). An end that is not valid only shows the error (the user fixes it); a form of an existing event without
+     * changes just ends ([FormEffect.Saved], no snackbar, nothing is sent). Otherwise the platform's answer becomes the snackbar
+     * ("Termin gespeichert" or "Termin geändert" with "Rückgängig", or the reason). [FormEffect.Saved] follows a saved change, a
+     * refusal keeps the form open. The save runs on the app scope, so it is not lost when the form is left meanwhile.
      */
     fun save() {
         val d = draft.value
         if (!d.loaded || d.notFound || d.saving) return
-        if (d.endBeforeStart()) {
+        if (!isNew && !isDirty(d)) {
+            channel.trySend(FormEffect.Saved)
+            return
+        }
+        if (d.endError(time.zone) != null) {
             draft.update { it.copy(showErrors = true) }
             return
         }
         draft.update { it.copy(saving = true, showErrors = true) }
-        scope.launch {
+        saveScope.launch {
             val fields = fieldsOf(d)
             val result = try {
                 when (val t = target) {
@@ -434,33 +494,39 @@ class FormModel(
             if (result is ChangeResult.Saved) {
                 channel.send(FormEffect.Saved)
             } else {
-                draft.update { it.copy(saving = false, showErrors = it.showErrors || (result as? ChangeResult.Rejected)?.reason == ChangeRejection.END_BEFORE_START) }
+                val endRefused = (result as? ChangeResult.Rejected)?.reason == ChangeRejection.END_BEFORE_START
+                draft.update { it.copy(saving = false, endRejected = endRefused) }
             }
         }
     }
 
-    /** The fields the platform gets (TE-13: the reminders include the alarms kept silently). */
+    /**
+     * The fields the platform gets (TE-13: the reminders include the alarms kept silently). Text and times the user did not touch are
+     * handed back as they were: no trimming of an untouched title, and the original instants while the local fields are unchanged
+     * (a local time of a DST overlap is two instants).
+     */
     private fun fieldsOf(d: Draft): EventFields {
         val zone = time.zone
+        val base = base
         val eventTime = if (d.allDay) {
             EventTime.AllDay(d.startDate, d.endDate)
         } else {
-            EventTime.Timed(
-                start = d.startDateTime().atZone(zone).toInstant(),
-                end = d.endDateTime().atZone(zone).toInstant(),
-                zoneId = d.zoneId,
-            )
+            EventTime.Timed(start = d.startInstant(zone), end = d.endInstant(zone), zoneId = d.zoneId)
         }
         return EventFields(
-            title = d.title.trim(),
+            title = if (base != null && d.title == base.title) base.title else d.title.trim(),
             time = eventTime,
             calendarId = d.calendarId ?: CalendarId(0),
-            description = d.description.trim().ifEmpty { null },
-            location = d.location.trim().ifEmpty { null },
+            description = untouched(d.description, base?.description),
+            location = untouched(d.location, base?.location),
             reminders = d.reminders,
             recurrence = if (editScope == SeriesScope.THIS) RecurrenceChoice.Unchanged else recurrence.choice(isNew),
         )
     }
+
+    /** [value] of an optional text field: the base text itself while it is unchanged, else trimmed (blank = none). */
+    private fun untouched(value: String, base: String?): String? =
+        if (value == base.orEmpty()) base else value.trim().ifEmpty { null }
 
     private companion object {
         val DEFAULT_START: LocalTime = LocalTime.of(9, 0)

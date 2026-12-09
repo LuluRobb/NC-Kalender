@@ -19,16 +19,29 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,24 +204,31 @@ private fun unitPlural(frequency: Frequency): Int = when (frequency) {
     Frequency.YEARLY -> R.plurals.rec_unit_year
 }
 
-/** The seven weekday circles of a weekly rule (WH-02): 40 dp, selected `accent-fill`; Monday first. */
+/**
+ * The seven weekday circles of a weekly rule (WH-02): up to 40 dp, selected `accent-fill`; Monday first. The seven cells share
+ * the width, so the row fits 320 dp (the circles shrink a little); every cell is 48 high.
+ */
 @Composable
 private fun WeekdayCircles(selected: Set<DayOfWeek>, texts: EventTexts, onToggle: (DayOfWeek) -> Unit) {
     val colors = NcTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
         DayOfWeek.entries.forEach { day ->
             val on = day in selected
             val name = texts.dates.weekdayLong(day)
             Box(
                 Modifier
-                    .size(width = 46.dp, height = 48.dp)
+                    .weight(1f)
+                    .height(48.dp)
                     .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle(day) })
                     .semantics { contentDescription = name },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .padding(horizontal = 2.dp)
+                        .widthIn(max = 40.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                         .clip(NcShapes.circle)
                         .background(if (on) colors.accentFill else colors.fill2)
                         .ncFocusRing(NcShapes.circle),
@@ -234,7 +254,11 @@ private fun MonthlyRows(view: RecurrenceView, texts: EventTexts, onSelect: (Mont
             val weekday = texts.dates.weekdayLong(view.start.dayOfWeek)
             val title = when (option) {
                 MonthlyOption.DATE -> stringResource(R.string.rec_monthly_date, view.start.dayOfMonth)
-                MonthlyOption.NTH -> stringResource(R.string.rec_monthly_nth, texts.recurrence.ordinal(RecurrenceModel.nthOfMonth(view.start)), weekday)
+                MonthlyOption.NTH -> {
+                    // The rule's own n-th (a 5th weekday stays "fünften"), else the n-th of the start date.
+                    val nth = RecurrenceModel.nthOf(view.state.monthly)?.takeIf { it != RecurrenceModel.LAST } ?: RecurrenceModel.nthOfMonth(view.start)
+                    stringResource(R.string.rec_monthly_nth, texts.recurrence.ordinal(nth), weekday)
+                }
                 MonthlyOption.LAST -> stringResource(R.string.rec_monthly_nth, texts.recurrence.ordinal(RecurrenceModel.LAST), weekday)
             }
             RadioOptionRow(selected = view.selectedMonthly == option, title = title, onSelect = { onSelect(option) })
@@ -245,7 +269,7 @@ private fun MonthlyRows(view: RecurrenceView, texts: EventTexts, onSelect: (Mont
 /** The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". */
 @Composable
 private fun EndRows(view: RecurrenceView, texts: EventTexts, actions: RecurrenceActions) {
-    var pickingDate by remember { mutableStateOf(false) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
     val end = view.state.end
     NcGroup {
         RadioOptionRow(view.endKind == EndKind.NEVER, stringResource(R.string.rec_end_never), { actions.onEndKind(EndKind.NEVER) })
@@ -325,15 +349,48 @@ private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onSt
     }
 }
 
+/**
+ * A stepper button: a press steps once, holding it repeats after 400 ms every 100 ms (the count goes to 999). Screen readers get the
+ * click action through the semantics.
+ */
 @Composable
-private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepButton(symbol: String, description: String, enabled: Boolean, onStep: () -> Unit) {
+    val current by rememberUpdatedState(onStep)
     Box(
         Modifier
             .size(width = 48.dp, height = 48.dp)
             .clip(NcShapes.circle)
-            .ncFocusRing(NcShapes.circle)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                coroutineScope {
+                    val scope = this
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        current()
+                        val repeating = scope.launch {
+                            delay(REPEAT_DELAY_MILLIS)
+                            while (true) {
+                                current()
+                                delay(REPEAT_INTERVAL_MILLIS)
+                            }
+                        }
+                        waitForUpOrCancellation()
+                        repeating.cancel()
+                    }
+                }
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = description
+                if (enabled) {
+                    onClick(label = description) {
+                        current()
+                        true
+                    }
+                } else {
+                    disabled()
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -343,6 +400,9 @@ private fun StepButton(symbol: String, description: String, enabled: Boolean, on
         )
     }
 }
+
+private const val REPEAT_DELAY_MILLIS = 400L
+private const val REPEAT_INTERVAL_MILLIS = 100L
 
 /** The summary of the rule (DESIGN 5.10): a group with the sentence. */
 @Composable

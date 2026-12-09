@@ -101,6 +101,9 @@ sealed interface UiMessage {
     /** A change made by a gesture failed with an unexpected error (the platform threw); the change is dropped. */
     data object ChangeFailed : UiMessage
 
+    /** "Erneut versuchen" or "Server-Fassung uebernehmen" on a rejected event failed with an unexpected error (7.7). */
+    data object RejectedActionFailed : UiMessage
+
     companion object {
         const val PLAIN_MILLIS: Long = 4_000
         const val UNDO_MILLIS: Long = 8_000
@@ -138,6 +141,7 @@ fun UiMessage.text(): String = when (this) {
     UiMessage.ServerUnreachable -> stringResource(R.string.msg_server_unreachable)
     UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)
     UiMessage.ChangeFailed -> stringResource(R.string.calendar_change_failed)
+    UiMessage.RejectedActionFailed -> stringResource(R.string.msg_rejected_action_failed)
 }
 
 @Composable

@@ -57,7 +57,7 @@ interface AppPlatform {
 
     fun conflicts(): Flow<List<ConflictView>>
 
-    fun rejectedEvents(): Flow<List<EventDetail>>
+    fun rejectedEvents(): Flow<List<RejectedEvent>>
 
     // ---- Events (results and undo, 14.1 Nr. 6) ----
 
@@ -66,8 +66,13 @@ interface AppPlatform {
 
     suspend fun fieldsForEdit(ref: OccurrenceRef, scope: SeriesScope): EventFields?
 
-    /** The scopes the series question offers (WH-05); [dayShift] true when a gesture moved the event to another day. */
-    suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean): Set<SeriesScope>
+    /**
+     * The scopes the series question offers (WH-05); [dayShift] true when a gesture moved the event to another day.
+     * [purpose] tells a change from a deletion: deleting ignores the day shift, and a calendar that allows deleting but not
+     * changing offers only [SeriesScope.ALL] for a deletion (a partial delete of a series is a change). Maps to
+     * `EventService.allowedScopes` with its `ScopeIntent`.
+     */
+    suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose = ScopePurpose.EDIT): Set<SeriesScope>
 
     suspend fun createEvent(fields: EventFields): ChangeResult
 
@@ -100,6 +105,20 @@ interface AppPlatform {
 
     suspend fun commitImport(sessionId: Long, calendarId: CalendarId): ImportResult
 
+    /**
+     * The user left the import screen without importing (IM-02): drops the session. Maps to `ImportService.cancel`.
+     * Default: nothing (a platform that keeps no sessions needs no override).
+     */
+    suspend fun cancelImport(sessionId: Long) {}
+
+    /**
+     * "Zum Kalender hinzufuegen" from another app (IM-03, 10.1): the form fields for the extras of an `ACTION_INSERT` intent
+     * (keys `title`, `description`, `eventLocation`, `beginTime`, `endTime`, `allDay`, `rrule`, see `InsertIntentMapper`), with the
+     * calendar of TE-15 and the default reminder (ER-02). Maps to `InsertIntentMapper.map` plus `EventService.fieldsForInsert`.
+     * Null: no prefill possible, the form then opens as for the plus button. Default null.
+     */
+    suspend fun insertPrefill(extras: Map<String, Any?>): EventFields? = null
+
     // ---- Sync and notices ----
 
     fun requestSync(trigger: SyncTrigger)
@@ -127,7 +146,9 @@ interface AppPlatform {
 
     /**
      * Starts a re-login for the rejected account (KO-04, tap on the sync hint): [setup] becomes
-     * `EnterServer(prefill = account server, error = null, relogin = true)`. The account is unchanged.
+     * `EnterServer(prefill = account server, error = null, relogin = true)`. The account is unchanged. The real platform
+     * (`SetupFlow.start(relogin = true)`) needs no input for a re-login and checks the stored address at once, so [setup]
+     * may go straight to `CheckingServer` and `WaitingForBrowser(relogin = true)`.
      */
     fun startRelogin()
 
@@ -166,7 +187,29 @@ interface AppPlatform {
 
     fun refreshPermissions()
 
+    /**
+     * The app came to the foreground (`ON_RESUME`): deliver due reminders and set the next alarm again (8.5, ER-03); the
+     * network coming back while visible asks for a sync (SY-05). The caller reads the permissions separately
+     * ([refreshPermissions]). Default: nothing.
+     */
+    fun onAppResumed() {}
+
+    /**
+     * The app became visible (`ON_START`): a sync when the last attempt is older than 5 minutes or changes wait (7.9,
+     * SY-05); at a cold start once the database is open. Default: nothing.
+     */
+    fun onAppStarted() {}
+
+    /** The app is no longer visible (`ON_STOP`, not for a configuration change). Default: nothing. */
+    fun onAppStopped() {}
+
     fun checkForUpdate()
 
     fun startUpdate()
 }
+
+/**
+ * What the series question of [AppPlatform.allowedScopes] is asked for (WH-05, TE-11): a change (form, gesture) or a
+ * deletion. The app-side twin of the core's `ScopeIntent`, so the interface keeps to `:model` and standard types.
+ */
+enum class ScopePurpose { EDIT, DELETE }

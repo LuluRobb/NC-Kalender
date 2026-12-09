@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +107,7 @@ fun FormScreen(
     val colors = NcTheme.colors
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var picker by remember { mutableStateOf<PickerTarget?>(null) }
+    var picker by rememberSaveable { mutableStateOf<PickerTarget?>(null) }
 
     Box(modifier.fillMaxSize().background(colors.bg)) {
         Column(Modifier.fillMaxSize().barSource().imePadding().verticalScroll(rememberScrollState())) {
@@ -194,6 +194,7 @@ private fun FormFields(
             label = stringResource(R.string.form_start),
             date = texts.dates.pillDate(state.startDate, today),
             time = if (state.allDay) null else texts.dates.clock(state.startTime),
+            dateEnabled = !state.datesLocked,
             onDate = { onPick(PickerTarget.START_DATE) },
             onTime = { onPick(PickerTarget.START_TIME) },
         )
@@ -202,12 +203,13 @@ private fun FormFields(
             label = stringResource(R.string.form_end),
             date = texts.dates.pillDate(state.endDate, today),
             time = if (state.allDay) null else texts.dates.clock(state.endTime),
+            dateEnabled = !state.datesLocked,
             onDate = { onPick(PickerTarget.END_DATE) },
             onTime = { onPick(PickerTarget.END_TIME) },
         )
-        if (state.error == FormError.END_BEFORE_START) {
+        if (state.error != null) {
             Text(
-                stringResource(R.string.form_error_end_before_start),
+                stringResource(if (state.error == FormError.END_NOT_AFTER_START) R.string.form_error_end_not_after_start else R.string.form_error_end_before_start),
                 style = NcTheme.type.label.copy(fontWeight = FontWeight.Normal),
                 color = colors.danger,
                 modifier = Modifier
@@ -216,6 +218,8 @@ private fun FormFields(
             )
         }
     }
+
+    if (state.datesLocked) FieldNote(stringResource(R.string.form_dates_locked))
 
     // 4. Recurrence.
     FieldLabel(stringResource(R.string.form_recurrence))
@@ -295,6 +299,7 @@ private fun PillRow(
     label: String,
     date: String,
     time: String?,
+    dateEnabled: Boolean,
     onDate: () -> Unit,
     onTime: () -> Unit,
 ) {
@@ -305,7 +310,7 @@ private fun PillRow(
     ) {
         Text(label, style = NcTheme.type.body, color = NcTheme.colors.label, modifier = Modifier.weight(1f))
         val dateLabel = stringResource(R.string.form_pill_date, label, date)
-        NcPill(date, onDate, Modifier.semantics { contentDescription = dateLabel })
+        NcPill(date, onDate, Modifier.semantics { contentDescription = dateLabel }, enabled = dateEnabled)
         if (time != null) {
             val timeLabel = stringResource(R.string.form_pill_time, label, time)
             NcPill(time, onTime, Modifier.semantics { contentDescription = timeLabel })

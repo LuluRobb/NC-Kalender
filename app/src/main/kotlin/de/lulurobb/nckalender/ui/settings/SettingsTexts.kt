@@ -3,6 +3,8 @@ package de.lulurobb.nckalender.ui.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
@@ -14,8 +16,20 @@ import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.model.sync.SyncOutcome
 import de.lulurobb.nckalender.model.sync.SyncProblem
 import de.lulurobb.nckalender.model.update.UpdateFailure
+import de.lulurobb.nckalender.ui.calendar.formatDe
 
 /* The texts of the settings values (strings_settings.xml); the state holders only deal in enums and numbers (DA-03). */
+
+/**
+ * A string with numbers, filled with the German locale (DA-03, the app is German only): the resource is read without
+ * arguments and formatted here, so the digits do not depend on the device language.
+ */
+@Composable
+internal fun germanString(@StringRes id: Int, vararg args: Any?): String = stringResource(id).formatDe(*args)
+
+/** The plural for [count] filled with the German locale; [args] are the placeholders in order (usually [count] among them). */
+@Composable
+internal fun germanPlural(@PluralsRes id: Int, count: Int, vararg args: Any?): String = pluralStringResource(id, count).formatDe(*args)
 
 @Composable
 internal fun themeText(mode: ThemeMode): String = stringResource(
@@ -36,7 +50,7 @@ internal fun weekStartText(start: WeekStart): String = stringResource(
 )
 
 @Composable
-internal fun durationText(minutes: Int): String = stringResource(R.string.settings_duration_minutes, minutes)
+internal fun durationText(minutes: Int): String = germanString(R.string.settings_duration_minutes, minutes)
 
 @Composable
 internal fun timedReminderText(value: DefaultTimedReminder): String = stringResource(
@@ -107,8 +121,8 @@ internal fun runSummaryText(run: RunSummary): String {
     return stringResource(
         R.string.sync_run_summary,
         outcome,
-        pluralStringResource(R.plurals.sync_run_uploaded, run.uploaded, run.uploaded),
-        pluralStringResource(R.plurals.sync_run_downloaded, run.downloaded, run.downloaded),
+        germanPlural(R.plurals.sync_run_uploaded, run.uploaded, run.uploaded),
+        germanPlural(R.plurals.sync_run_downloaded, run.downloaded, run.downloaded),
     )
 }
 
@@ -117,9 +131,9 @@ internal fun runSummaryText(run: RunSummary): String {
 internal fun noticeText(notice: Notice): String = when (notice.kind) {
     NoticeKind.CALENDAR_GONE -> {
         val gone = stringResource(R.string.sync_notice_calendar_gone, notice.calendarName ?: stringResource(R.string.sync_notice_unnamed_calendar))
-        if (notice.count > 0) gone + " " + pluralStringResource(R.plurals.sync_notice_dropped, notice.count, notice.count) else gone
+        if (notice.count > 0) gone + " " + germanPlural(R.plurals.sync_notice_dropped, notice.count, notice.count) else gone
     }
-    NoticeKind.WRITE_REVOKED -> pluralStringResource(
+    NoticeKind.WRITE_REVOKED -> germanPlural(
         R.plurals.sync_notice_write_revoked,
         notice.count,
         notice.calendarName ?: stringResource(R.string.sync_notice_unnamed_calendar),

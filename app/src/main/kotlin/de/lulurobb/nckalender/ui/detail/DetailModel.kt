@@ -80,6 +80,8 @@ data class DetailView(
     val readOnly: ReadOnlyReason?,
     val hasConflict: Boolean,
     val uploadRejected: Boolean,
+    /** Of an invitation: who invited (the notice names them); null when unknown. */
+    val organizerName: String? = null,
 ) {
     val isRecurring: Boolean get() = recurrence !is RecurrenceInfo.None
 }
@@ -92,8 +94,8 @@ data class DetailState(
     val busy: Boolean = false,
 )
 
-/** What a scope question is asked for (WH-05). */
-enum class ScopePurpose { EDIT, DELETE }
+/** What a scope question is asked for (WH-05): the same type the platform is asked with ([AppPlatform.allowedScopes]). */
+typealias ScopePurpose = de.lulurobb.nckalender.state.ScopePurpose
 
 /** Requests of the detail model to its screen. */
 sealed interface DetailEffect {
@@ -142,7 +144,7 @@ class DetailModel(
         val view = state.value.view ?: return
         if (!view.canEdit || busy.value) return
         scope.launch {
-            val scopes = scopesOf(view) ?: return@launch
+            val scopes = scopesOf(view, ScopePurpose.EDIT) ?: return@launch
             if (!view.isRecurring) {
                 channel.send(DetailEffect.OpenForm(ref, SeriesScope.ALL))
             } else if (scopes.size == 1) {
@@ -158,7 +160,7 @@ class DetailModel(
         val view = state.value.view ?: return
         if (!view.canDelete || busy.value) return
         scope.launch {
-            val scopes = scopesOf(view) ?: return@launch
+            val scopes = scopesOf(view, ScopePurpose.DELETE) ?: return@launch
             if (view.isRecurring && scopes.size > 1) {
                 channel.send(DetailEffect.AskScope(ScopePurpose.DELETE, scopes))
             } else {
@@ -205,11 +207,12 @@ class DetailModel(
 
     /**
      * The scopes to offer, in the order of the dialog. Null (after a snackbar) when the platform allows none: a series
-     * that cannot be changed in any scope is refused (`SCOPE_NOT_ALLOWED`).
+     * that cannot be changed in any scope is refused (`SCOPE_NOT_ALLOWED`). [purpose] is the action asked for (a calendar may
+     * allow deleting but not changing, TE-11).
      */
-    private suspend fun scopesOf(view: DetailView): List<SeriesScope>? {
+    private suspend fun scopesOf(view: DetailView, purpose: ScopePurpose): List<SeriesScope>? {
         val allowed = try {
-            platform.allowedScopes(ref, dayShift = false)
+            platform.allowedScopes(ref, dayShift = false, purpose = purpose)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -250,6 +253,7 @@ class DetailModel(
                 readOnly = readOnly,
                 hasConflict = detail.hasConflict,
                 uploadRejected = detail.uploadRejected,
+                organizerName = detail.organizerName?.trim()?.ifEmpty { null },
             )
         }
 

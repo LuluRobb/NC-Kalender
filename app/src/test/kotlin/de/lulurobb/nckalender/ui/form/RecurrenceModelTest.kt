@@ -266,6 +266,30 @@ class RecurrenceModelTest {
     }
 
     @Test
+    fun `an end date the start moves past moves with it`() {
+        val model = model()
+        model.setFrequency(Frequency.DAILY)
+        model.setEndKind(EndKind.UNTIL)
+        model.setUntil(LocalDate.of(2026, 12, 20))
+        model.setStart(LocalDate.of(2026, 12, 25))
+        assertEquals(RecurrenceEnd.Until(LocalDate.of(2026, 12, 25)), model.state.value.end)
+        model.setStart(LocalDate.of(2026, 12, 12))
+        assertEquals(RecurrenceEnd.Until(LocalDate.of(2026, 12, 25)), model.state.value.end)
+    }
+
+    @Test
+    fun `a rule of the fifth weekday shows a selected row and keeps its meaning`() {
+        val spec = RecurrenceSpec(Frequency.MONTHLY, monthlyMode = MonthlyMode.ByNthWeekday(5, DayOfWeek.WEDNESDAY))
+        val model = model(lastWed, RecurrenceInfo.Representable(spec))
+        assertEquals(listOf(MonthlyOption.DATE, MonthlyOption.NTH, MonthlyOption.LAST), model.monthlyOptions())
+        assertEquals(MonthlyOption.NTH, model.selectedMonthly())
+        assertEquals("Jeden Monat am fünften Mittwoch", model.summary())
+        // The start stays a 5th Wednesday: still the 5th, not the last.
+        model.setStart(LocalDate.of(2027, 3, 31))
+        assertEquals(MonthlyMode.ByNthWeekday(5, DayOfWeek.WEDNESDAY), model.state.value.monthly)
+    }
+
+    @Test
     fun `the ordinals of the n-th weekday`() {
         assertEquals("ersten", texts.ordinal(1))
         assertEquals("vierten", texts.ordinal(4))
