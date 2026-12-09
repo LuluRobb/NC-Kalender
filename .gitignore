@@ -25,3 +25,6 @@ klickdummy/test/out/
 .claude/settings.local.json
 *.hprof
 .cxx/
+
+# Emulator screenshots of the UI review (local only).
+emulator-shots/

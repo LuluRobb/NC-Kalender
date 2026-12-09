@@ -118,6 +118,81 @@ class SourceRulesTest {
     }
 
     @Test
+    fun `a host followed by a string template is judged by the host`() {
+        val ok = listOf(
+            """val u = "https://cloud.example.org${'$'}href"""",
+            """val u = "https://cloud.example.org${'$'}{base}"""",
+            """val u = "https://cloud.example.org${'$'}{base}/remote.php/dav/"""",
+            """val u = "https://${'$'}{host}.example.org/x"""",
+            """val u = "https://cloud.example.org:8443${'$'}path"""",
+        )
+        ok.forEach { assertEquals(emptyList(), SourceRules.urlViolations(it), it) }
+        val bad = listOf(
+            """val u = "https://cloud.mydomain.de${'$'}href"""",
+            """val u = "https://cloud.mydomain.de${'$'}{base}"""",
+            """val u = "http://cloud.example.org${'$'}href"""",
+        )
+        bad.forEach { assertTrue(SourceRules.urlViolations(it).isNotEmpty(), "not found: $it") }
+    }
+
+    @Test
+    fun `the DAV namespace identifiers pass over http`() {
+        val ok = listOf(
+            """const val CS = "http://calendarserver.org/ns/"""",
+            """<d:x xmlns:cs="http://calendarserver.org/ns/"/>""",
+            """<d:x xmlns:oc="http://owncloud.org/ns">""",
+            """"http://nextcloud.com/ns"""",
+            """"http://apple.com/ns/ical/"""",
+            """"http://sabredav.org/ns"""",
+            """>http://owncloud.org/ns</""",
+            """The namespace is http://owncloud.org/ns.""",
+            """const val SYNC = "http://sabre.io/ns/sync/"""",
+            """"http://sabre.io/ns/sync/1234"""",
+            """"http://sabre.io/ns/sync/${'$'}n"""",
+            """"http://sabre.io/ns/sync/${'$'}{token}"""",
+            """"HTTP://OwnCloud.org/ns"""",
+            """const val RELAXED = "http://xmlpull.org/v1/doc/features.html#relaxed"""",
+            """"http://xmlpull.org/v1/doc/features.html#process-namespaces"""",
+        )
+        ok.forEach { assertEquals(emptyList(), SourceRules.urlViolations(it), it) }
+        ok.forEach { assertEquals(emptyList(), SourceRules.urlViolations(it, testSource = true), it) }
+    }
+
+    @Test
+    fun `other forms of the DAV namespaces and other hosts are still found`() {
+        val bad = listOf(
+            """"http://owncloud.org/ns/extra"""",
+            """"http://owncloud.org/nsx"""",
+            """"http://owncloud.org/ns/"""",
+            """"http://owncloud.org/"""",
+            """"https://owncloud.org/ns"""",
+            """"http://calendarserver.org/ns"""",
+            """"http://calendarserver.org/ns/x"""",
+            """"http://calendarserver.org/other"""",
+            """"http://nextcloud.com/ns/"""",
+            """"http://nextcloud.com/"""",
+            """"http://apple.com/ns/ical"""",
+            """"http://apple.com/ns/ical/x"""",
+            """"http://sabredav.org/ns/x"""",
+            """"http://sabre.io/ns/other"""",
+            """"http://sabre.io/ns/sync"""",
+            """"http://sabre.io/ns/syncx"""",
+            """"http://evil.org/ns"""",
+            """"http://owncloud.org.evil.com/ns"""",
+            """"http://user@owncloud.org/ns"""",
+            """"http://xmlpull.org/v1/doc/features.html"""",
+            """"http://xmlpull.org/v1/doc/features.html#"""",
+            """"http://xmlpull.org/v1/doc/features.html#a/b"""",
+            """"http://xmlpull.org/v1/doc/features.html#relaxed_x"""",
+            """"http://xmlpull.org/v1/doc/properties.html#relaxed"""",
+            """"http://xmlpull.org/"""",
+            """"https://xmlpull.org/v1/doc/features.html#relaxed"""",
+            """"http://evil.org/v1/doc/features.html#relaxed"""",
+        )
+        bad.forEach { assertTrue(SourceRules.urlViolations(it).isNotEmpty(), "not found: $it") }
+    }
+
+    @Test
     fun `urls with other schemes or hosts are found`() {
         val bad = listOf(
             """"http://nextcloud.example.org/"""",
@@ -245,7 +320,23 @@ internal object SourceRules {
     /** Schemes that do not reach a network host. */
     private val localSchemes = setOf("file", "content", "intent", "android-app", "jar", "jrt", "resource", "classpath")
 
-    private val urlPattern = Regex("""(?i)(?<![A-Za-z0-9+.$-])([a-z][a-z0-9+.-]*)://([^\s/"'<>)\\,;|?#`]*)""")
+    private const val DOLLAR = "\$"
+
+    /**
+     * Scheme and authority. The host ends at a delimiter or at a string template (a dollar sign or a brace),
+     * so cloud.example.org followed by a template is the host cloud.example.org.
+     */
+    private val urlPattern = Regex("""(?i)(?<![A-Za-z0-9+.$-])([a-z][a-z0-9+.-]*)://([^\s/"'<>)\\,;|?#`{%$DOLLAR]*)""")
+
+    /**
+     * Identifiers that look like addresses but are names: the XML namespaces of WebDAV and CalDAV servers and the
+     * XmlPull parser feature names (http://xmlpull.org/v1/doc/features.html# plus a feature name). Nothing is
+     * contacted, so they are allowed over http in all modules. Matched exactly: only the listed forms; the sync
+     * token prefix may be followed by the token itself.
+     */
+    private val davNamespaceIdentifier = Regex(
+        """(?i)http://(?:calendarserver\.org/ns/|owncloud\.org/ns|nextcloud\.com/ns|apple\.com/ns/ical/|sabredav\.org/ns|sabre\.io/ns/sync/[A-Za-z0-9._{}$DOLLAR-]*|xmlpull\.org/v1/doc/features\.html#[A-Za-z0-9-]+)(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])""",
+    )
 
     private const val OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)"
 
@@ -285,11 +376,17 @@ internal object SourceRules {
 
     /** Problems of all addresses with a scheme in [rawLine]. With [hostCheck] false only the scheme is checked. */
     fun urlViolations(rawLine: String, hostCheck: Boolean = true, testSource: Boolean = false): List<String> =
-        urlPattern.findAll(unescape(rawLine)).mapNotNull { match ->
-            val scheme = match.groupValues[1].lowercase()
-            val problem = if (scheme in localSchemes) null else urlProblem(scheme, match.groupValues[2], hostCheck, testSource)
-            problem?.let { "${match.value}: $it" }
-        }.toList()
+        unescape(rawLine).let { line ->
+            urlPattern.findAll(line).mapNotNull { match ->
+                val scheme = match.groupValues[1].lowercase()
+                val problem = when {
+                    scheme in localSchemes -> null
+                    davNamespaceIdentifier.matchAt(line, match.range.first) != null -> null
+                    else -> urlProblem(scheme, match.groupValues[2], hostCheck, testSource)
+                }
+                problem?.let { "${match.value}: $it" }
+            }.toList()
+        }
 
     private fun urlProblem(scheme: String, authority: String, hostCheck: Boolean, testSource: Boolean): String? {
         // Nothing yet, or a placeholder filled in at run time (for example a mock web server address).
