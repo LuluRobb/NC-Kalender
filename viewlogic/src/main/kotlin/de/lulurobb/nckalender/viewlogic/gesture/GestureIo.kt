@@ -69,7 +69,11 @@ sealed interface GestureEffect {
     /** Highlight the days from [first] to [last] while dragging in the month (GE-07); null clears. */
     data class ShowDayRange(val first: LocalDate?, val last: LocalDate?) : GestureEffect
 
-    /** Open the detail view (GE-04). */
+    /**
+     * Open the detail view (GE-04). When a changed selection was ended by the same tap, the effects come as
+     * `ShowSelection(null)`, `CommitChange`, `OpenDetail`: the adapter opens the detail view after it has handed
+     * the change to the save.
+     */
     data class OpenDetail(val ref: OccurrenceRef) : GestureEffect
 
     /** Open the form for a new event with these times (GE-02, GE-07, GE-15). */
@@ -87,8 +91,15 @@ sealed interface GestureEffect {
     /**
      * Save a changed event or bar (GE-03, GE-09). With [isRecurring] the app asks the series question once
      * (WH-05) and "Abbrechen" simply keeps the old state, then shows "Termin geändert" with undo.
+     * [oldTime] is the time the occurrence had when it was selected (for the undo and for "Abbrechen").
+     * The new time is built from the dates stored in the selection, never from the geometry at commit time.
      */
-    data class CommitChange(val ref: OccurrenceRef, val newTime: EventTime, val isRecurring: Boolean) : GestureEffect
+    data class CommitChange(
+        val ref: OccurrenceRef,
+        val newTime: EventTime,
+        val isRecurring: Boolean,
+        val oldTime: EventTime,
+    ) : GestureEffect
 
     /** The hint "Tippen zum Anlegen" was used: the form was opened from a draft once, persist it (GE-02). */
     data object DraftHintDone : GestureEffect
@@ -104,8 +115,19 @@ data class GestureResult(val effects: List<GestureEffect>, val consume: Boolean)
 /** Coarse phase of the touch, for the adapter and for tests. */
 enum class TouchPhase { IDLE, PRESSED, SCROLLING, SWIPING, DRAGGING, PINCHING, IGNORED }
 
-/** A block of the original layout of an event, to detect "no change" and to restore its lane. */
-data class EventSlot(val column: Int, val startMinute: Int, val endMinute: Int, val lane: Int, val laneCount: Int)
+/**
+ * The original position of a selected event, to detect "no change". Minutes are rounded to the snap grid (an
+ * event that is dragged away and back counts as unchanged and keeps its original instants), and the end is at
+ * least one minimum duration after the start.
+ */
+data class EventSlot(
+    val day: LocalDate,
+    val column: Int,
+    val startMinute: Int,
+    val endMinute: Int,
+    val lane: Int,
+    val laneCount: Int,
+)
 
 /**
  * A draft or selection (GE-02, GE-03, GE-09). The same objects are the machine state and the payload of
@@ -113,8 +135,13 @@ data class EventSlot(val column: Int, val startMinute: Int, val endMinute: Int, 
  */
 sealed interface ActiveSelection {
 
-    /** A new event not yet saved. [showHint] shows "Tippen zum Anlegen". [edgeMinute] is the dragged edge for the time pill. */
+    /**
+     * A new event not yet saved. [showHint] shows "Tippen zum Anlegen". [edgeMinute] is the dragged edge for the
+     * time pill. [day] is the date of the draft; [column] is the column of that day in the geometry of the last
+     * update and only meant for drawing.
+     */
     data class Draft(
+        val day: LocalDate,
         val column: Int,
         val startMinute: Int,
         val endMinute: Int,
@@ -123,10 +150,17 @@ sealed interface ActiveSelection {
         val edgeMinute: Int?,
     ) : ActiveSelection
 
-    /** An event of the time axis with handles on its top and bottom edge. */
+    /**
+     * An event of the time axis with handles on its top and bottom edge. [day] is the authoritative date of the
+     * block, [column] its column in the geometry of the last update (drawing only). While [dragging] the block has
+     * the full column width; after the release [lane] and [laneCount] come from the layout with [pendingTime]
+     * applied, so no other event is hidden (AN-10). [pendingTime] is the time that would be saved, null while
+     * unchanged; use it with `WeekGridLayout.build(overrides = ...)` to lay out the other blocks.
+     */
     data class Event(
         val occurrence: Occurrence,
         val original: EventSlot,
+        val day: LocalDate,
         val column: Int,
         val startMinute: Int,
         val endMinute: Int,
@@ -134,28 +168,36 @@ sealed interface ActiveSelection {
         val laneCount: Int,
         val dragging: Boolean,
         val edgeMinute: Int?,
+        val pendingTime: EventTime? = null,
     ) : ActiveSelection {
         val ref: OccurrenceRef get() = occurrence.ref
         val changed: Boolean
-            get() = column != original.column || startMinute != original.startMinute || endMinute != original.endMinute
+            get() = day != original.day || startMinute != original.startMinute || endMinute != original.endMinute
     }
 
     /**
-     * A bar of the all-day strip with handles left and right. Columns are indexes of the visible days and may
-     * lie outside them when the event continues past the visible days.
+     * A bar of the all-day strip with handles left and right. [firstDay] and [lastDay] are authoritative; the
+     * columns are their indexes among the visible days in the geometry of the last update (drawing only) and may
+     * lie outside them when the event continues past the visible days. [minSpanDays] is the least number of days
+     * the bar may be shrunk to (1 for all-day bars, 2 for a timed bar whose end time of day is not after its
+     * start time of day). [pendingTime] is the time that would be saved, null while unchanged.
      */
     data class Bar(
         val occurrence: Occurrence,
-        val originalFirst: Int,
-        val originalLast: Int,
+        val originalFirstDay: LocalDate,
+        val originalLastDay: LocalDate,
+        val firstDay: LocalDate,
+        val lastDay: LocalDate,
         val firstColumn: Int,
         val lastColumn: Int,
         val row: Int,
         val columnCount: Int,
+        val minSpanDays: Int,
         val dragging: Boolean,
+        val pendingTime: EventTime? = null,
     ) : ActiveSelection {
         val ref: OccurrenceRef get() = occurrence.ref
-        val changed: Boolean get() = firstColumn != originalFirst || lastColumn != originalLast
+        val changed: Boolean get() = firstDay != originalFirstDay || lastDay != originalLastDay
 
         /** The handle on the left edge exists only when the bar starts on a visible day. */
         val hasStartHandle: Boolean get() = firstColumn >= 0

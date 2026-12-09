@@ -52,15 +52,22 @@ class MonthGestureMachine(var config: GestureConfig) {
         val effects = ArrayList<GestureEffect>()
         var consume = false
         when (input) {
-            is GestureInput.Down -> touch = Touch.Pressed(input.pos, input.timeMs, context.geometry.dayAt(input.pos))
+            is GestureInput.Down -> {
+                // A Down while a range or swipe is still active (a missed Up or Cancel) ends it cleanly first.
+                if (touch !is Touch.Idle) cancel(effects)
+                touch = Touch.Pressed(input.pos, input.timeMs, context.geometry.dayAt(input.pos))
+            }
             is GestureInput.Move -> {
                 implicitLongPress(input.timeMs, effects)
                 consume = move(input.pos, context, effects)
             }
             is GestureInput.Frame -> implicitLongPress(input.timeMs, effects)
-            is GestureInput.LongPressTimeout -> (touch as? Touch.Pressed)?.let { longPress(it, effects) }
+            is GestureInput.LongPressTimeout ->
+                (touch as? Touch.Pressed)?.takeIf { input.timeMs - it.downTime >= config.longPressMs }?.let { longPress(it, effects) }
             is GestureInput.Up -> {
+                // The Up position counts like a last move (a flick or a drag that arrives as Down and Up only).
                 implicitLongPress(input.timeMs, effects)
+                if (touch is Touch.Pressed || touch is Touch.Range) move(input.pos, context, effects)
                 consume = up(input, context, effects)
             }
             GestureInput.Cancel -> cancel(effects)
@@ -110,6 +117,7 @@ class MonthGestureMachine(var config: GestureConfig) {
                 val day = context.geometry.dayAtClamped(pos)
                 if (day != t.current) {
                     touch = t.copy(current = day)
+                    effects += GestureEffect.Haptic(HapticKind.DAY_CHANGE) // GE-14: reaching another day
                     effects += GestureEffect.ShowDayRange(minOf(t.first, day), maxOf(t.first, day))
                 }
                 return true

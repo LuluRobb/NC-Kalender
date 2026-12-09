@@ -40,7 +40,7 @@ class WeekGestureSelectionTest {
         assertEquals(
             listOf(
                 GestureEffect.Haptic(HapticKind.LONG_PRESS),
-                GestureEffect.ShowSelection(ActiveSelection.Draft(0, 615, 675, showHint = true, dragging = true, edgeMinute = null)),
+                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 675, showHint = true, dragging = true, edgeMinute = null)),
             ),
             result.effects,
         )
@@ -57,13 +57,13 @@ class WeekGestureSelectionTest {
         assertEquals(
             listOf(
                 GestureEffect.Haptic(HapticKind.TICK),
-                GestureEffect.ShowSelection(ActiveSelection.Draft(0, 615, 720, showHint = true, dragging = true, edgeMinute = 720)),
+                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, showHint = true, dragging = true, edgeMinute = 720)),
             ),
             move.effects,
         )
         val up = rig.up(rig.x(0), rig.y(11, 50), 500)
         assertEquals(
-            listOf<GestureEffect>(GestureEffect.ShowSelection(ActiveSelection.Draft(0, 615, 720, showHint = true, dragging = false, edgeMinute = null))),
+            listOf<GestureEffect>(GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, showHint = true, dragging = false, edgeMinute = null))),
             up.effects,
         )
         assertEquals(TouchPhase.IDLE, rig.phase)
@@ -137,12 +137,12 @@ class WeekGestureSelectionTest {
         rig.down(rig.x(0), rig.y(10, 30), 1000)
         rig.move(rig.x(2), rig.y(14, 30), 1050)
         rig.up(rig.x(2), rig.y(14, 30), 1100)
-        assertEquals(ActiveSelection.Draft(2, 840, 900, showHint = true, dragging = false, edgeMinute = null), rig.selection)
+        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 900, showHint = true, dragging = false, edgeMinute = null), rig.selection)
         // bottom handle down to 16:00
         rig.down(rig.x(2), rig.y(15), 2000)
         rig.move(rig.x(2), rig.y(16), 2050)
         rig.up(rig.x(2), rig.y(16), 2100)
-        assertEquals(ActiveSelection.Draft(2, 840, 960, showHint = true, dragging = false, edgeMinute = null), rig.selection)
+        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 960, showHint = true, dragging = false, edgeMinute = null), rig.selection)
         // top handle up to 13:00
         rig.down(rig.x(2), rig.y(14), 3000)
         rig.move(rig.x(2), rig.y(13), 3050)
@@ -198,7 +198,7 @@ class WeekGestureSelectionTest {
             listOf(GestureEffect.Haptic(HapticKind.LONG_PRESS), GestureEffect.ShowSelection(selected)),
             result.effects,
         )
-        assertEquals(EventSlot(1, 600, 720, 0, 1), selected.original)
+        assertEquals(EventSlot(WeekRig.tuesday, 1, 600, 720, 0, 1), selected.original)
         assertFalse(selected.dragging)
         assertFalse(selected.changed)
         assertEquals(TouchPhase.DRAGGING, rig.phase)

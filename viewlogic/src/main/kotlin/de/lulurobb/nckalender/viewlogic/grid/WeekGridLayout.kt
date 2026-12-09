@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.viewlogic.grid
 
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.Occurrence
+import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,17 +33,23 @@ data class WeekGridLayout(
          * Splits [occurrences] into all-day bars and blocks (6.8: all-day or multi-day are bars, events with
          * times inside one day are blocks) and lays both out for the visible [days]. [minVisualMinutes] comes
          * from [LaneLayout.minVisualMinutes] for the current hour height.
+         *
+         * [overrides] replaces the time of single occurrences before the layout, so the blocks stand where a
+         * pending change puts them: after a gesture released a moved event (`ActiveSelection.Event.pendingTime`)
+         * and as optimistic state after a commit until the database emits the saved event.
          */
         fun build(
             days: List<LocalDate>,
             occurrences: List<Occurrence>,
             zone: ZoneId,
             minVisualMinutes: Int,
+            overrides: Map<OccurrenceRef, EventTime> = emptyMap(),
         ): WeekGridLayout {
-            val byRef = occurrences.associateBy { it.ref }
+            val effective = if (overrides.isEmpty()) occurrences else occurrences.map { occ -> overrides[occ.ref]?.let { occ.copy(time = it) } ?: occ }
+            val byRef = effective.associateBy { it.ref }
             val barInputs = ArrayList<BarInput>()
             val laneInputs = days.map { ArrayList<LaneInput>() }
-            for (occ in occurrences) {
+            for (occ in effective) {
                 val span = EventSpan.of(occ.time, zone)
                 if (span.isBar) {
                     val startMinute = (occ.time as? EventTime.Timed)?.let { EventSpan.minutesOn(it, span.firstDay, zone).start } ?: 0

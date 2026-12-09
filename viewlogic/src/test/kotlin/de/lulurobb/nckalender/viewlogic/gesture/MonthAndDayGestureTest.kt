@@ -95,7 +95,7 @@ class MonthGestureMachineTest {
         )
         assertEquals(TouchPhase.DRAGGING, machine.phase)
         val move = move(at(fri), 450)
-        assertEquals(listOf<GestureEffect>(GestureEffect.ShowDayRange(wed, fri)), move.effects)
+        assertEquals(listOf(GestureEffect.Haptic(HapticKind.DAY_CHANGE), GestureEffect.ShowDayRange(wed, fri)), move.effects)
         assertTrue(move.consume)
         assertEquals(wed to fri, machine.range)
         val up = up(at(fri), 500)
@@ -191,6 +191,62 @@ class MonthGestureMachineTest {
         down(at(wed), 0)
         move(Offset2(at(wed).x - 100f, at(wed).y), 50)
         assertEquals(listOf<GestureEffect>(GestureEffect.SwipeProgress(0f)), send(GestureInput.Cancel).effects)
+    }
+
+    @Test
+    fun `7 a Down while a range is still active clears the highlight and starts a new touch`() {
+        down(at(wed), 0)
+        send(GestureInput.LongPressTimeout(400))
+        move(at(fri), 450)
+        val again = down(at(thu), 1000)
+        assertEquals(listOf<GestureEffect>(GestureEffect.ShowDayRange(null, null)), again.effects)
+        assertEquals(TouchPhase.PRESSED, machine.phase)
+        assertNull(machine.range)
+    }
+
+    @Test
+    fun `7 a Down while a swipe is still active settles the page`() {
+        down(at(wed), 0)
+        move(Offset2(at(wed).x - 100f, at(wed).y), 50)
+        val again = down(at(thu), 100)
+        assertEquals(listOf<GestureEffect>(GestureEffect.SwipeProgress(0f)), again.effects)
+        assertEquals(TouchPhase.PRESSED, machine.phase)
+    }
+
+    @Test
+    fun `7 the day change haptic comes each time the range reaches another day and not for the same day`() {
+        down(at(wed), 0)
+        send(GestureInput.LongPressTimeout(400))
+        val same = move(Offset2(at(wed).x + 2f, at(wed).y), 420)
+        assertEquals(emptyList(), same.effects)
+        assertEquals(GestureEffect.Haptic(HapticKind.DAY_CHANGE), move(at(thu), 450).effects.first())
+        assertEquals(GestureEffect.Haptic(HapticKind.DAY_CHANGE), move(at(wed), 480).effects.first())
+    }
+
+    @Test
+    fun `6 a stale long press timeout does not start a range early`() {
+        down(at(wed), 1000)
+        assertEquals(GestureResult.NONE, send(GestureInput.LongPressTimeout(1100)))
+        assertEquals(TouchPhase.PRESSED, machine.phase)
+        assertEquals(2, send(GestureInput.LongPressTimeout(1400)).effects.size)
+    }
+
+    @Test
+    fun `8 the Up position counts like a last move`() {
+        down(at(wed), 0)
+        send(GestureInput.LongPressTimeout(400))
+        val up = up(at(fri), 500)
+        assertEquals(LocalDateTime.of(2026, 12, 11, 0, 0), (up.effects.last() as GestureEffect.OpenNewForm).end)
+        // a flick that arrives as Down and Up only
+        down(at(wed), 1000)
+        val flick = up(Offset2(at(wed).x - 100f, at(wed).y), 1050)
+        assertEquals(listOf(GestureEffect.SwipeProgress(-100f), GestureEffect.SwipeProgress(0f), GestureEffect.Page(1)), flick.effects)
+    }
+
+    @Test
+    fun `10 an Up without a Down does nothing`() {
+        assertEquals(GestureResult.NONE, up(at(wed), 100))
+        assertEquals(GestureResult.NONE, move(at(thu), 150))
     }
 
     @Test

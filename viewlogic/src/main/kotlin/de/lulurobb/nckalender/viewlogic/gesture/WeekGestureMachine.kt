@@ -7,14 +7,18 @@ import de.lulurobb.nckalender.viewlogic.grid.GridHit
 import de.lulurobb.nckalender.viewlogic.grid.GridSelection
 import de.lulurobb.nckalender.viewlogic.grid.HandleEdge
 import de.lulurobb.nckalender.viewlogic.grid.HandleSide
+import de.lulurobb.nckalender.viewlogic.grid.LaneLayout
 import de.lulurobb.nckalender.viewlogic.grid.Offset2
+import de.lulurobb.nckalender.viewlogic.grid.WeekGridLayout
 import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import de.lulurobb.nckalender.viewlogic.period.NewEventDefaults
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -104,7 +108,8 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
             is GestureInput.Down -> down(r, input)
             is GestureInput.Move -> move(r, input.pos, input.timeMs)
             is GestureInput.Up -> up(r, input)
-            is GestureInput.LongPressTimeout -> (touch as? Touch.Pressed)?.let { longPress(r, it) }
+            is GestureInput.LongPressTimeout ->
+                (touch as? Touch.Pressed)?.takeIf { input.timeMs - it.downTime >= config.longPressMs }?.let { longPress(r, it) }
             is GestureInput.ExtraPointerDown -> extraPointer(r, input)
             is GestureInput.PinchMove -> pinchMove(r, input)
             GestureInput.PinchEnd -> if (touch is Touch.Pinch) touch = Touch.Idle
@@ -124,14 +129,14 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         val sel = selection
         val hit = g.hitTest(input.pos, sel?.toGridSelection(g))
         if (sel != null) {
-            val handle = handleKind(sel, hit)
+            val handle = handleKind(sel, hit, g)
             if (handle != null) {
                 val grab = when (handle) {
                     DragKind.HANDLE_TOP -> g.minuteAt(input.pos.y) - startOf(sel)
                     DragKind.HANDLE_BOTTOM -> g.minuteAt(input.pos.y) - endOf(sel)
                     else -> 0f
                 }
-                touch = newDrag(handle, input.pos, grab, g.columnAt(input.pos.x), sel)
+                touch = newDrag(r, handle, input.pos, grab, g.columnAt(input.pos.x), sel)
                 return
             }
             if (isSelectedBody(sel, hit)) {
@@ -143,17 +148,20 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         touch = Touch.Pressed(input.pos, input.timeMs, hit)
     }
 
-    private fun handleKind(sel: ActiveSelection, hit: GridHit): DragKind? = when (sel) {
+    private fun handleKind(sel: ActiveSelection, hit: GridHit, g: GridGeometry): DragKind? = when (sel) {
         is ActiveSelection.Draft -> (hit as? GridHit.DraftHandle)?.edge?.let(::edgeKind)
         is ActiveSelection.Event -> (hit as? GridHit.Handle)?.takeIf { it.ref == sel.ref }?.edge?.let(::edgeKind)
         is ActiveSelection.Bar -> (hit as? GridHit.BarHandle)?.takeIf { it.ref == sel.ref }?.let {
             when {
-                it.side == HandleSide.LEFT && sel.hasStartHandle -> DragKind.BAR_START
-                it.side == HandleSide.RIGHT && sel.hasEndHandle -> DragKind.BAR_END
+                it.side == HandleSide.LEFT && colOf(g, sel.firstDay) >= 0 -> DragKind.BAR_START
+                it.side == HandleSide.RIGHT && colOf(g, sel.lastDay) <= g.columnCount - 1 -> DragKind.BAR_END
                 else -> null
             }
         }
     }
+
+    /** Index of [day] among the visible days; negative or beyond the last column when it lies outside them. */
+    private fun colOf(g: GridGeometry, day: LocalDate): Int = ChronoUnit.DAYS.between(g.days.first(), day).toInt()
 
     private fun edgeKind(edge: HandleEdge): DragKind = if (edge == HandleEdge.TOP) DragKind.HANDLE_TOP else DragKind.HANDLE_BOTTOM
 
@@ -176,6 +184,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
     }
 
     private fun newDrag(
+        r: Run,
         kind: DragKind,
         pos: Offset2,
         grab: Float,
@@ -189,8 +198,8 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         pos = pos,
         grab = grab,
         grabColumn = grabColumn,
-        baseFirst = (sel as? ActiveSelection.Bar)?.firstColumn ?: 0,
-        baseLast = (sel as? ActiveSelection.Bar)?.lastColumn ?: 0,
+        baseFirst = (sel as? ActiveSelection.Bar)?.let { colOf(r.g, it.firstDay) } ?: 0,
+        baseLast = (sel as? ActiveSelection.Bar)?.let { colOf(r.g, it.lastDay) } ?: 0,
         moved = false,
         m0 = m0,
         col0 = col0,
@@ -229,14 +238,16 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 if (hypot(pos.x - t.down.x, pos.y - t.down.y) > config.touchSlopPx) {
                     val sel = selection
                     val kind = if (sel is ActiveSelection.Bar) DragKind.BAR_MOVE else DragKind.MOVE
-                    val drag = newDrag(kind, t.down, t.grab, t.grabColumn, sel).copy(pos = pos, moved = true)
+                    val drag = newDrag(r, kind, t.down, t.grab, t.grabColumn, sel).copy(pos = pos, moved = true)
                     touch = drag
                     r.consume = true
                     dragUpdate(r, drag)
                 }
             }
             is Touch.Drag -> {
-                val moved = t.moved || hypot(pos.x - t.down.x, pos.y - t.down.y) > config.touchSlopPx
+                // Creating a draft: only vertical movement counts, its column is fixed (sideways jitter must not collapse it).
+                val travelled = if (t.kind == DragKind.CREATE) abs(pos.y - t.down.y) else hypot(pos.x - t.down.x, pos.y - t.down.y)
+                val moved = t.moved || travelled > config.touchSlopPx
                 val drag = t.copy(pos = pos, moved = moved)
                 touch = drag
                 r.consume = true
@@ -281,33 +292,61 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         r.add(GestureEffect.Haptic(HapticKind.LONG_PRESS))
         when {
             hit is GridHit.FreeTime -> {
-                val drag = newDrag(DragKind.CREATE, p.down, 0f, 0, null, m0 = g.minuteAt(p.down.y), col0 = g.columnAt(p.down.x))
+                val col0 = g.columnAt(p.down.x)
+                val drag = newDrag(r, DragKind.CREATE, p.down, 0f, 0, null, m0 = g.minuteAt(p.down.y), col0 = col0)
                 touch = drag
                 dragUpdate(r, drag)
             }
             gridEvent != null -> {
                 val place = gridEvent.placement
-                val slot = EventSlot(gridEvent.column, place.startMinute, place.endMinute, place.lane, place.laneCount)
+                val minLength = config.minDurationMinutes
+                // Minutes on the snap grid: an event not aligned to it that is dragged away and back stays unchanged.
+                val start = snapInt(place.startMinute).coerceIn(0, 1440 - minLength)
+                val end = maxOf(snapInt(place.endMinute), start + minLength).coerceAtMost(1440)
+                val day = g.days[gridEvent.column]
+                val slot = EventSlot(day, gridEvent.column, start, end, place.lane, place.laneCount)
                 val sel = ActiveSelection.Event(
-                    gridEvent.occurrence, slot, slot.column, slot.startMinute, slot.endMinute, slot.lane, slot.laneCount,
+                    gridEvent.occurrence, slot, day, slot.column, start, end, slot.lane, slot.laneCount,
                     dragging = false, edgeMinute = null,
                 )
                 selection = sel
                 r.add(GestureEffect.ShowSelection(sel))
-                touch = newDrag(DragKind.MOVE, p.down, g.minuteAt(p.down.y) - slot.startMinute, g.columnAt(p.down.x), sel)
+                touch = newDrag(r, DragKind.MOVE, p.down, g.minuteAt(p.down.y) - start, g.columnAt(p.down.x), sel)
             }
             gridBar != null -> {
                 val span = EventSpan.of(gridBar.occurrence.time, r.zone)
-                val base = g.days.first().toEpochDay()
-                val first = (span.firstDay.toEpochDay() - base).toInt()
-                val last = (span.lastDay.toEpochDay() - base).toInt()
-                val sel = ActiveSelection.Bar(gridBar.occurrence, first, last, first, last, gridBar.placement.row, g.columnCount, dragging = false)
+                val sel = ActiveSelection.Bar(
+                    occurrence = gridBar.occurrence,
+                    originalFirstDay = span.firstDay,
+                    originalLastDay = span.lastDay,
+                    firstDay = span.firstDay,
+                    lastDay = span.lastDay,
+                    firstColumn = colOf(g, span.firstDay),
+                    lastColumn = colOf(g, span.lastDay),
+                    row = gridBar.placement.row,
+                    columnCount = g.columnCount,
+                    minSpanDays = minSpanDays(gridBar.occurrence.time, r.zone),
+                    dragging = false,
+                )
                 selection = sel
                 r.add(GestureEffect.ShowSelection(sel))
-                touch = newDrag(DragKind.BAR_MOVE, p.down, 0f, g.columnAt(p.down.x), sel)
+                touch = newDrag(r, DragKind.BAR_MOVE, p.down, 0f, g.columnAt(p.down.x), sel)
             }
             else -> touch = Touch.Ignored
         }
+    }
+
+    /**
+     * Least number of days a bar may be shrunk to (GE-12): 1 for an all-day bar and for a timed bar whose end time of
+     * day is after its start time of day (an end at midnight counts as 24:00), else 2, so the end stays after the start.
+     */
+    private fun minSpanDays(time: EventTime, zone: ZoneId): Int {
+        val timed = time as? EventTime.Timed ?: return 1
+        val start = timed.start.atZone(zone).toLocalTime()
+        val end = timed.end.atZone(zone).toLocalTime()
+        val startMinute = start.hour * 60 + start.minute
+        val endMinute = if (end == LocalTime.MIDNIGHT && timed.end.isAfter(timed.start)) 1440 else end.hour * 60 + end.minute
+        return if (endMinute > startMinute) 1 else 2
     }
 
     // ---- dragging ---------------------------------------------------------------------------------------
@@ -317,15 +356,28 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         return (floor(minutes / s + 0.5f) * s).toInt()
     }
 
+    private fun snapInt(minutes: Int): Int = snap(minutes.toFloat())
+
     private fun floorSnap(minutes: Float): Int = floor(minutes / config.snapMinutes).toInt() * config.snapMinutes
 
     private fun ceilSnap(minutes: Float): Int = ceil(minutes / config.snapMinutes).toInt() * config.snapMinutes
+
+    /** A minute inside the gap of a clock change does not exist: it moves to the end of the gap (03:00 on 29 March 2026). */
+    private fun skipGap(day: LocalDate, minute: Int, zone: ZoneId): Int {
+        if (minute !in 0 until 1440) return minute
+        val local = LocalDateTime.of(day, LocalTime.of(minute / 60, minute % 60))
+        val transition = zone.rules.getTransition(local) ?: return minute
+        if (!transition.isGap) return minute
+        val after = transition.dateTimeAfter
+        return if (after.toLocalDate() == day) after.hour * 60 + after.minute else minute
+    }
 
     private fun dragUpdate(r: Run, d: Touch.Drag) {
         val g = r.g
         val sel = selection
         val minute = g.minuteAt(d.pos.y)
         val minLength = config.minDurationMinutes
+        val n = g.columnCount
         val next: ActiveSelection? = when (d.kind) {
             DragKind.CREATE -> {
                 var s0: Int
@@ -341,27 +393,33 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 s0 = s0.coerceIn(0, 1440 - minLength)
                 e0 = e0.coerceIn(s0 + minLength, 1440)
                 val edge = if (d.moved) (if (minute < d.m0) s0 else e0) else null
-                ActiveSelection.Draft(d.col0, s0, e0, showHint = !hintDone, dragging = true, edgeMinute = edge)
+                ActiveSelection.Draft(g.days[d.col0], d.col0, s0, e0, showHint = !hintDone, dragging = true, edgeMinute = edge)
             }
             DragKind.MOVE -> when {
                 !d.moved -> null
                 sel is ActiveSelection.Event -> {
                     val dur = sel.endMinute - sel.startMinute
-                    val start = snap(minute - d.grab).coerceIn(0, maxOf(0, 1440 - dur))
-                    sel.copy(column = g.columnAt(d.pos.x), startMinute = start, endMinute = start + dur, lane = 0, laneCount = 1, dragging = true, edgeMinute = start)
+                    val column = g.columnAt(d.pos.x)
+                    val day = g.days[column]
+                    val start = skipGap(day, snap(minute - d.grab).coerceIn(0, maxOf(0, 1440 - dur)), r.zone)
+                    sel.copy(
+                        day = day, column = column, startMinute = start, endMinute = minOf(1440, start + dur),
+                        lane = 0, laneCount = 1, dragging = true, edgeMinute = start, pendingTime = null,
+                    )
                 }
                 sel is ActiveSelection.Draft -> {
                     val dur = sel.endMinute - sel.startMinute
+                    val column = g.columnAt(d.pos.x)
                     val start = snap(minute - d.grab).coerceIn(0, maxOf(0, 1440 - dur))
-                    sel.copy(column = g.columnAt(d.pos.x), startMinute = start, endMinute = start + dur, dragging = true, edgeMinute = start)
+                    sel.copy(day = g.days[column], column = column, startMinute = start, endMinute = start + dur, dragging = true, edgeMinute = start)
                 }
                 else -> null
             }
             DragKind.HANDLE_TOP -> when {
                 !d.moved -> null
                 sel is ActiveSelection.Event -> {
-                    val start = snap(minute - d.grab).coerceIn(0, maxOf(0, sel.endMinute - minLength))
-                    sel.copy(startMinute = start, lane = 0, laneCount = 1, dragging = true, edgeMinute = start)
+                    val start = skipGap(sel.day, snap(minute - d.grab).coerceIn(0, maxOf(0, sel.endMinute - minLength)), r.zone)
+                    sel.copy(startMinute = minOf(start, sel.endMinute - minLength).coerceAtLeast(0), lane = 0, laneCount = 1, dragging = true, edgeMinute = start, pendingTime = null)
                 }
                 sel is ActiveSelection.Draft -> {
                     val start = snap(minute - d.grab).coerceIn(0, maxOf(0, sel.endMinute - minLength))
@@ -372,8 +430,9 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
             DragKind.HANDLE_BOTTOM -> when {
                 !d.moved -> null
                 sel is ActiveSelection.Event -> {
-                    val end = snap(minute - d.grab).coerceIn(minOf(1440, sel.startMinute + minLength), 1440)
-                    sel.copy(endMinute = end, lane = 0, laneCount = 1, dragging = true, edgeMinute = end)
+                    val lowest = minOf(1440, sel.startMinute + minLength)
+                    val end = maxOf(lowest, skipGap(sel.day, snap(minute - d.grab).coerceIn(lowest, 1440), r.zone))
+                    sel.copy(endMinute = end, lane = 0, laneCount = 1, dragging = true, edgeMinute = end, pendingTime = null)
                 }
                 sel is ActiveSelection.Draft -> {
                     val end = snap(minute - d.grab).coerceIn(minOf(1440, sel.startMinute + minLength), 1440)
@@ -382,21 +441,27 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 else -> null
             }
             DragKind.BAR_MOVE -> if (sel is ActiveSelection.Bar && d.moved) {
-                val n = g.columnCount
                 val minShift = if (d.baseFirst >= 0) -d.baseFirst else 0
                 val maxShift = if (d.baseLast <= n - 1) n - 1 - d.baseLast else 0
                 val shift = (g.columnAt(d.pos.x) - d.grabColumn).coerceIn(minShift, maxShift)
-                sel.copy(firstColumn = d.baseFirst + shift, lastColumn = d.baseLast + shift, dragging = true)
+                barAt(g, sel, d.baseFirst + shift, d.baseLast + shift)
             } else {
                 null
             }
             DragKind.BAR_START -> if (sel is ActiveSelection.Bar && d.moved) {
-                sel.copy(firstColumn = minOf(g.columnAt(d.pos.x), sel.lastColumn), dragging = true)
+                // The edge moves by the columns the finger travelled since it grabbed the handle, wherever in the handle area that was.
+                val lastColumn = colOf(g, sel.lastDay)
+                val highest = maxOf(0, lastColumn - (sel.minSpanDays - 1))
+                val first = (d.baseFirst + g.columnAt(d.pos.x) - d.grabColumn).coerceIn(0, highest)
+                barAt(g, sel, first, lastColumn)
             } else {
                 null
             }
             DragKind.BAR_END -> if (sel is ActiveSelection.Bar && d.moved) {
-                sel.copy(lastColumn = maxOf(g.columnAt(d.pos.x), sel.firstColumn), dragging = true)
+                val firstColumn = colOf(g, sel.firstDay)
+                val lowest = firstColumn + sel.minSpanDays - 1
+                val last = maxOf(lowest, minOf(n - 1, d.baseLast + g.columnAt(d.pos.x) - d.grabColumn))
+                barAt(g, sel, firstColumn, last)
             } else {
                 null
             }
@@ -404,6 +469,17 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         if (next != null) publish(r, sel, next)
         updateAutoScroll(r, d)
     }
+
+    /** The bar with first and last column given in the columns of the current geometry; the days follow from them. */
+    private fun barAt(g: GridGeometry, sel: ActiveSelection.Bar, first: Int, last: Int): ActiveSelection.Bar =
+        sel.copy(
+            firstDay = g.days.first().plusDays(first.toLong()),
+            lastDay = g.days.first().plusDays(last.toLong()),
+            firstColumn = first,
+            lastColumn = last,
+            dragging = true,
+            pendingTime = null,
+        )
 
     /** Stores the new selection and gives the haptic tick of GE-14 when the snapped position changed. */
     private fun publish(r: Run, previous: ActiveSelection?, next: ActiveSelection) {
@@ -417,7 +493,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
 
     private fun hapticFor(a: ActiveSelection, b: ActiveSelection): HapticKind? = when {
         a is ActiveSelection.Draft && b is ActiveSelection.Draft ->
-            if (a.column != b.column) {
+            if (a.day != b.day) {
                 HapticKind.DAY_CHANGE
             } else if (a.startMinute != b.startMinute || a.endMinute != b.endMinute) {
                 HapticKind.TICK
@@ -425,7 +501,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 null
             }
         a is ActiveSelection.Event && b is ActiveSelection.Event ->
-            if (a.column != b.column) {
+            if (a.day != b.day) {
                 HapticKind.DAY_CHANGE
             } else if (a.startMinute != b.startMinute || a.endMinute != b.endMinute) {
                 HapticKind.TICK
@@ -433,7 +509,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 null
             }
         a is ActiveSelection.Bar && b is ActiveSelection.Bar ->
-            if (a.firstColumn != b.firstColumn || a.lastColumn != b.lastColumn) HapticKind.DAY_CHANGE else null
+            if (a.firstDay != b.firstDay || a.lastDay != b.lastDay) HapticKind.DAY_CHANGE else null
         else -> null
     }
 
@@ -461,6 +537,8 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
     // ---- up and cancel ----------------------------------------------------------------------------------
 
     private fun up(r: Run, input: GestureInput.Up) {
+        // The Up position counts like a last move (a flick or a drag that arrives as Down and Up only).
+        if (touch is Touch.Pressed || touch is Touch.BodyPressed || touch is Touch.Drag) move(r, input.pos, input.timeMs)
         implicitLongPress(r, input.timeMs)
         when (val t = touch) {
             is Touch.Pressed -> {
@@ -511,17 +589,38 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         val sel = selection ?: return
         val settled: ActiveSelection = when (sel) {
             is ActiveSelection.Draft -> sel.copy(dragging = false, edgeMinute = null)
-            is ActiveSelection.Event -> if (sel.changed) {
-                sel.copy(dragging = false, edgeMinute = null)
-            } else {
-                sel.copy(lane = sel.original.lane, laneCount = sel.original.laneCount, dragging = false, edgeMinute = null)
+            is ActiveSelection.Event -> {
+                val pending = pendingTimeOf(r, sel)
+                val laid = relayout(r, sel.ref, pending).events.firstOrNull { it.ref == sel.ref }?.placement
+                sel.copy(
+                    lane = laid?.lane ?: 0,
+                    laneCount = laid?.laneCount ?: 1,
+                    dragging = false,
+                    edgeMinute = null,
+                    pendingTime = pending,
+                )
             }
-            is ActiveSelection.Bar -> sel.copy(dragging = false)
+            is ActiveSelection.Bar -> {
+                val pending = pendingTimeOf(r, sel)
+                val laid = relayout(r, sel.ref, pending).bars.firstOrNull { it.ref == sel.ref }?.placement
+                sel.copy(row = laid?.row ?: sel.row, dragging = false, pendingTime = pending)
+            }
         }
         if (settled != sel) {
             selection = settled
             r.add(GestureEffect.ShowSelection(settled))
         }
+    }
+
+    /**
+     * The layout of the visible days with the selected occurrence at its pending time: after the release the lanes
+     * apply again, nothing may hide another event (AN-10, 9.7).
+     */
+    private fun relayout(r: Run, ref: OccurrenceRef, pending: EventTime?): WeekGridLayout {
+        val g = r.g
+        val occurrences = g.layout.events.map { it.occurrence } + g.layout.bars.map { it.occurrence }
+        val minVisual = LaneLayout.minVisualMinutes(g.metrics.minBlockHeight, g.hourHeight)
+        return WeekGridLayout.build(g.days, occurrences, r.zone, minVisual, if (pending != null) mapOf(ref to pending) else emptyMap())
     }
 
     // ---- tap --------------------------------------------------------------------------------------------
@@ -556,7 +655,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         val days = r.g.days
         if (previous != null &&
             previous.days == days &&
-            up.timeMs - previous.timeMs <= config.doubleTapMs &&
+            (up.timeMs - previous.timeMs) in 0..config.doubleTapMs &&
             hypot(up.pos.x - previous.pos.x, up.pos.y - previous.pos.y) <= config.doubleTapSlopPx
         ) {
             lastTap = null
@@ -575,8 +674,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
             is ActiveSelection.Draft -> {
                 selection = null
                 r.add(GestureEffect.ShowSelection(null))
-                val days = r.g.days
-                val day = days[sel.column.coerceIn(0, days.size - 1)]
+                val day = sel.day
                 val start = day.atStartOfDay().plusMinutes(sel.startMinute.toLong())
                 val end = day.atStartOfDay().plusMinutes(minOf(sel.endMinute, 1439).toLong())
                 if (!hintDone) {
@@ -616,8 +714,8 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         val sel = selection ?: return Ended.NOTHING
         val commit: GestureEffect? = when (sel) {
             is ActiveSelection.Draft -> null
-            is ActiveSelection.Event -> if (sel.changed) commitOf(r, sel) else null
-            is ActiveSelection.Bar -> if (sel.changed) commitOf(r, sel) else null
+            is ActiveSelection.Event -> if (sel.changed) pendingTimeOf(r, sel)?.let { commitEffect(sel.occurrence, it) } else null
+            is ActiveSelection.Bar -> if (sel.changed) pendingTimeOf(r, sel)?.let { commitEffect(sel.occurrence, it) } else null
         }
         val recurring = when (sel) {
             is ActiveSelection.Event -> sel.occurrence.isRecurring
@@ -632,6 +730,9 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
         return if (recurring) Ended.SERIES else Ended.SINGLE
     }
 
+    private fun commitEffect(occurrence: de.lulurobb.nckalender.model.Occurrence, newTime: EventTime): GestureEffect =
+        GestureEffect.CommitChange(occurrence.ref, newTime, occurrence.isRecurring, occurrence.time)
+
     private fun resume(r: Run) {
         val sel = selection
         val pending = (sel is ActiveSelection.Event && sel.changed) || (sel is ActiveSelection.Bar && sel.changed)
@@ -640,31 +741,60 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
 
     // ---- new times of a committed change ---------------------------------------------------------------
 
-    private fun commitOf(r: Run, sel: ActiveSelection.Event): GestureEffect? {
+    /**
+     * The time that would be saved for a changed event, from the dates and minutes stored in the selection (never from
+     * the current geometry). A pure move keeps the elapsed duration, a handle drag keeps the untouched instant exactly
+     * and rebuilds only the changed edge. Null when nothing changed or when the result would not have its end after its
+     * start (then the original stays).
+     */
+    private fun pendingTimeOf(r: Run, sel: ActiveSelection.Event): EventTime? {
+        if (!sel.changed) return null
         val old = sel.occurrence.time as? EventTime.Timed ?: return null
-        val day = r.g.days[sel.column.coerceIn(0, r.g.days.size - 1)]
-        val start = instantAt(day, sel.startMinute, r.zone)
-        val end = instantAt(day, sel.endMinute, r.zone)
-        return GestureEffect.CommitChange(sel.ref, EventTime.Timed(start, end, old.zoneId), sel.occurrence.isRecurring)
+        val slot = sel.original
+        val pureMove = sel.endMinute - sel.startMinute == slot.endMinute - slot.startMinute
+        val startKept = sel.day == slot.day && sel.startMinute == slot.startMinute
+        val endKept = sel.day == slot.day && sel.endMinute == slot.endMinute
+        val start: Instant
+        val end: Instant
+        if (pureMove) {
+            start = instantAt(sel.day, sel.startMinute, r.zone)
+            end = start.plus(Duration.between(old.start, old.end))
+        } else {
+            start = if (startKept) old.start else instantAt(sel.day, sel.startMinute, r.zone)
+            end = if (endKept) old.end else instantAt(sel.day, sel.endMinute, r.zone)
+        }
+        if (!endAfterStart(start, end, old)) return null
+        return EventTime.Timed(start, end, old.zoneId)
     }
 
-    /** Whole days only, times of day stay (GE-09, GE-12); the end day never lies before the start day. */
-    private fun commitOf(r: Run, sel: ActiveSelection.Bar): GestureEffect {
-        val dStart = (sel.firstColumn - sel.originalFirst).toLong()
-        val dEnd = (sel.lastColumn - sel.originalLast).toLong()
-        val time = when (val old = sel.occurrence.time) {
+    /** Whole days only (GE-09, GE-12); the edge that was not touched keeps its instant, a pure move keeps the elapsed duration. */
+    private fun pendingTimeOf(r: Run, sel: ActiveSelection.Bar): EventTime? {
+        if (!sel.changed) return null
+        val dStart = ChronoUnit.DAYS.between(sel.originalFirstDay, sel.firstDay)
+        val dEnd = ChronoUnit.DAYS.between(sel.originalLastDay, sel.lastDay)
+        return when (val old = sel.occurrence.time) {
             is EventTime.AllDay -> {
                 val start = old.start.plusDays(dStart)
                 EventTime.AllDay(start, maxOf(start, old.endInclusive.plusDays(dEnd)))
             }
-            is EventTime.Timed -> EventTime.Timed(
-                old.start.atZone(r.zone).plusDays(dStart).toInstant(),
-                old.end.atZone(r.zone).plusDays(dEnd).toInstant(),
-                old.zoneId,
-            )
+            is EventTime.Timed -> {
+                val start: Instant
+                val end: Instant
+                if (dStart == dEnd) {
+                    start = old.start.atZone(r.zone).plusDays(dStart).toInstant()
+                    end = start.plus(Duration.between(old.start, old.end))
+                } else {
+                    start = if (dStart == 0L) old.start else old.start.atZone(r.zone).plusDays(dStart).toInstant()
+                    end = if (dEnd == 0L) old.end else old.end.atZone(r.zone).plusDays(dEnd).toInstant()
+                }
+                if (endAfterStart(start, end, old)) EventTime.Timed(start, end, old.zoneId) else null
+            }
         }
-        return GestureEffect.CommitChange(sel.ref, time, sel.occurrence.isRecurring)
     }
+
+    /** Safety net: the end lies after the start; an original without length may stay without length. */
+    private fun endAfterStart(start: Instant, end: Instant, old: EventTime.Timed): Boolean =
+        if (old.end.isAfter(old.start)) end.isAfter(start) else !end.isBefore(start)
 
     /** Wall clock [minute] of [day] (1440 is the midnight that ends the day) as an instant in [zone]. */
     private fun instantAt(day: LocalDate, minute: Int, zone: ZoneId): Instant =
@@ -694,9 +824,20 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
     }
 }
 
-/** The selection in the form [GridGeometry.hitTest] wants; columns outside the visible days are clipped. */
-private fun ActiveSelection.toGridSelection(g: GridGeometry): GridSelection = when (this) {
-    is ActiveSelection.Draft -> GridSelection.Draft(column, startMinute, endMinute)
-    is ActiveSelection.Event -> GridSelection.Event(ref, column, startMinute, endMinute, lane, laneCount)
-    is ActiveSelection.Bar -> GridSelection.Bar(ref, firstColumn.coerceAtLeast(0), lastColumn.coerceAtMost(g.columnCount - 1), row)
+/**
+ * The selection in the form [GridGeometry.hitTest] wants, derived from its dates; null when it lies outside the
+ * visible days (then nothing is hit as part of it).
+ */
+private fun ActiveSelection.toGridSelection(g: GridGeometry): GridSelection? {
+    val n = g.columnCount
+    fun col(day: LocalDate): Int = ChronoUnit.DAYS.between(g.days.first(), day).toInt()
+    return when (this) {
+        is ActiveSelection.Draft -> col(day).takeIf { it in 0 until n }?.let { GridSelection.Draft(it, startMinute, endMinute) }
+        is ActiveSelection.Event -> col(day).takeIf { it in 0 until n }?.let { GridSelection.Event(ref, it, startMinute, endMinute, lane, laneCount) }
+        is ActiveSelection.Bar -> {
+            val first = col(firstDay)
+            val last = col(lastDay)
+            if (last < 0 || first > n - 1) null else GridSelection.Bar(ref, first.coerceAtLeast(0), last.coerceAtMost(n - 1), row)
+        }
+    }
 }

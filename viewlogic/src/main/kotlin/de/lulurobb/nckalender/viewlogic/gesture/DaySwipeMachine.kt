@@ -9,7 +9,8 @@ internal object PageSwipe {
     /** 1 = next period (finger moved left), -1 = previous, 0 = stay. A fast flick needs half the distance. */
     fun delta(dx: Float, durationMs: Long, config: GestureConfig): Int {
         val a = abs(dx)
-        val go = a > config.swipeThresholdPx || (a > config.swipeThresholdPx / 2f && durationMs < config.fastSwipeMs)
+        val fast = durationMs in 0 until config.fastSwipeMs // a negative time difference is no flick
+        val go = a > config.swipeThresholdPx || (a > config.swipeThresholdPx / 2f && fast)
         return if (!go) 0 else if (dx < 0f) 1 else -1
     }
 }
