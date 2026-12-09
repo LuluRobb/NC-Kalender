@@ -53,6 +53,55 @@ class AppControllerTest {
     }
 
     @Test
+    fun `back from the account page opened in the drawer returns directly to the calendar`() = withController { controller, _ ->
+        controller.openDrawer()
+        controller.openAccountSettings()
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.ACCOUNT), controller.route)
+        assertFalse(controller.state.value.drawerOpen)
+        assertTrue(controller.state.value.accountFromDrawer)
+
+        assertTrue(controller.onBack())
+
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.state.value.drawerOpen)
+        assertFalse(controller.state.value.accountFromDrawer)
+    }
+
+    @Test
+    fun `back from the account page after tapping the settings tab goes to the settings root`() = withController { controller, _ ->
+        controller.openDrawer()
+        controller.openAccountSettings()
+        controller.selectTab(MainTab.SETTINGS)
+        assertFalse(controller.state.value.accountFromDrawer)
+        controller.openSettingsPage(SettingsPage.ACCOUNT)
+
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, null), controller.route)
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
+    fun `opening another settings page or logging out clears the drawer flag`() = withController { controller, platform ->
+        controller.openAccountSettings()
+        controller.openSettingsPage(SettingsPage.SYNC)
+        assertFalse(controller.state.value.accountFromDrawer)
+
+        controller.openAccountSettings()
+        assertTrue(controller.state.value.accountFromDrawer)
+        platform.account.value = null
+        assertFalse(controller.state.value.accountFromDrawer)
+    }
+
+    @Test
+    fun `opening the account settings ends a selection`() = withController { controller, _ ->
+        val handler = Recorder()
+        controller.registerSelection(handler)
+        controller.openAccountSettings()
+        assertEquals(1, handler.ended)
+    }
+
+    @Test
     fun `with an account the calendar tab is shown`() = withController { controller, _ ->
         assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
         assertFalse(controller.state.value.backEnabled)

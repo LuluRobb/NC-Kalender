@@ -45,6 +45,11 @@ data class AppUiState(
     val reloginDismissed: Boolean = false,
     /** The controller of a call from another app: its screens show over a running re-login (see [computeRoute]). */
     val screensOverRelogin: Boolean = false,
+    /**
+     * The settings page "Konto" was opened from the drawer head (KA-07): back then returns straight to the calendar
+     * instead of the settings root. Cleared by every other navigation inside the settings tab.
+     */
+    val accountFromDrawer: Boolean = false,
 ) {
     /** The screen to show now. */
     val route: AppRoute
@@ -76,6 +81,7 @@ data class AppUiState(
             dayViewDate = (calendarMode as? CalendarMode.Day)?.date,
             tab = tab,
             settingsPage = settingsPage,
+            accountFromDrawer = accountFromDrawer,
         )
     }
 }
@@ -179,7 +185,7 @@ class AppController(
             if (firstRunFinished) {
                 // A first setup starts from a fresh main view: navigation restored from a process without an account
                 // (or left from before a log out) does not apply to the new account.
-                updated.copy(stack = emptyList(), tab = MainTab.CALENDAR, settingsPage = null, calendarMode = initialMode())
+                updated.copy(stack = emptyList(), tab = MainTab.CALENDAR, settingsPage = null, accountFromDrawer = false, calendarMode = initialMode())
             } else if (!loggedOut) {
                 updated
             } else {
@@ -187,6 +193,7 @@ class AppController(
                     stack = emptyList(),
                     tab = MainTab.CALENDAR,
                     settingsPage = null,
+                    accountFromDrawer = false,
                     firstRunPermissionsOpen = false,
                     drawerOpen = false,
                     dialog = null,
@@ -205,13 +212,25 @@ class AppController(
     /** A tab of the navigation bar (AN-16). A tap always goes to the tab's root. */
     fun selectTab(tab: MainTab) {
         endSelection()
-        mutate { copy(tab = tab, settingsPage = null, drawerOpen = false) }
+        mutate { copy(tab = tab, settingsPage = null, drawerOpen = false, accountFromDrawer = false) }
     }
 
     /** A sub page of the settings (ES-01). */
     fun openSettingsPage(page: SettingsPage) {
         if (mutableState.value.tab != MainTab.SETTINGS) return
-        mutate { copy(settingsPage = page) }
+        mutate { copy(settingsPage = page, accountFromDrawer = false) }
+    }
+
+    /**
+     * The tap on the account head of the drawer (KA-07): ends a selection, closes the drawer and opens "Einstellungen >
+     * Konto" in one update. Back then returns directly to the calendar ([AppUiState.accountFromDrawer]). There is no
+     * account switch (KO-01).
+     */
+    fun openAccountSettings() {
+        endSelection()
+        mutate {
+            copy(tab = MainTab.SETTINGS, settingsPage = SettingsPage.ACCOUNT, drawerOpen = false, accountFromDrawer = true)
+        }
     }
 
     fun openDetail(ref: OccurrenceRef) = push(InAppScreen.Detail(ref))
@@ -416,8 +435,8 @@ class AppController(
                 setCalendarMode(CalendarMode.Month(YearMonth.from(action.date), action.date))
                 true
             }
-            BackAction.SettingsToRoot -> { mutate { copy(settingsPage = null) }; true }
-            BackAction.TabToCalendar -> { mutate { copy(tab = MainTab.CALENDAR, settingsPage = null) }; true }
+            BackAction.SettingsToRoot -> { mutate { copy(settingsPage = null, accountFromDrawer = false) }; true }
+            BackAction.TabToCalendar -> { mutate { copy(tab = MainTab.CALENDAR, settingsPage = null, accountFromDrawer = false) }; true }
             BackAction.None -> false
         }
     }

@@ -30,8 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppController
-import de.lulurobb.nckalender.state.MainTab
-import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.ui.components.NcColorDot
 import de.lulurobb.nckalender.ui.components.NcDrawerAccountHeader
 import de.lulurobb.nckalender.ui.components.NcDrawerItem
@@ -47,16 +45,6 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The tap on the account head of the drawer (KA-07): closes the drawer and opens "Einstellungen > Konto". There is no
- * account switch (KO-01).
- */
-fun AppController.openAccountSettings() {
-    closeDrawer()
-    selectTab(MainTab.SETTINGS)
-    openSettingsPage(SettingsPage.ACCOUNT)
-}
-
-/**
  * The content of the drawer (KA-07, DESIGN 5.6); pass it as `drawerContent` of `AppRoot`:
  * account head, the groups "Eigene Kalender" and "Geteilt" with a row per calendar, the hint, a separator and the
  * entry ".ics-Datei importieren".
@@ -66,7 +54,7 @@ fun AppController.openAccountSettings() {
  *   of its own ("<name> anzeigen"); the dot is a button with the colour name in its description. A shared or group calendar
  *   has a bell (ER-08) before the switch: on in the accent colour, off struck through; it toggles the change notifications.
  * - "Neuer Kalender" (KA-04) opens the full-screen dialog of the same name; the drawer closes.
- * - The account head opens the account settings ([openAccountSettings]).
+ * - The account head opens the account settings ([AppController.openAccountSettings]).
  * - [onImportFile] is the request to open the system file picker (IM-05); the drawer closes first. The picker itself
  *   belongs to the activity, the import screen to the import package.
  */

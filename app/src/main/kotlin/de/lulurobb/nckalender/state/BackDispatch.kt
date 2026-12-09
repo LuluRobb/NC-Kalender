@@ -24,6 +24,8 @@ data class BackState(
     val dayViewDate: LocalDate? = null,
     val tab: MainTab = MainTab.CALENDAR,
     val settingsPage: SettingsPage? = null,
+    /** The settings page was opened from the drawer head (account): back leaves the settings tab at once. */
+    val accountFromDrawer: Boolean = false,
 )
 
 /** What system back does now. [None] means: no own handler, Android sends the app to the background (rule 9). */
@@ -54,7 +56,8 @@ sealed interface BackAction {
  * 5. a screen is open above the main view: remove it (a form with changes asks first); the login steps count
  *    as such a screen
  * 6. the day view is shown: back to the month of that day, the day selected
- * 7. a settings sub page is shown: back to the settings root
+ * 7. a settings sub page is shown: back to the settings root; when it was opened from the drawer head (account), back
+ *    goes straight to the calendar tab
  * 8. the settings (or search) tab is shown: back to the calendar tab
  * 9. otherwise [BackAction.None]: no handler, the app goes to the background
  */
@@ -67,6 +70,7 @@ fun backAction(state: BackState): BackAction = when {
     state.screenOpen && state.formOnTop && state.formDirty -> BackAction.AskDiscardChanges
     state.screenOpen -> BackAction.PopScreen
     state.dayViewDate != null && state.tab == MainTab.CALENDAR -> BackAction.LeaveDayView(state.dayViewDate)
+    state.tab == MainTab.SETTINGS && state.settingsPage != null && state.accountFromDrawer -> BackAction.TabToCalendar
     state.tab == MainTab.SETTINGS && state.settingsPage != null -> BackAction.SettingsToRoot
     state.tab != MainTab.CALENDAR -> BackAction.TabToCalendar
     else -> BackAction.None
