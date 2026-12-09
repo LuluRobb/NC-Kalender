@@ -31,6 +31,8 @@ data class GridMetrics(
     val handleHitSize: Float,
     /** Empty space below the 24 hours, 160 dp in the design (DESIGN 5.2 item 5); 0 gives the bare 24 hours. */
     val bottomPadding: Float = 0f,
+    /** Space above the first and below the last bar row of the all-day strip, 4 dp in the design (`.bars{margin:4px 0}`). */
+    val barMargin: Float = 0f,
 ) {
     companion object {
         /** The design values scaled by [density] (pixels per dp). */
@@ -42,6 +44,7 @@ data class GridMetrics(
             minBlockHeight = 20f * density,
             handleHitSize = 44f * density,
             bottomPadding = TimeAxis.BOTTOM_PADDING_DP * density,
+            barMargin = 4f * density,
         )
     }
 }
@@ -108,8 +111,12 @@ data class GridGeometry(
     val columnCount: Int get() = layout.days.size
     val columnWidth: Float get() = (width - metrics.gutterWidth) / columnCount
 
-    /** Height of the all-day strip, 0 without bars (rows of bar plus gap, as in the click-dummy). */
-    val allDayHeight: Float get() = layout.barRows * (metrics.barHeight + metrics.barGap)
+    /**
+     * Height of the all-day strip, 0 without bars: [GridMetrics.barMargin] above, the rows of bar plus gap (the last
+     * gap stays), [GridMetrics.barMargin] below, as in the click-dummy.
+     */
+    val allDayHeight: Float
+        get() = if (layout.barRows == 0) 0f else 2f * metrics.barMargin + layout.barRows * (metrics.barHeight + metrics.barGap)
 
     /** Top of the time axis viewport. */
     val gridTop: Float get() = metrics.headerHeight + allDayHeight
@@ -143,7 +150,7 @@ data class GridGeometry(
 
     /** Rectangle of a bar of the all-day strip. */
     fun barRect(firstColumn: Int, lastColumn: Int, row: Int): Rect2 {
-        val top = metrics.headerHeight + row * (metrics.barHeight + metrics.barGap)
+        val top = metrics.headerHeight + metrics.barMargin + row * (metrics.barHeight + metrics.barGap)
         return Rect2(columnLeft(firstColumn), top, columnLeft(lastColumn + 1), top + metrics.barHeight)
     }
 

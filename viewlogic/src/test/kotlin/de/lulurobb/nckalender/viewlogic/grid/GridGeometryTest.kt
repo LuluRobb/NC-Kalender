@@ -50,8 +50,8 @@ class GridGeometryTest {
     fun `layout measures`() {
         val g = geometry(listOf(occurrence(3, allDay(days[0], days[1]))), viewport = 600f)
         assertEquals(100f, g.columnWidth)
-        assertEquals(22f, g.allDayHeight)
-        assertEquals(78f, g.gridTop)
+        assertEquals(30f, g.allDayHeight)
+        assertEquals(86f, g.gridTop)
         assertEquals(1440f + 160f - 600f, g.maxScrollY)
         assertEquals(150f, g.columnLeft(1))
         assertEquals(2, g.columnAt(260f))
@@ -119,7 +119,7 @@ class GridGeometryTest {
         val bar = occurrence(5, allDay(days[1], days[2]), title = "Trip")
         val ro = occurrence(6, allDay(days[3]), title = "Holiday", readOnly = true)
         val g = geometry(listOf(bar, ro))
-        // one row: bars from y 56 to 74, strip to 78
+        // one row: 4 margin, bars from y 60 to 78, 4 gap and 4 margin, strip to 86
         assertEquals(GridHit.AllDayBar(ref(5), true), g.hitTest(at(cx(2), 60f)))
         assertEquals(GridHit.AllDayBar(ref(6), false), g.hitTest(at(cx(3), 60f)))
         assertEquals(GridHit.AllDayFree(days[0]), g.hitTest(at(cx(0), 60f)))
@@ -131,10 +131,10 @@ class GridGeometryTest {
         val a = occurrence(5, allDay(days[0], days[1]))
         val b = occurrence(6, allDay(days[1], days[2]))
         val g = geometry(listOf(a, b))
-        assertEquals(44f, g.allDayHeight)
+        assertEquals(52f, g.allDayHeight)
         assertEquals(GridHit.AllDayBar(ref(5), true), g.hitTest(at(cx(1), 60f)))
         assertEquals(GridHit.AllDayBar(ref(6), true), g.hitTest(at(cx(1), 56f + 22f + 5f)))
-        assertEquals(100f, g.gridTop)
+        assertEquals(108f, g.gridTop)
     }
 
     @Test
@@ -281,5 +281,21 @@ class GridGeometryTest {
         // all three cover Tuesday and Wednesday: all-day (0) first, then 06:00, then 22:00
         assertEquals(listOf(ref(3), ref(2), ref(1)), layout.bars.map { it.ref })
         assertEquals(listOf(0, 1, 2), layout.bars.map { it.placement.row })
+    }
+
+    @Test
+    fun `DESIGN 5-3 the strip has 4 dp above the first row and 4 dp below the last, none without bars`() {
+        val bar = occurrence(5, allDay(days[1], days[2]), title = "Trip")
+        val g = geometry(listOf(bar))
+        assertEquals(60f, g.barRect(1, 2, 0).top)
+        assertEquals(78f, g.barRect(1, 2, 0).bottom)
+        assertEquals(30f, g.allDayHeight)
+        assertEquals(GridHit.AllDayFree(days[1]), g.hitTest(at(cx(1), 58f)))
+        assertEquals(GridHit.AllDayBar(ref(5), true), g.hitTest(at(cx(1), 60f)))
+        assertEquals(GridHit.AllDayFree(days[1]), g.hitTest(at(cx(1), 84f)))
+        assertEquals(GridHit.FreeTime(days[1], 0), g.hitTest(at(cx(1), 86f)))
+        val none = geometry(emptyList())
+        assertEquals(0f, none.allDayHeight)
+        assertEquals(56f, none.gridTop)
     }
 }
