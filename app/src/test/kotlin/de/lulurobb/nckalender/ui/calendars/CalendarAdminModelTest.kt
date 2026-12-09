@@ -502,7 +502,10 @@ class CalendarAdminModelTest {
 
     /** A platform whose device colour write fails for one calendar, to see that one bad change strands nothing. */
     private class ThrowingColorPlatform(val inner: FakeAppPlatform, val badId: CalendarId) : AppPlatform by inner {
+        val colorWrites = mutableListOf<CalendarId>()
+
         override fun setCalendarColor(id: CalendarId, color: Int?) {
+            colorWrites += id
             if (id == badId) throw IllegalStateException("write failed")
             inner.setCalendarColor(id, color)
         }
@@ -542,16 +545,57 @@ class CalendarAdminModelTest {
 
     @Test
     fun `a failed call for a calendar that is gone writes no fallback but still tells why`() = withModel { e ->
+        val platform = ThrowingColorPlatform(e.platform, CalendarId(99))
+        val model = CalendarAdminModel(platform, e.controller, backgroundScope)
+        model.showPrompt = { e.prompts += it }
         val gate = CompletableDeferred<Unit>()
         e.platform.calendarActionGate = gate
         e.platform.calendarActionResult = CalendarActionResult.NOT_FOUND
 
-        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
         e.platform.calendars.value = e.platform.calendars.value.filterNot { it.id == CalendarId(1) }
         gate.complete(Unit)
 
         assertEquals(1, e.prompts.size)
+        assertTrue(model.pendingColors.value.isEmpty())
+        assertTrue(platform.colorWrites.isEmpty(), "no device colour for a calendar that is gone")
+    }
+
+    @Test
+    fun `a waiting change for a calendar that is gone leaves no pending colour after a successful call`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[6], alsoOnServer = false)
+        e.platform.calendars.value = e.platform.calendars.value.filterNot { it.id == CalendarId(1) }
+        gate.complete(Unit)
+
         assertTrue(e.model.pendingColors.value.isEmpty())
+        assertFalse(e.model.busy.value)
+    }
+
+    @Test
+    fun `a throwing prompt after a call still drains the waiting colour changes`() = withModel { e ->
+        // A supervisor job and a handler: the failing prompt must not take the test scope down with it.
+        val scope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + kotlinx.coroutines.SupervisorJob(backgroundScope.coroutineContext[kotlinx.coroutines.Job]) +
+                kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> },
+        )
+        val model = CalendarAdminModel(e.platform, e.controller, scope)
+        model.showPrompt = { throw IllegalStateException("prompt failed") }
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+        e.platform.calendarActionResult = CalendarActionResult.OFFLINE
+
+        model.create("Garten", 0)
+        model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        assertEquals(CalendarPalette.COLORS[6], model.pendingColors.value[CalendarId(2)])
+        gate.complete(Unit)
+
+        assertEquals(CalendarPalette.COLORS[6], e.platform.calendars.value.first { it.id == CalendarId(2) }.colorOverride)
+        assertTrue(model.pendingColors.value.isEmpty())
+        assertFalse(model.busy.value)
     }
 
     @Test

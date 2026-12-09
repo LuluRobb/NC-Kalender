@@ -13,6 +13,7 @@ import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
@@ -234,7 +235,14 @@ class CalendarAdminModel(
         val queued = queuedColors.remove(op.id)
         val next = queued?.takeIf { current(it.id) != null }
         if (result == CalendarActionResult.DONE) {
-            if (next != null) submitColor(next) else settle(op)
+            if (next != null) {
+                submitColor(next)
+            } else if (queued != null) {
+                // The waiting change was for a calendar that is gone: nothing is pending for it any more.
+                clearPending(queued.id)
+            } else {
+                settle(op)
+            }
         } else {
             // Fallback: keep the latest choice on this device, tell why the server did not get it.
             val keep = (next ?: op).copy(server = false)
@@ -282,7 +290,8 @@ class CalendarAdminModel(
             clearPending(op.id)
             return
         }
-        settleJobs[op.id] = scope.launch {
+        // Lazy: the entry exists before the job can run and remove itself.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 withTimeoutOrNull(SETTLE_TIMEOUT_MILLIS) {
                     platform.calendars.first { list ->
@@ -297,6 +306,8 @@ class CalendarAdminModel(
                 settleJobs.remove(op.id, coroutineContext[Job])
             }
         }
+        settleJobs[op.id] = job
+        job.start()
     }
 
     private fun setPending(id: CalendarId, color: Int?) {
