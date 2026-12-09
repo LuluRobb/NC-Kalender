@@ -23,7 +23,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.xmlpull.v1.XmlPullParserException
+import java.io.EOFException
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 
 /** Carries a [RemoteFailure] out of a parser callback or a helper. No message, no stack trace, no content (SE-02). */
 internal class DavAbort(val failure: RemoteFailure) : RuntimeException(null, null, false, false)
@@ -345,11 +347,21 @@ internal class OkHttpDavClient(
                 encoding != null && encoding != "identity" && !gzip -> failed(ProtocolIssue.ENCODING)
                 else -> {
                     val body = if (gzip) {
-                        GZIPInputStream(response.body.byteStream()).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
+                        // An empty, corrupt or truncated body is a document problem, not a connection problem: an IOException
+                        // that escapes here would be classified as offline and abort every run.
+                        try {
+                            GZIPInputStream(response.body.byteStream()).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
+                        } catch (_: ZipException) {
+                            null
+                        } catch (_: EOFException) {
+                            null
+                        }
                     } else {
                         response.peekBody(DavClient.MAX_OBJECT_BYTES + 1).bytes()
                     }
-                    if (body.size > DavClient.MAX_OBJECT_BYTES) {
+                    if (body == null) {
+                        failed(ProtocolIssue.ENCODING)
+                    } else if (body.size > DavClient.MAX_OBJECT_BYTES) {
                         failed(ProtocolIssue.TOO_LARGE)
                     } else {
                         DavResult.Ok(FetchedObject(normalized, EtagRules.usableHeader(response.header("ETag")), body))

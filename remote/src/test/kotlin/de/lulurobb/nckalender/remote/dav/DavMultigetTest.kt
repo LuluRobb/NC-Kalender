@@ -206,6 +206,20 @@ class DavMultigetTest {
     }
 
     @Test
+    fun `a corrupt gzip single fetch is a per-object failure, not an offline abort of the call`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueueMultistatus(multistatusOf())
+            server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body(Buffer().write(ByteArray(0))).build())
+            server.enqueueMultistatus(multistatusOf())
+            server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body("not gzip at all").build())
+            val first = davClient(server).multiget(CALENDAR, listOf(href("a.ics"))).okValue()
+            assertEquals(MultigetEntry.Failed(href("a.ics"), RemoteFailure.Protocol(ProtocolIssue.ENCODING)), first.single())
+            val second = davClient(server).multiget(CALENDAR, listOf(href("b.ics"))).okValue()
+            assertEquals(MultigetEntry.Failed(href("b.ics"), RemoteFailure.Protocol(ProtocolIssue.ENCODING)), second.single())
+        }
+    }
+
+    @Test
     fun `run level failures fail the whole call and are not halved`() = runBlocking {
         val cases = mapOf(
             503 to RemoteFailure.ServerError(503),

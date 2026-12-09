@@ -451,8 +451,7 @@ class DavSyncTest {
         for (bad in listOf("not gzip at all".toByteArray(), packed.copyOf(packed.size / 2))) {
             TestServer().use { server ->
                 server.enqueue(gzipResponse(bad))
-                val result = davClient(server).get(standup.href)
-                assertTrue(result is DavResult.Failed, "got $result")
+                assertEquals(failed(ProtocolIssue.ENCODING), davClient(server).get(standup.href))
             }
         }
     }
@@ -461,7 +460,7 @@ class DavSyncTest {
     fun `GET of an empty 200 with Content-Encoding gzip is a classified failure`() = runBlocking {
         TestServer().use { server ->
             server.enqueue(gzipResponse(ByteArray(0)))
-            assertTrue(davClient(server).get(standup.href) is DavResult.Failed)
+            assertEquals(failed(ProtocolIssue.ENCODING), davClient(server).get(standup.href))
         }
     }
 
