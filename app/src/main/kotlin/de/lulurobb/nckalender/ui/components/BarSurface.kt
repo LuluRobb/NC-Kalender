@@ -17,8 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -53,35 +51,46 @@ fun Modifier.barSource(): Modifier {
  * and tinted with `bar` (90 % light, 88 % dark), or the opaque `bar-solid` when [NcTheme.barMaterial] is
  * [BarMaterial.Opaque] or no Haze state is provided. This is the only place that knows Haze (9.4), so the
  * fallback is a switch and a later library change touches one file.
+ *
+ * Deviation from DESIGN 3.4 (decision of the review of 09.12.2026, owner rule against decorative gradients): the
+ * blur has no saturation boost (the design says 160 %), because it turned the events behind a surface into pastel
+ * clouds. With [overlay] (drawer and sheets, large surfaces) the tint is the denser `overlay-bar` (94 % light,
+ * 92 % dark) instead of `bar`.
+ *
+ * The opaque `bar-solid` is also painted below the blur: Haze draws nothing where it has no source to blur (a
+ * screen that marks no [barSource]), and a sheet or bar must never be transparent then.
  */
 @Composable
 fun BarSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RectangleShape,
+    overlay: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = NcTheme.colors
     val hazeState = LocalHazeState.current
     val surface = if (NcTheme.barMaterial == BarMaterial.Translucent && hazeState != null) {
-        val style = rememberBarBlurStyle(colors)
+        val style = rememberBarBlurStyle(colors, overlay)
         val input = remember(hazeState) { HazeInput.Backdrop(hazeState) }
-        Modifier.clip(shape).hazeBlur(input = input, style = style)
+        Modifier.clip(shape).background(colors.barSolid).hazeBlur(input = input, style = style)
     } else {
         Modifier.clip(shape).background(colors.barSolid)
     }
     Box(modifier.then(surface), content = content)
 }
 
-/** The blur style of DESIGN 3.4: blur 20, saturation 160 %, tint `bar`, no noise, opaque tint as fallback. */
+/** The blur style of DESIGN 3.4: blur 20, no saturation boost (see [BarSurface]), tint `bar` or `overlay-bar`, no noise. */
 @Composable
-private fun rememberBarBlurStyle(colors: NcColors): HazeBlurStyle = remember(colors.bar, colors.barSolid) {
-    val saturation = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(NcDimens.BAR_SATURATION) })
-    HazeBlurStyle {
-        backgroundColor(colors.barSolid)
-        blurRadius(NcDimens.barBlur)
-        noiseFactor(0f)
-        colorEffects(listOf(HazeColorEffect.colorFilter(saturation), HazeColorEffect.tint(colors.bar)))
-        fallbackColorEffect(HazeColorEffect.tint(colors.barSolid))
+private fun rememberBarBlurStyle(colors: NcColors, overlay: Boolean): HazeBlurStyle {
+    val tint = if (overlay) colors.overlayBar else colors.bar
+    return remember(tint, colors.barSolid) {
+        HazeBlurStyle {
+            backgroundColor(colors.barSolid)
+            blurRadius(NcDimens.barBlur)
+            noiseFactor(0f)
+            colorEffects(listOf(HazeColorEffect.tint(tint)))
+            fallbackColorEffect(HazeColorEffect.tint(colors.barSolid))
+        }
     }
 }
 

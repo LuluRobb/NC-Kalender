@@ -53,12 +53,17 @@ internal fun GalleryPage(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** A labelled sample: the label (12, `label-2`) above, the sample below, 16 at the sides. */
+/**
+ * A labelled sample: the label (12, `label-2`) above, the sample below, 16 at the sides. With [fullWidth] only the
+ * label has the 16 side margin and the sample gets the full width (for rows that bring their own side padding,
+ * like the chip row).
+ */
 @Composable
-internal fun Demo(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = NcTheme.type.label, color = NcTheme.colors.label2)
-        content()
+internal fun Demo(label: String, modifier: Modifier = Modifier, fullWidth: Boolean = false, content: @Composable () -> Unit) {
+    val side = if (fullWidth) Modifier else Modifier.padding(horizontal = 16.dp)
+    Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = NcTheme.type.label, color = NcTheme.colors.label2, modifier = Modifier.padding(horizontal = 16.dp))
+        Box(Modifier.fillMaxWidth().then(side)) { content() }
     }
 }
 

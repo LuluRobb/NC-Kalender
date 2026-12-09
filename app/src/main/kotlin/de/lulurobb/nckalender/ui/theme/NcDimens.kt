@@ -64,7 +64,6 @@ object NcDimens {
     val sheetHandleHeight = 4.dp
     val sheetHandleArea = 22.dp
 
-    /** Bar blur radius (DESIGN 3.4) and the saturation boost behind it. */
+    /** Bar blur radius (DESIGN 3.4). The saturation boost of the design is dropped on purpose, see `BarSurface`. */
     val barBlur = 20.dp
-    const val BAR_SATURATION = 1.6f
 }

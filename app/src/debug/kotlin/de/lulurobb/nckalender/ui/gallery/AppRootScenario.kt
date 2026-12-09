@@ -47,6 +47,7 @@ import de.lulurobb.nckalender.ui.components.NcSheetTitle
 import de.lulurobb.nckalender.ui.components.NcSwitcherRow
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.NcTopBar
+import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -110,7 +111,7 @@ private fun MainDemo(route: AppRoute.Main, controller: AppController) = Box(Modi
             actions = { NcBarTextButton("Heute", {}) },
             below = { NcSwitcherRow(listOf("Arbeitswoche", "Woche", "Monat"), view, { view = it }) },
         )
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp + 16.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = navigationBarHeight() + 16.dp)) {
             NcFab(NcIcons.Add, "Termin anlegen", { controller.openForm(FormSessionId(1)) })
         }
     }

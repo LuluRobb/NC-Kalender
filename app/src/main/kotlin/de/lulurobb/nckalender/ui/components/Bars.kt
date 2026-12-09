@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.selection.selectable
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.theme.NcShapes
@@ -207,6 +209,14 @@ fun NcNavigationBar(
         }
     }
 }
+
+/**
+ * The height of the docked [NcNavigationBar] as the content above it sees it: the 72 dp of the bar plus the system
+ * gesture area under it. Use it to place things above the bar (the plus button stands this plus 16 dp above the
+ * bottom edge). With a large font scale the bar can grow beyond this value.
+ */
+@Composable
+fun navigationBarHeight(): Dp = NcTheme.dimens.navBar + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 @Composable
 private fun NavBarItem(item: NavItem, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {

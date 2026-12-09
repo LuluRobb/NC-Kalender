@@ -34,7 +34,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * A text field of DESIGN 4: the label (14/500, `label-2`) above, the field `group` with radius 12, at least 52 high,
+ * A text field of DESIGN 4: the label (14/500, `label-2`) above, flush with the left edge of the field (6 dp gap), the field `group` with radius 12, at least 52 high,
  * 16 at the sides, text 16. The whole field area takes focus on tap (the padding is inside the text field, not
  * around it). Focus shows a 2 px ring in `accent`; [error] shows the ring and the message in `danger`. [note] is a
  * hint of 12 below the field. [trailing] is a slot at the end (the map button of the location field). With
@@ -77,7 +77,7 @@ fun NcTextField(
                 color = colors.label2,
                 modifier = Modifier
                     .alpha(if (enabled) 1f else DISABLED_ALPHA)
-                    .padding(start = 4.dp, bottom = 6.dp)
+                    .padding(bottom = 6.dp)
                     .clearAndSetSemantics { },
             )
         }
@@ -126,11 +126,11 @@ fun NcTextField(
                 style = hintStyle,
                 color = colors.danger,
                 modifier = Modifier
-                    .padding(start = 4.dp, top = 6.dp)
+                    .padding(top = 6.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         } else if (note != null) {
-            Text(note, style = hintStyle, color = colors.label2, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            Text(note, style = hintStyle, color = colors.label2, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

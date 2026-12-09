@@ -71,6 +71,11 @@ data class NcColors(
     val accentInk: Color = accent,
     /** Text on [warning] surfaces (the warning sync hint): white or dark, whichever reads better (DA-06 rule). */
     val onWarning: Color = Color.White,
+    /**
+     * Denser variant of [bar] for the large translucent surfaces, drawer and sheets: 94 % light, 92 % dark. A deviation
+     * from DESIGN 3.4 (review decision of 09.12.2026): at 90 % the events behind them still showed as coloured clouds.
+     */
+    val overlayBar: Color = bar,
 ) {
     companion object {
         /** The token set for [dark] with the given accent colours (see [AccentPalette]). */
@@ -114,6 +119,7 @@ data class NcColors(
             pastFade = PAST_FADE,
             accentInk = Color(accent.accentInk),
             onWarning = Color(ColorMath.inkFor(0xFFB25000.toInt())),
+            overlayBar = Color(0xF0FFFFFF),
         )
 
         fun dark(accent: AccentColors): NcColors = NcColors(
@@ -154,6 +160,7 @@ data class NcColors(
             pastFade = PAST_FADE,
             accentInk = Color(accent.accentInk),
             onWarning = Color(ColorMath.inkFor(0xFFFF9F0A.toInt())),
+            overlayBar = Color(0xEB121212),
         )
 
         private const val PAST_FADE = 0.35f

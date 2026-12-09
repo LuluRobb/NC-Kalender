@@ -72,6 +72,16 @@ class NcColorsTest {
     }
 
     @Test
+    fun `drawer and sheets are denser than the bars with 94 percent light and 92 percent dark`() {
+        assertEquals(240, alpha(light.overlayBar)) // 0.94 * 255 = 239.7
+        assertEquals(235, alpha(dark.overlayBar)) // 0.92 * 255 = 234.6
+        assertEquals(light.bar.rgb(), light.overlayBar.rgb())
+        assertEquals(dark.bar.rgb(), dark.overlayBar.rgb())
+        assertTrue(alpha(light.overlayBar) > alpha(light.bar))
+        assertTrue(alpha(dark.overlayBar) > alpha(dark.bar))
+    }
+
+    @Test
     fun `the fills are 20, 12 and 7 percent light and 36, 24 and 14 percent dark`() {
         assertEquals(listOf(51, 31, 18), listOf(alpha(light.fill), alpha(light.fill2), alpha(light.fill3)))
         assertEquals(listOf(92, 61, 36), listOf(alpha(dark.fill), alpha(dark.fill2), alpha(dark.fill3)))

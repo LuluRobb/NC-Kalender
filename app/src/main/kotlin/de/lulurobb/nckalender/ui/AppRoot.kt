@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppController
@@ -84,7 +85,7 @@ fun AppRoot(
         Box(modifier.fillMaxSize().background(colors.bg)) {
             AnimatedContent(
                 targetState = ui.route,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().zIndex(RootLayer.Screen.z),
                 transitionSpec = { screenTransition(initialState, targetState, reduced, shiftPx) },
                 contentKey = { screenKey(it) },
                 label = "screen",
@@ -92,12 +93,18 @@ fun AppRoot(
                 Box(Modifier.fillMaxSize().background(colors.bg).hiddenWhileModal(ui.drawerOpen || ui.sheet != null)) { screen(route) }
             }
             NcDrawerHost(
+                modifier = Modifier.zIndex(RootLayer.Drawer.z),
                 open = ui.drawerOpen,
                 onClose = controller::closeDrawer,
                 paneTitle = stringResource(R.string.drawer_pane_title),
                 content = drawerContent,
             )
-            NcSheetHost(sheet = ui.sheet?.content, onDismiss = controller::closeSheet, paneTitle = ui.sheet?.title)
+            NcSheetHost(
+                sheet = ui.sheet?.content,
+                onDismiss = controller::closeSheet,
+                modifier = Modifier.zIndex(RootLayer.Sheet.z),
+                paneTitle = ui.sheet?.title,
+            )
             // The dialog stays composed for its short exit animation after the controller dropped it.
             val dialog = ui.dialog
             var leaving by remember { mutableStateOf<AppDialog?>(null) }
@@ -122,6 +129,7 @@ fun AppRoot(
                 onDismiss = controller.messages::dismiss,
                 onAction = controller::onMessageAction,
                 modifier = Modifier
+                    .zIndex(RootLayer.Snackbar.z)
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .padding(start = 16.dp, end = 16.dp, bottom = placement.bottomOffset),
@@ -129,6 +137,15 @@ fun AppRoot(
         }
     }
 }
+
+/**
+ * The layers of the root from bottom to top (9.2). The screen layer holds everything the screens draw, also their
+ * docked navigation bar; drawer and sheet lie above it with their own scrim, so a sheet covers the navigation bar
+ * (DESIGN 4, 5.6); the snackbar is above both (it stays readable above an open sheet). The dialog is a window of its
+ * own and always on top. The order is set with `zIndex` and not left to the order of the children, so a reordering
+ * of the code cannot bring a bar over a sheet.
+ */
+internal enum class RootLayer(val z: Float) { Screen(0f), Drawer(1f), Sheet(2f), Snackbar(3f) }
 
 /** Time the dialog host adds to the exit animation before it drops the dialog. */
 private const val EXIT_MARGIN_MILLIS = 40L

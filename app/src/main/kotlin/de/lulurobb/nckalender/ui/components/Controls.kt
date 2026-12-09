@@ -378,7 +378,11 @@ fun NcAddChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
-/** A horizontally scrollable chip row with 16 dp at both ends and 8 dp between the chips (`chiprow`). */
+/**
+ * A horizontally scrollable chip row with 8 dp between the chips (`chiprow`). The 16 dp at both ends are content
+ * padding inside the scroll area, so the first chip starts 16 dp from the screen edge and the chips scroll out at the
+ * screen edge, not 16 dp before it. Therefore place the row full width, without any side padding around it.
+ */
 @Composable
 fun NcChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Row(

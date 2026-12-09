@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                         .background(NcTheme.colors.bg)
                         .padding(24.dp),
                     verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
                         text = stringResource(R.string.placeholder_title),

@@ -162,6 +162,7 @@ fun NcSheetHost(sheet: SheetContent?, onDismiss: () -> Unit, modifier: Modifier 
                 .shadow(NcTheme.elevation.el1, NcShapes.sheet)
                 .semantics { if (paneTitle != null) this.paneTitle = paneTitle },
             shape = NcShapes.sheet,
+            overlay = true,
         ) {
             Column(Modifier.fillMaxWidth()) {
                 SheetHandle(
@@ -185,6 +186,8 @@ fun NcSheetHost(sheet: SheetContent?, onDismiss: () -> Unit, modifier: Modifier 
                     shown()
                     Spacer(Modifier.height(NcTheme.dimens.overlayBottomPadding))
                 }
+                // The sheet reaches under the navigation bar, so its last line stays above the gesture area.
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }
@@ -291,6 +294,7 @@ fun NcDrawerHost(
                     },
                 ),
             shape = NcShapes.drawer,
+            overlay = true,
         ) {
             Column(
                 Modifier
