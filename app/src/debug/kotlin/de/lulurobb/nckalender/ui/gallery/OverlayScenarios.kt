@@ -71,12 +71,12 @@ internal fun DialogScenario(kind: DialogKind) = Box(Modifier.fillMaxSize().backg
                 title = "Serientermin",
                 text = "Was soll geändert werden?",
                 onDismissRequest = close,
-                buttons = listOf(
+                choices = listOf(
                     NcDialogButton("Nur dieser Termin", close),
                     NcDialogButton("Dieser und alle folgenden", close),
                     NcDialogButton("Alle Termine", close),
-                    NcDialogButton("Abbrechen", close),
                 ),
+                buttons = listOf(NcDialogButton("Abbrechen", close)),
             )
             DialogKind.Destructive -> NcDialog(
                 title = "Abmelden?",

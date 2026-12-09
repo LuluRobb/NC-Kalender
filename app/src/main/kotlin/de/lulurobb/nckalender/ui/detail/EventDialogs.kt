@@ -10,7 +10,7 @@ import de.lulurobb.nckalender.ui.components.NcDialogButton
 
 /**
  * The series scope question (WH-05, DESIGN dummy `askScope`): "Nur dieser Termin", "Dieser und alle folgenden", "Alle
- * Termine" and "Abbrechen" one below the other (four buttons). Only the scopes in [allowed] are offered (`allowedScopes`,
+ * Termine" and as tonal full-width choices, "Abbrechen" as a text button below. Only the scopes in [allowed] are offered (`allowedScopes`,
  * 14.1 Nr. 13). [onPick] runs after the dialog is closed; "Abbrechen", tapping outside and back call [onCancel].
  */
 @Composable
@@ -24,8 +24,8 @@ fun SeriesScopeDialog(
     NcDialog(
         title = stringResource(if (purpose == ScopePurpose.EDIT) R.string.scope_title_edit else R.string.scope_title_delete),
         onDismissRequest = onCancel,
-        buttons = options.map { scope -> NcDialogButton(stringResource(scope.label()), { onPick(scope) }) } +
-            NcDialogButton(stringResource(R.string.scope_cancel), onCancel),
+        choices = options.map { scope -> NcDialogButton(stringResource(scope.label()), { onPick(scope) }) },
+        buttons = listOf(NcDialogButton(stringResource(R.string.scope_cancel), onCancel)),
     )
 }
 

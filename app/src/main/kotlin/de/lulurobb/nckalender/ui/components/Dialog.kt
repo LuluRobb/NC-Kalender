@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -57,7 +58,8 @@ val LocalDialogExiting = compositionLocalOf { false }
  * buttons on they stand one below the other, right aligned. Title, text and content scroll when the dialog is
  * higher than 86 % of the screen; the buttons stay visible below them. It may have its own window because it is
  * opaque (9.4). Appears in 200 ms with fade and scale 0.9 to 1 and leaves with a 100 ms fade (only fades
- * with reduced motion). [onDismissRequest] is the tap outside and the back gesture; the controller's back dispatch
+ * with reduced motion). [choices] are the options of a multi-choice question: full-width tonal buttons below the
+ * text; [buttons] then holds only the way out ("Abbrechen"), a text button right aligned below. [onDismissRequest] is the tap outside and the back gesture; the controller's back dispatch
  * closes dialogs first (AN-18) and calls the cancel effect of the dialog. The title is the pane title and a
  * heading for screen readers.
  */
@@ -70,6 +72,7 @@ fun NcDialog(
     modifier: Modifier = Modifier,
     text: String? = null,
     wide: Boolean = false,
+    choices: List<NcDialogButton> = emptyList(),
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
@@ -127,8 +130,32 @@ fun NcDialog(
                     }
                     if (text != null) Text(text, style = NcTheme.type.bodySmall, color = colors.label2)
                     if (content != null) content()
+                    // Choices (for example the series scope) are tonal full-width buttons, so [buttons] (the way out,
+                    // "Abbrechen") is clearly not one more option.
+                    if (choices.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            choices.forEach {
+                                NcButton(
+                                    it.text,
+                                    it.onClick,
+                                    style = if (it.destructive) NcButtonStyle.OutlinedDestructive else NcButtonStyle.Tonal,
+                                    wide = true,
+                                )
+                            }
+                        }
+                    }
                 }
-                if (buttons.size >= STACK_FROM) {
+                if (choices.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        buttons.forEach { NcTextButton(it.text, it.onClick, destructive = it.destructive) }
+                    }
+                } else if (buttons.size >= STACK_FROM) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                         horizontalAlignment = Alignment.End,

@@ -431,7 +431,7 @@ private fun SeriesQuestionDialog(allowed: Set<SeriesScope>, onScope: (SeriesScop
         title = stringResource(R.string.calendar_series_title),
         text = stringResource(R.string.calendar_series_text),
         onDismissRequest = onCancel,
-        buttons = options.map { (scope, label) -> NcDialogButton(stringResource(label), { onScope(scope) }) } +
-            NcDialogButton(stringResource(R.string.calendar_series_cancel), onCancel),
+        choices = options.map { (scope, label) -> NcDialogButton(stringResource(label), { onScope(scope) }) },
+        buttons = listOf(NcDialogButton(stringResource(R.string.calendar_series_cancel), onCancel)),
     )
 }
