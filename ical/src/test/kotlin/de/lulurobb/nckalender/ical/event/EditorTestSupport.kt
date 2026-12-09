@@ -61,6 +61,18 @@ object EditorTestSupport {
         for (line in removed + added) {
             assertTrue(prefixes.any { line.startsWith(it) }, "unexpected change: $line (allowed: ${prefixes.toList()})")
         }
+        // Untouched lines also keep their order: they are a subsequence of the new text.
+        val kept = groups(before).toMutableList()
+        for (line in removed) kept.remove(line)
+        val afterGroups = groups(after)
+        var at = 0
+        for (line in kept) {
+            // A line that also occurs among the changed ones may be the other copy of a duplicate: not checked.
+            if (line in removed || line in added) continue
+            val found = afterGroups.drop(at).indexOf(line)
+            assertTrue(found >= 0, "an untouched line moved or vanished: $line")
+            at += found + 1
+        }
     }
 
     fun changed(result: EditResult): String {

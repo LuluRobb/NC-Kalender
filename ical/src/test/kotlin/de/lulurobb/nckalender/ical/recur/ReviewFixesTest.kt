@@ -82,6 +82,15 @@ class ReviewFixesTest {
     }
 
     @Test
+    fun `the budget is also checked in the EXDATE and RDATE loops`() {
+        var now = 0L
+        val expander = LibRecurExpander(Cal.resolver, nanoClock = { now += 1_000_000_000L; now }, budgetNanos = 3_000_000_000L)
+        val exdates = (1..30).map { "EXDATE:2027${"%02d".format(1 + it % 12)}${"%02d".format(1 + it % 28)}T100000Z" }.toTypedArray()
+        val result = Cal.expand(Cal.calendar(Cal.vevent("DTSTART:20261201T100000Z", "RRULE:FREQ=WEEKLY;COUNT=5", *exdates)), expander = expander)
+        assertTrue(result.timedOut)
+    }
+
+    @Test
     fun `a hostile observance cannot hang the zone resolution`() {
         val text = Cal.calendar(
             "BEGIN:VTIMEZONE", "TZID:Evil",

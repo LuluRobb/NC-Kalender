@@ -158,6 +158,14 @@ class LibRecurExpander(
         private fun spec(key: String, time: EventTime, component: IcsComponent, isOverride: Boolean, basis: Basis, rangeShifted: Boolean = false) =
             OccurrenceSpec(key, time, component, isOverride, rangeShifted, basis.exact, basis.tzid)
 
+        /** True (and the result marked as cut short) if the time budget is used up. */
+        fun checkBudget(): Boolean {
+            if (!budget.expired()) return false
+            truncated = true
+            timedOut = true
+            return true
+        }
+
         // ---- reading times ----
 
         fun startOf(component: IcsComponent): IcsDateTime? =
@@ -170,12 +178,15 @@ class LibRecurExpander(
                 null
             }
 
+        /** Zoned bases by TZID and year: a custom VTIMEZONE is resolved once per expansion, not once per value. */
+        private val zonedBases = HashMap<Pair<String, Int>, Basis>()
+
         fun basisOf(value: IcsDateTime): Basis =
             when (value) {
                 is IcsDateTime.Date -> Basis(Kind.DATE, ZoneConversion(deviceZone, null), null)
                 is IcsDateTime.Floating -> Basis(Kind.FLOATING, ZoneConversion(deviceZone, null), null)
                 is IcsDateTime.Utc -> Basis(Kind.UTC, ZoneConversion.UTC, "UTC")
-                is IcsDateTime.Zoned -> {
+                is IcsDateTime.Zoned -> zonedBases.getOrPut(value.tzid to value.dateTime.year) {
                     val resolved = resolver.resolve(value.tzid, source.document, value.dateTime.year, deviceZone)
                     Basis(Kind.ZONED, ZoneConversion(resolved), resolved.zoneId.id, resolved.exact, value.tzid.trim())
                 }
@@ -304,6 +315,7 @@ class LibRecurExpander(
 
         fun readOverrides(basis: Basis, masterSpec: Spec): List<Override> =
             source.overrides.mapNotNull { component ->
+                if (checkBudget()) return@mapNotNull null
                 val ridProperty = component.property("RECURRENCE-ID")
                 val rid = ridProperty?.let { parseOrNull { IcsDateTime.fromProperty(it) } }
                 if (ridProperty == null || rid == null) {
@@ -344,6 +356,7 @@ class LibRecurExpander(
             put(Seed(masterSpec.startLocal, null))
 
             for (property in master.properties("RDATE")) {
+                if (checkBudget()) break
                 val tzid = property.paramValue("TZID")?.trim()
                 val isPeriod = property.paramValue("VALUE").equals("PERIOD", ignoreCase = true)
                 try {
@@ -391,7 +404,7 @@ class LibRecurExpander(
                 val absolute = parsed.pureSubDaily && basis.kind == Kind.ZONED
                 val startForRule = if (absolute) LocalDateTime.ofInstant(basis.instant(masterSpec.startLocal), ZoneOffset.UTC) else masterSpec.startLocal
                 val lowerForRule = if (absolute) LocalDateTime.ofInstant(lower, ZoneOffset.UTC) else basis.conv.local(lower)
-                val lastAllowed = RuleIteration.lastAllowedInstance(parsed, startForRule, allDay)
+                val lastAllowed = RuleIteration.lastAllowedInstance(parsed, startForRule, allDay, budget)
                 val iterator = RuleIteration.iterate(parsed, startForRule, allDay, lowerForRule)
                 var steps = 0
                 var generated = 0
@@ -421,6 +434,7 @@ class LibRecurExpander(
             val excludedKeys = HashSet<String>()
             val excludedDays = HashSet<LocalDate>()
             for (property in master.properties("EXDATE")) {
+                if (checkBudget()) break
                 val values = try {
                     IcsDateTime.listFromProperty(property)
                 } catch (_: IcsValueException) {

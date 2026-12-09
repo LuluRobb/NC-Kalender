@@ -183,6 +183,21 @@ class EventReader(
         return expander.expand(parsed.recurringEvent(), window, deviceZone).occurrences.firstOrNull { it.recurrenceKey == recurrenceKey }
     }
 
+    /**
+     * The time of [component] as if it were a single event: its own DTSTART and DTEND or DURATION, whatever its RRULE,
+     * RDATE and EXDATE say. Used for the slot of a series (the master's start and length). Null without a readable start.
+     */
+    internal fun ownTime(parsed: ParsedEvent, component: IcsComponent, deviceZone: ZoneId): EventTime? {
+        val bare = component.deepCopy()
+        for (name in listOf("RRULE", "RDATE", "EXDATE", "RECURRENCE-ID")) bare.removeProperties(name)
+        val start = bare.property("DTSTART")?.let { instantOf(it.value, it.paramValue("TZID"), isDateParam(it), parsed, deviceZone) } ?: return null
+        val window = TimeWindow(start.minus(Duration.ofDays(2)), start.plus(Duration.ofDays(2)))
+        return expander.expand(RecurringEvent(parsed.document, bare), window, deviceZone).occurrences.firstOrNull()?.time
+    }
+
+    /** The instant of the master's start (floating and all-day in the device zone). */
+    internal fun seriesStartInstant(parsed: ParsedEvent, start: IcsDateTime, deviceZone: ZoneId): Instant = instantOfValue(start, parsed, deviceZone)
+
     // ---- fields ----
 
     /**

@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ical.recur
 
 import de.lulurobb.nckalender.ical.value.IcsDateTime
+import de.lulurobb.nckalender.ical.zone.Budget
 import org.dmfs.rfc5545.DateTime
 import org.dmfs.rfc5545.recur.InvalidRecurrenceRuleException
 import org.dmfs.rfc5545.recur.RecurrenceRule
@@ -144,7 +145,7 @@ internal object RuleIteration {
      * is the last allowed instance (a time before [start] if none is allowed). Null means no restriction, also
      * if COUNT is so large that it cannot be reached within [MAX_STEPS] instances.
      */
-    fun lastAllowedInstance(parsed: ParsedRule, start: LocalDateTime, allDay: Boolean): LocalDateTime? {
+    fun lastAllowedInstance(parsed: ParsedRule, start: LocalDateTime, allDay: Boolean, budget: Budget? = null): LocalDateTime? {
         val count = parsed.rule.count ?: return null
         val all = iterate(parsed, start, allDay, null)
         if (!all.hasNext()) return null
@@ -156,6 +157,7 @@ internal object RuleIteration {
         var current: LocalDateTime? = first
         var steps = 0
         while (current != null && index < count - 1 && steps++ < MAX_STEPS) {
+            if (budget != null && budget.expired()) return null
             last = current
             index++
             current = if (all.hasNext()) all.next() else null

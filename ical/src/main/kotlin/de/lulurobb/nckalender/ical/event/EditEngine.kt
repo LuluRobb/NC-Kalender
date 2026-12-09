@@ -15,6 +15,7 @@ import de.lulurobb.nckalender.ical.text.IcsProperty
 import de.lulurobb.nckalender.ical.text.IcsWriter
 import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.value.IcsDuration
+import de.lulurobb.nckalender.ical.zone.Budget
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.VTimeZoneBuilder
 import de.lulurobb.nckalender.ical.zone.VTimeZoneReader
@@ -50,8 +51,16 @@ internal class EditEngine(
     val parsed: ParsedEvent,
     private val deviceZone: ZoneId,
     private val now: Instant,
+    nanoClock: () -> Long = System::nanoTime,
 ) {
     val zone: ZoneId get() = deviceZone
+
+    /** Time budget of one edit (hostile rules in the stored object must not stall the caller). */
+    private val budget = Budget(nanoClock, 3_000_000_000L)
+
+    /** True if the last [applyFieldsAndAlarms] changed the LOCATION: that raises SEQUENCE too (16). */
+    var locationChanged: Boolean = false
+        private set
 
     fun stampText(): String = stamp
 
@@ -70,8 +79,10 @@ internal class EditEngine(
     /** Text fields and alarms of [target] against what the user saw ([old]); true if anything changed. */
     fun applyFieldsAndAlarms(target: IcsComponent, old: EventContent, fields: EventFields): Boolean {
         var changed = false
+        locationChanged = false
         changed = applyText(target, "SUMMARY", old.title, fields.title) or changed
-        changed = applyText(target, "LOCATION", old.location, fields.location) or changed
+        locationChanged = applyText(target, "LOCATION", old.location, fields.location)
+        changed = locationChanged or changed
         changed = applyText(target, "DESCRIPTION", old.description, fields.description) or changed
         changed = applyAlarms(target, old.alarms, fields.reminders, old.time is EventTime.AllDay) or changed
         return changed
@@ -138,7 +149,10 @@ internal class EditEngine(
         /** Wall clock move of the start in [target] (zero if the frame changed: then [instantShift] counts). */
         val delta: Duration,
         val instantShift: Duration,
+        /** Days the start moved, as dates of [target]. */
         val dayShift: Long,
+        /** Days the start moved from its old date in its old frame to its new date in [target] (what the rule's weekdays follow). */
+        val ruleDayShift: Long,
         val frameChanged: Boolean,
         val formChanged: Boolean,
         val from: TimeFrame,
@@ -152,7 +166,8 @@ internal class EditEngine(
      * the occurrence moves from [oldTime] to [newTime]. SHIFT moves the component's own start by the same amount (a
      * master, an existing override, a copy for a new series); DIRECT sets the start to the new time (a new override).
      * The zone always comes from the stored event (6.3): zoned and exact stays, floating stays floating, UTC stays UTC;
-     * an inexact zone with a changed time, or a change from all-day, uses the device zone.
+     * an inexact zone with a changed time, or a change from all-day, uses the device zone. A change between all-day
+     * and timed counts dates in the device zone, the zone the user sees.
      */
     fun plan(existing: TimeFrame, existingStart: IcsDateTime?, oldTime: EventTime, newTime: EventTime, mode: Mode, timeChanged: Boolean): TimePlan {
         val target = when {
@@ -169,8 +184,8 @@ internal class EditEngine(
         val dayShift = ChronoUnit.DAYS.between(oldStart.toLocalDate(), newStart.toLocalDate())
         val baseInTarget: LocalDateTime = when {
             base == null -> oldStart
-            !frameChanged -> base
-            formChanged -> base
+            formChanged && !existing.isAllDay -> LocalDateTime.ofInstant(existing.instantOfLocal(base), deviceZone)
+            !frameChanged || formChanged -> base
             else -> target.localOfInstant(existing.instantOfLocal(base))
         }
         val start: LocalDateTime = when {
@@ -184,7 +199,11 @@ internal class EditEngine(
         }
         val delta = Duration.between(baseInTarget, start)
         val instantShift = if (target.isAllDay || formChanged) Duration.ZERO else Duration.between(target.instantOfLocal(baseInTarget), target.instantOfLocal(start))
-        return TimePlan(target, start, end, delta, instantShift, ChronoUnit.DAYS.between(baseInTarget.toLocalDate(), start.toLocalDate()), frameChanged, formChanged, existing, start.toLocalTime())
+        val ruleDayShift = if (base == null) dayShift else ChronoUnit.DAYS.between(base.toLocalDate(), start.toLocalDate())
+        return TimePlan(
+            target, start, end, delta, instantShift, ChronoUnit.DAYS.between(baseInTarget.toLocalDate(), start.toLocalDate()), ruleDayShift,
+            frameChanged, formChanged, existing, start.toLocalTime(),
+        )
     }
 
     private fun startIn(frame: TimeFrame, time: EventTime): LocalDateTime =
@@ -218,7 +237,7 @@ internal class EditEngine(
             }
             else -> if (!newDuration.isZero && !(target.isAllDay && newDuration.calendarDays == 1L)) component.addProperty(endValue.toProperty("DTEND"))
         }
-        if (addVTimezone && plan.frameChanged && target.kind == TimeFrame.Kind.ZONED) ensureVTimezone(target)
+        if (addVTimezone && plan.frameChanged && target.kind == TimeFrame.Kind.ZONED) ensureVTimezone(target, plan.start.year)
     }
 
     private fun setTime(component: IcsComponent, name: String, value: IcsDateTime) {
@@ -239,94 +258,225 @@ internal class EditEngine(
             is IcsDateTime.Zoned -> b is IcsDateTime.Zoned && a.tzid.trim() == b.tzid.trim()
         }
 
-    /** A VTIMEZONE for the device zone, unless the document has one for this TZID already (6.3). */
-    fun ensureVTimezone(frame: TimeFrame, year: Int = LocalDate.now(ZoneOffset.UTC).year) {
+    /**
+     * A VTIMEZONE for the device zone, unless the document has one for this TZID already (6.3); written before the
+     * first VEVENT like `NewEventBuilder` does. [year] is the year of the new start.
+     */
+    fun ensureVTimezone(frame: TimeFrame, year: Int) {
         val tzid = frame.tzid ?: return
         if (VTimeZoneReader.find(document, tzid) != null) return
         if (tzid != deviceZone.id) return
-        document.root.children.add(VTimeZoneBuilder.build(deviceZone, referenceYear ?: year))
+        val root = document.root
+        val index = root.children.indexOfFirst { it is IcsComponent && it.name == "VEVENT" }
+        root.children.add(if (index < 0) root.children.size else index, VTimeZoneBuilder.build(deviceZone, year))
     }
-
-    /** Year for a generated VTIMEZONE: the year of the new start. */
-    var referenceYear: Int? = null
 
     // ---- the series values that move with the start (6.7, scope ALL) ----
 
-    /** Moves EXDATE, RDATE and the overrides of the master by the move of the start in [plan]. */
-    fun shiftSeries(master: IcsComponent, plan: TimePlan) {
+    /**
+     * Moves EXDATE, RDATE, the UNTIL of the rules and the overrides of the master by the move of the start in
+     * [plan]. Overrides that move get a SEQUENCE bump (their times changed).
+     */
+    fun shiftSeries(master: IcsComponent, plan: TimePlan, shiftUntilToo: Boolean) {
         for (name in listOf("EXDATE", "RDATE")) {
             for (property in master.properties(name)) {
-                if (name == "RDATE" && property.paramValue("VALUE").equals("PERIOD", ignoreCase = true)) continue
-                val values = try {
-                    IcsDateTime.listFromProperty(property)
-                } catch (_: de.lulurobb.nckalender.ical.value.IcsValueException) {
-                    continue
-                }
-                val mapped = values.map { mapValue(it, plan) }
-                if (mapped == values) continue
-                val index = master.children.indexOf(property)
-                master.children[index] = if (mapped.all { sameForm(it, mapped.first()) } && (mapped.first() !is IcsDateTime.Zoned || mapped.map { (it as IcsDateTime.Zoned).tzid }.toSet().size == 1)) {
-                    IcsDateTime.listToProperty(name, mapped).let { rebuilt ->
-                        // Other parameters (for example VALUE=PERIOD is excluded above) are kept when the form stays.
-                        property.replaced(rebuilt.params, rebuilt.value)
-                    }
-                } else {
-                    property.replaced(property.params, mapped.joinToString(",") { it.format() })
-                }
+                if (budget.expired()) throw Refused(ChangeRejection.SCOPE_NOT_ALLOWED)
+                val mapped = mapListProperty(property, plan, keepUnparseable = true) { true } ?: continue
+                if (mapped.params != property.params || mapped.value != property.value) replaceNode(master, property, mapped)
             }
         }
+        if (shiftUntilToo) shiftUntil(master, plan)
         for (override in parsed.overrides.values) {
             if (override === master) continue
-            var changed = false
-            val rid = override.property("RECURRENCE-ID")
-            if (rid != null) changed = moveProperty(override, rid, plan) or changed
-            for (name in listOf("DTSTART", "DTEND")) {
-                val property = override.property(name) ?: continue
-                changed = moveProperty(override, property, plan) or changed
-            }
-            if (changed) touch(override, bumpSequence = false)
+            if (moveOverride(override, plan)) touch(override, bumpSequence = true)
         }
     }
 
-    private fun moveProperty(component: IcsComponent, property: IcsProperty, plan: TimePlan): Boolean {
-        val value = IcsDateTime.parseOrNull(property.value, property.paramValue("TZID")?.trim(), property.paramValue("VALUE").equals("DATE", ignoreCase = true)) ?: return false
-        val moved = mapValue(value, plan)
-        if (moved == value) return false
-        val index = component.children.indexOf(property)
-        component.children[index] = if (sameForm(value, moved)) property.withValue(moved.format()) else moved.toProperty(property.name).let { fresh ->
+    /**
+     * Moves RECURRENCE-ID, DTSTART and DTEND (or DURATION) of an override like the series. On a change between
+     * all-day and timed the values are written in the new form and the end comes from the own length of the override
+     * (all-day: at least one day), not from the start (M3). True if anything changed.
+     */
+    fun moveOverride(override: IcsComponent, plan: TimePlan): Boolean {
+        var changed = false
+        override.property("RECURRENCE-ID")?.let { rid -> parseTime(rid)?.let { changed = replaceTime(override, rid, mapValue(it, plan)) or changed } }
+        val startProperty = override.property("DTSTART") ?: return changed
+        val startValue = parseTime(startProperty) ?: return changed
+        val newStart = mapValue(startValue, plan)
+        val endProperty = override.property("DTEND")
+        val durationProperty = override.property("DURATION")
+        val endValue = endProperty?.let { parseTime(it) }
+        changed = replaceTime(override, startProperty, newStart) or changed
+        if (endProperty != null && endValue != null) {
+            val newEnd = if (!plan.formChanged) mapValue(endValue, plan) else endAfterFormChange(startValue, endValue, newStart, plan)
+            changed = replaceTime(override, endProperty, newEnd) or changed
+        } else if (durationProperty != null && plan.formChanged) {
+            val duration = if (plan.target.isAllDay) {
+                val own = IcsDuration.parseOrNull(durationProperty.value)
+                IcsDuration(days = maxOf(1L, own?.let { it.calendarDays + it.timeSeconds / 86_400 } ?: 1L))
+            } else {
+                IcsDuration.ofSeconds(Duration.between(plan.start, plan.end).seconds)
+            }
+            if (duration.format() != durationProperty.value.trim()) {
+                replaceNode(override, durationProperty, IcsProperty("DURATION", value = duration.format()))
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private fun endAfterFormChange(oldStart: IcsDateTime, oldEnd: IcsDateTime, newStart: IcsDateTime, plan: TimePlan): IcsDateTime {
+        val to = plan.target
+        if (to.isAllDay) {
+            val startDate = deviceDate(plan.from, oldStart)
+            val days = maxOf(1L, ChronoUnit.DAYS.between(startDate, deviceDate(plan.from, oldEnd)))
+            return IcsDateTime.Date((newStart as? IcsDateTime.Date)?.date?.plusDays(days) ?: startDate.plusDays(days))
+        }
+        // All-day to timed: the new length is that of the series.
+        return to.valueOf(to.localOf(newStart).plus(Duration.between(plan.start, plan.end)))
+    }
+
+    /** The date of a value as the user sees it (device zone), for a change between all-day and timed. */
+    private fun deviceDate(frame: TimeFrame, value: IcsDateTime): LocalDate =
+        if (frame.isAllDay) frame.localOf(value).toLocalDate() else LocalDateTime.ofInstant(frame.instantOf(value), deviceZone).toLocalDate()
+
+    private fun parseTime(property: IcsProperty): IcsDateTime? =
+        IcsDateTime.parseOrNull(property.value, property.paramValue("TZID")?.trim(), property.paramValue("VALUE").equals("DATE", ignoreCase = true))
+
+    /** Replaces the time [property] by [value]: the same form keeps the other parameters, another form brings its own. True if changed. */
+    private fun replaceTime(component: IcsComponent, property: IcsProperty, value: IcsDateTime): Boolean {
+        val old = parseTime(property)
+        val replacement = if (old != null && sameForm(old, value)) {
+            property.withValue(value.format())
+        } else {
+            val fresh = value.toProperty(property.name)
             // RANGE and other parameters of a RECURRENCE-ID stay.
             property.replaced(fresh.params + property.params.filter { it.name != "VALUE" && it.name != "TZID" }, fresh.value)
         }
+        if (replacement === property || (replacement.params == property.params && replacement.value == property.value)) return false
+        replaceNode(component, property, replacement)
         return true
+    }
+
+    /**
+     * The list property (EXDATE, RDATE, also RDATE with periods) with every item for which [keep] holds moved by
+     * [plan]; other parameters stay. Null if no item is left. An item that cannot be read stays as it is if
+     * [keepUnparseable], else it is dropped.
+     */
+    fun mapListProperty(property: IcsProperty, plan: TimePlan, keepUnparseable: Boolean, keep: (IcsDateTime) -> Boolean): IcsProperty? {
+        val tzid = property.paramValue("TZID")?.trim()
+        val isPeriod = property.paramValue("VALUE").equals("PERIOD", ignoreCase = true)
+        val isDate = property.paramValue("VALUE").equals("DATE", ignoreCase = true)
+        val items = ArrayList<String>()
+        var first: IcsDateTime? = null
+        for (raw in property.value.split(',')) {
+            val item = raw.trim()
+            if (item.isEmpty()) continue
+            val startText = if (isPeriod) item.substringBefore('/') else item
+            val value = IcsDateTime.parseOrNull(startText, tzid, isDate && !isPeriod)
+            if (value == null) {
+                if (keepUnparseable) items.add(item)
+                continue
+            }
+            if (!keep(value)) continue
+            val moved = mapValue(value, plan)
+            if (first == null) first = moved
+            if (isPeriod) {
+                val rest = item.substringAfter('/', "")
+                val restMoved = if (rest.startsWith("P", ignoreCase = true) || rest.startsWith("+P", ignoreCase = true) || rest.startsWith("-P", ignoreCase = true)) {
+                    rest
+                } else {
+                    IcsDateTime.parseOrNull(rest, tzid)?.let { mapValue(it, plan).format() } ?: rest
+                }
+                items.add(moved.format() + "/" + restMoved)
+            } else {
+                items.add(moved.format())
+            }
+        }
+        if (items.isEmpty()) return null
+        val params = property.params.filter { it.name != "TZID" && (isPeriod || it.name != "VALUE") }.toMutableList()
+        when (val template = first) {
+            is IcsDateTime.Zoned -> params.add(IcsParameter("TZID", template.tzid))
+            is IcsDateTime.Date -> if (!isPeriod) params.add(IcsParameter("VALUE", "DATE"))
+            else -> Unit
+        }
+        return property.replaced(params, items.joinToString(","))
     }
 
     /** A date-time value of the series after the start moved as planned. */
     fun mapValue(value: IcsDateTime, plan: TimePlan): IcsDateTime {
         val from = plan.from
         val to = plan.target
-        if (value is IcsDateTime.Date && !from.isAllDay) return IcsDateTime.Date(value.date.plusDays(plan.dayShift))
-        if (from.isAllDay || to.isAllDay) {
-            val date = from.localOf(value).toLocalDate().plusDays(plan.dayShift)
-            return if (to.isAllDay) IcsDateTime.Date(date) else to.valueLike(date.atTime(plan.timeOfDay), value)
+        // A date on a timed series names a day: it moves by days only.
+        if (value is IcsDateTime.Date && !from.isAllDay) {
+            return if (plan.formChanged && !to.isAllDay) to.valueOf(value.date.plusDays(plan.dayShift).atTime(plan.timeOfDay)) else IcsDateTime.Date(value.date.plusDays(plan.dayShift))
         }
+        if (plan.formChanged) {
+            val date = deviceDate(from, value).plusDays(plan.dayShift)
+            return if (to.isAllDay) IcsDateTime.Date(date) else to.valueOf(date.atTime(plan.timeOfDay))
+        }
+        if (from.isAllDay) return IcsDateTime.Date(from.localOf(value).toLocalDate().plusDays(plan.dayShift))
         if (!plan.frameChanged) return to.valueLike(from.localOf(value).plus(plan.delta), value)
         val moved = from.instantOf(value).plus(plan.instantShift)
         val local = to.localOfInstant(moved)
         return if (value is IcsDateTime.Zoned && value.tzid.trim() == from.tzid) to.valueOf(local) else to.valueLike(local, value)
     }
 
+    /** Moves the UNTIL of every RRULE of [component] with the start (M4): UTC by the instant shift, floating by the wall clock shift, DATE by days. */
+    fun shiftUntil(component: IcsComponent, plan: TimePlan) {
+        for (rule in component.properties("RRULE")) {
+            val parts = ruleParts(rule.value)
+            val index = parts.indexOfFirst { it.first == "UNTIL" }
+            if (index < 0) continue
+            val until = IcsDateTime.parseOrNull(parts[index].second) ?: continue
+            val moved = mapUntil(until, plan)
+            if (moved == until) continue
+            parts[index] = "UNTIL" to moved.format()
+            replaceNode(component, rule, rule.replaced(rule.params, joinParts(parts)))
+        }
+    }
+
+    private fun mapUntil(until: IcsDateTime, plan: TimePlan): IcsDateTime {
+        val to = plan.target
+        if (plan.formChanged) {
+            val date = (if (until is IcsDateTime.Date) until.date else deviceDate(plan.from, until)).plusDays(plan.dayShift)
+            return when {
+                to.isAllDay -> IcsDateTime.Date(date)
+                to.kind == TimeFrame.Kind.FLOATING -> IcsDateTime.Floating(date.atTime(23, 59, 59))
+                else -> IcsDateTime.Utc(to.instantOfLocal(date.atTime(23, 59, 59)))
+            }
+        }
+        return when (until) {
+            is IcsDateTime.Date -> IcsDateTime.Date(until.date.plusDays(plan.dayShift))
+            is IcsDateTime.Floating -> IcsDateTime.Floating(until.dateTime.plus(plan.delta))
+            is IcsDateTime.Zoned -> IcsDateTime.Zoned(until.dateTime.plus(plan.delta), until.tzid)
+            is IcsDateTime.Utc -> IcsDateTime.Utc(until.instant.plus(plan.instantShift))
+        }
+    }
+
     /**
-     * After a day shift of a master, the parts of a representable rule that name days follow the new start: weekdays
-     * move by the shift, a day of the month and a month are those of the new start, an n-th weekday is recomputed.
-     * The rest of the rule text (COUNT, UNTIL, INTERVAL) stays as it is.
+     * A day shift of a series whose rule the form cannot show is only allowed if the user sets the recurrence anew
+     * (WH-07, 14.1 Nr. 13): otherwise the days of the rule cannot follow the start.
      */
-    fun followDayShift(master: IcsComponent, info: RecurrenceInfo, plan: TimePlan, newStartValue: IcsDateTime) {
+    fun requireDayShiftAllowed(plan: TimePlan, info: RecurrenceInfo, choice: RecurrenceChoice) {
+        if (plan.ruleDayShift != 0L && info is RecurrenceInfo.Custom && choice == RecurrenceChoice.Unchanged) throw Refused(ChangeRejection.SCOPE_NOT_ALLOWED)
+    }
+
+    /**
+     * After a day shift of a start, the parts of a representable rule that name days follow it: weekdays move by the
+     * shift, the day of the month and the month are those of the new start, an n-th weekday is derived from the shifted
+     * occurrence [occurrenceDate] that was edited (not from the master). The rest of the rule text stays.
+     * Refused (`SCOPE_NOT_ALLOWED`): a weekly rule with an interval above 1 whose weekdays would cross the week start
+     * (the pattern of weeks would change), and an n-th weekday that becomes the fifth.
+     */
+    fun followDayShift(rule: IcsComponent, info: RecurrenceInfo, plan: TimePlan, newStartValue: IcsDateTime, occurrenceDate: LocalDate) {
         val spec = (info as? RecurrenceInfo.Representable)?.spec ?: return
-        if (plan.dayShift == 0L) return
-        val rule = master.property("RRULE") ?: return
+        val shift = plan.ruleDayShift
+        if (shift == 0L) return
+        val property = rule.property("RRULE") ?: return
         val start = reader.seriesStart(newStartValue, document, deviceZone)
         val newDate = start.ruleLocal.toLocalDate()
-        val parts = ruleParts(rule.value)
+        val parts = ruleParts(property.value)
         var touched = false
         fun set(name: String, value: String) {
             val index = parts.indexOfFirst { it.first == name }
@@ -337,14 +487,20 @@ internal class EditEngine(
         }
         when (spec.frequency) {
             Frequency.WEEKLY -> if (spec.weekdays.isNotEmpty()) {
-                set("BYDAY", spec.weekdays.map { it.plus(plan.dayShift) }.sorted().joinToString(",") { it.name.substring(0, 2) })
+                if (spec.interval > 1) {
+                    val oldStartDay = newDate.dayOfWeek.minus(shift)
+                    val crosses = (spec.weekdays + oldStartDay).any { it.ordinal + shift !in 0..6 }
+                    if (crosses) throw Refused(ChangeRejection.SCOPE_NOT_ALLOWED)
+                }
+                set("BYDAY", spec.weekdays.map { it.plus(shift) }.sorted().joinToString(",") { it.name.substring(0, 2) })
             }
             Frequency.MONTHLY -> when (val mode = spec.monthlyMode) {
                 MonthlyMode.ByMonthDay -> set("BYMONTHDAY", newDate.dayOfMonth.toString())
                 is MonthlyMode.ByNthWeekday -> {
-                    val last = newDate.plusDays(7).month != newDate.month
-                    val nth = if (mode.nth == -1 && last) -1 else (newDate.dayOfMonth - 1) / 7 + 1
-                    set("BYDAY", "$nth${newDate.dayOfWeek.name.substring(0, 2)}")
+                    val last = occurrenceDate.plusDays(7).month != occurrenceDate.month
+                    val nth = if (mode.nth == -1 && last) -1 else (occurrenceDate.dayOfMonth - 1) / 7 + 1
+                    if (nth == 5) throw Refused(ChangeRejection.SCOPE_NOT_ALLOWED)
+                    set("BYDAY", "$nth${occurrenceDate.dayOfWeek.name.substring(0, 2)}")
                 }
             }
             Frequency.YEARLY -> {
@@ -353,7 +509,7 @@ internal class EditEngine(
             }
             Frequency.DAILY -> Unit
         }
-        if (touched) master.setProperty(rule.replaced(rule.params, joinParts(parts)))
+        if (touched) replaceNode(rule, property, property.replaced(property.params, joinParts(parts)))
     }
 
     fun ruleParts(rule: String): MutableList<Pair<String, String>> =
@@ -372,7 +528,14 @@ internal class EditEngine(
                 master.removeProperties("RRULE")
                 master.removeProperties("RDATE")
                 master.removeProperties("EXDATE")
-                if (dropOverrides) for (override in parsed.overrides.values) if (override !== master) document.root.children.remove(override)
+                if (dropOverrides) {
+                    // Every other VEVENT of this UID with a RECURRENCE-ID goes: it names an occurrence that no longer exists.
+                    val uid = parsed.uid
+                    document.root.children.removeAll { child ->
+                        child is IcsComponent && child.name == "VEVENT" && child !== master && child.property("RECURRENCE-ID") != null &&
+                            child.property("UID")?.text()?.trim().orEmpty() == uid
+                    }
+                }
                 return true
             }
             is RecurrenceChoice.Set -> {
@@ -454,7 +617,7 @@ internal class EditEngine(
         var count = 0
         var first = true
         var steps = 0
-        while (iterator.hasNext() && steps++ < RuleIteration.MAX_STEPS) {
+        while (iterator.hasNext() && steps++ < RuleIteration.MAX_STEPS && !budget.expired()) {
             val local = iterator.next()
             if (first) {
                 first = false
@@ -493,6 +656,37 @@ internal class EditEngine(
         }
     }
 
+    /**
+     * The exceptions of the old series after [chosen], for the new series (M1; the chosen occurrence itself is the start of the new series): the EXDATE and RDATE values are put
+     * on [fresh], moved by [plan]; the overrides are copied with the new [uid] and moved by [plan] (their RECURRENCE-ID in the
+     * form of the new series). Returns the copies of the overrides. Nothing is dropped: data loss is worse than a
+     * difference to the web calendar.
+     */
+    fun carryExceptions(master: IcsComponent, fresh: IcsComponent, chosen: LocalDateTime, plan: TimePlan, uid: String): List<IcsComponent> {
+        for (name in listOf("EXDATE", "RDATE")) {
+            fresh.removeProperties(name)
+            for (property in master.properties(name)) {
+                mapListProperty(property, plan, keepUnparseable = false) { after(it, chosen) }?.let { fresh.addProperty(it) }
+            }
+        }
+        val copies = ArrayList<IcsComponent>()
+        for ((key, override) in parsed.overrides) {
+            if (budget.expired()) throw Refused(ChangeRejection.SCOPE_NOT_ALLOWED)
+            if (!keyLocal(key).isAfter(chosen)) continue
+            val copy = override.deepCopy()
+            moveOverride(copy, plan)
+            copy.setProperty(IcsProperty("UID", value = uid))
+            copies.add(copy)
+        }
+        return copies
+    }
+
+    /** True if the value lies after the chosen occurrence: the chosen one itself is the start of the new series. */
+    private fun after(value: IcsDateTime, chosen: LocalDateTime): Boolean {
+        val local = if (value is IcsDateTime.Date && !masterFrame.isAllDay) value.date.atTime(chosen.toLocalTime()) else masterFrame.localOf(value)
+        return local.isAfter(chosen)
+    }
+
     // ---- links between the halves of a split ----
 
     fun addSibling(component: IcsComponent, otherUid: String) {
@@ -502,14 +696,24 @@ internal class EditEngine(
         if (!exists) component.addProperty(IcsProperty("RELATED-TO", listOf(IcsParameter("RELTYPE", "SIBLING")), otherUid))
     }
 
-    /** Attendees of a new series get RSVP=TRUE, as calendar-js does (6.7 step 4). */
+    /**
+     * Attendees of a new series get RSVP=TRUE, as calendar-js does (6.7 step 4), except the line of the organizer
+     * itself and rooms and resources.
+     */
     fun requestReplies(component: IcsComponent) {
-        val attendees = component.properties("ATTENDEE")
-        for (attendee in attendees) {
+        val organizers = component.properties("ORGANIZER").flatMap { listOfNotNull(it.value, it.paramValue("EMAIL")) }.map { Invitations.normalize(it) }.toSet()
+        for (attendee in component.properties("ATTENDEE")) {
+            val cutype = attendee.paramValue("CUTYPE")?.trim()?.uppercase(Locale.ROOT)
+            if (cutype == "ROOM" || cutype == "RESOURCE") continue
+            if (listOfNotNull(attendee.value, attendee.paramValue("EMAIL")).any { Invitations.normalize(it) in organizers }) continue
             val updated = attendee.withParam(IcsParameter("RSVP", "TRUE"))
-            if (updated !== attendee) component.children[component.children.indexOf(attendee)] = updated
+            if (updated !== attendee) replaceNode(component, attendee, updated)
         }
     }
+
+    /** The VALARMs of [component] with an absolute trigger: they belong to one instant and are not copied to another occurrence. */
+    fun absoluteAlarms(component: IcsComponent): List<IcsComponent> =
+        component.components("VALARM").filter { it.property("TRIGGER")?.paramValue("VALUE").equals("DATE-TIME", ignoreCase = true) }
 
     /** The TZID values the properties of [component] refer to. */
     fun referencedTzids(component: IcsComponent): Set<String> {
@@ -527,22 +731,24 @@ internal class EditEngine(
     fun newUid(): String = newUid.invoke()
 
     /**
-     * The document of a new object for [vevent]: the properties of the old calendar (without METHOD, which CalDAV
-     * objects must not have), the VTIMEZONEs the event refers to, a generated one for a new device zone TZID, the event.
+     * The document of a new object for [events] (the series and its carried overrides): the properties of the old
+     * calendar (without METHOD, which CalDAV objects must not have), the VTIMEZONEs the events refer to, a generated one for
+     * a new device zone TZID, then the events.
      */
-    fun newObjectDocument(vevent: IcsComponent): IcsDocument {
+    fun newObjectDocument(events: List<IcsComponent>): IcsDocument {
         val root = IcsComponent("VCALENDAR")
         for (child in document.root.children) if (child is IcsProperty && child.name != "METHOD") root.children.add(child)
-        val tzids = referencedTzids(vevent)
+        val tzids = events.flatMapTo(LinkedHashSet()) { referencedTzids(it) }
         for (vtimezone in document.root.components("VTIMEZONE")) {
             val id = vtimezone.property("TZID")?.value?.trim()?.trim('"')?.trim()
             if (id != null && id in tzids) root.children.add(vtimezone.deepCopy())
         }
         val result = IcsDocument(root)
         if (deviceZone.id in tzids && VTimeZoneReader.find(result, deviceZone.id) == null) {
-            root.children.add(VTimeZoneBuilder.build(deviceZone, referenceYear ?: vevent.property("DTSTART")?.let { IcsDateTime.parseOrNull(it.value)?.let { v -> (v as? IcsDateTime.Zoned)?.dateTime?.year } } ?: LocalDate.now(ZoneOffset.UTC).year))
+            val year = events.first().property("DTSTART")?.let { (parseTime(it) as? IcsDateTime.Zoned)?.dateTime?.year } ?: now.atZone(ZoneOffset.UTC).year
+            root.children.add(VTimeZoneBuilder.build(deviceZone, year))
         }
-        root.children.add(vevent)
+        root.children.addAll(events)
         return result
     }
 
@@ -563,12 +769,22 @@ internal class EditEngine(
                 is EventTime.AllDay -> b is EventTime.AllDay && a.start == b.start && a.endInclusive == b.endInclusive
             }
 
-        /** An end that is not after the start (timed), or an all-day end before the start. */
-        fun endNotAfterStart(time: EventTime): Boolean =
-            when (time) {
-                is EventTime.Timed -> !time.end.isAfter(time.start)
-                is EventTime.AllDay -> time.endInclusive.isBefore(time.start)
+        /**
+         * True if [new] has an invalid end: before the start, or equal to the start while the event had a length
+         * ([old]). A stored zero-length event keeps its end equal to the start without a rejection.
+         */
+        fun invalidEnd(new: EventTime, old: EventTime): Boolean =
+            when (new) {
+                is EventTime.Timed -> new.end.isBefore(new.start) || (new.end == new.start && (old !is EventTime.Timed || old.end.isAfter(old.start)))
+                is EventTime.AllDay -> new.endInclusive.isBefore(new.start)
             }
+
+        /** True if the form values differ from what the user saw ([old]); line break forms and empty text are equal. */
+        fun fieldsDiffer(old: EventContent, fields: EventFields): Boolean {
+            fun norm(text: String?) = (text ?: "").replace("\r\n", "\n").replace("\r", "\n")
+            return !sameTime(old.time, fields.time) || old.title != fields.title || norm(old.location) != norm(fields.location) ||
+                norm(old.description) != norm(fields.description) || old.reminders != fields.reminders
+        }
 
         fun weekdayCode(day: DayOfWeek): String = day.name.substring(0, 2)
     }

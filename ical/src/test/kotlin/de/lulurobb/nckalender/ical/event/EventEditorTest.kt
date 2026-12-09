@@ -83,7 +83,7 @@ class EventEditorTest {
     fun `TE-02 TE-03 an empty value removes the property and a new value adds it`() {
         val ics = fixture("01-webcal-simple.ics")
         val removed = changed(edit(ics, fieldsOf(ics).copy(location = null, description = "")))
-        assertOnlyTouched(ics, removed, "LOCATION", "DESCRIPTION", "DTSTAMP", "LAST-MODIFIED")
+        assertOnlyTouched(ics, removed, "LOCATION", "DESCRIPTION", "SEQUENCE", "DTSTAMP", "LAST-MODIFIED")
         assertNull(line(removed, "LOCATION"))
         assertNull(line(removed, "DESCRIPTION"))
         val added = changed(edit(removed, fieldsOf(removed).copy(location = "Annex, room 2")))
@@ -105,7 +105,7 @@ class EventEditorTest {
     fun `a folded UTF-8 event keeps its folded lines when another field changes`() {
         val ics = fixture("13-folded-utf8.ics")
         val result = changed(edit(ics, fieldsOf(ics).copy(location = "Neuer Ort")))
-        assertOnlyTouched(ics, result, "LOCATION", "DTSTAMP", "LAST-MODIFIED")
+        assertOnlyTouched(ics, result, "LOCATION", "SEQUENCE", "DTSTAMP", "LAST-MODIFIED")
     }
 
     // ---- times and zones (TE-12, 6.3) ----
