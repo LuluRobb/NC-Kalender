@@ -34,6 +34,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
@@ -160,14 +164,14 @@ fun CalendarSettingsScreen(
     pendingColor: Int? = null,
 ) {
     val colors = NcTheme.colors
+    val resetDescription = stringResource(R.string.calsettings_color_reset_cd)
     // Not persisted beyond the screen: it starts on every time the screen opens (it survives rotation only).
     var colorToServer by rememberSaveable(state.id.value) { mutableStateOf(true) }
     val footer: Dp = if (state.own || state.subscription) FOOTER_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Box(modifier.fillMaxSize()) {
         SettingsFrame(onBack, bottomBarHeight = footer) { padding ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).ncContentWidth().padding(padding)) {
-                NcLargeTitle(state.name)
-                if (busy) BusyRow()
+                TitleWithBusy(state.name, busy)
                 if (state.own) {
                     NameField(state, busy, onRename)
                 } else if (state.subscription) {
@@ -198,7 +202,7 @@ fun CalendarSettingsScreen(
                     NcTextButton(
                         stringResource(R.string.calsettings_color_reset),
                         onClick = onResetColor,
-                        modifier = Modifier.padding(start = 4.dp),
+                        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = resetDescription },
                         height = NcTheme.dimens.touchTarget,
                     )
                 }
@@ -266,6 +270,31 @@ fun ChangeNotificationSwitch(state: CalendarSettingsState, onChange: (Boolean) -
 
 /** Footer bar without the system inset: 12 + 48 + 12 and the 1 px separator. */
 private val FOOTER_HEIGHT = 73.dp
+
+/**
+ * The large title with the saving indicator at its end: a small spinner (a polite live region with the text "Wird
+ * gespeichert …") that takes no row of its own, so the form does not move when an action starts. The room for it is
+ * always reserved, so the title does not reflow either.
+ */
+@Composable
+private fun TitleWithBusy(title: String, busy: Boolean) {
+    val saving = stringResource(R.string.calsettings_saving)
+    Box {
+        NcLargeTitle(title, Modifier.padding(end = 28.dp))
+        if (busy) {
+            NcSpinner(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 16.dp, bottom = 8.dp)
+                    .semantics {
+                        contentDescription = saving
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                size = 16.dp,
+            )
+        }
+    }
+}
 
 @Composable
 internal fun BusyRow() {

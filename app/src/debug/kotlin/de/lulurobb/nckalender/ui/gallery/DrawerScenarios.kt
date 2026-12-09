@@ -55,7 +55,7 @@ internal object DrawerScenarios {
         Scenario("drawer-calendars", "Seitenleiste", "Seitenleiste: eigene und geteilte Kalender, nur lesen, ein ausgeblendeter") {
             HostScenario(start = { _, _ -> openDrawer() })
         },
-        Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen") {
+        Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen (auch ein Abonnement)") {
             HostScenario(prepare = { account.value = longAccount; calendars.value = longCalendars }, start = { _, _ -> openDrawer() })
         },
         Scenario("conflict-modified", "Konflikt", "Konflikt: auf dem Server geändert (beide Versionen)") {
@@ -90,12 +90,13 @@ internal object DrawerScenarios {
         "Arbeit" to CalendarKind.OWN,
         "Gemeinsamer Familienkalender der Großfamilie Beispielmann-Mustermann mit allen Geburtstagen und Feiern" to CalendarKind.SHARED,
         "Donaudampfschifffahrtsgesellschaftskapitaensmuetze" to CalendarKind.SHARED,
+        "Schulferien und Feiertage in Niedersachsen und den angrenzenden Bundesländern" to CalendarKind.SUBSCRIPTION,
     ).mapIndexed { index, (name, kind) ->
         FakeData.calendarInfos[index % FakeData.calendarInfos.size].copy(
             id = CalendarId(index + 1L),
             displayName = name,
             kind = kind,
-            shareKind = if (kind == CalendarKind.OWN) ShareKind.NONE else ShareKind.USER,
+            shareKind = if (kind == CalendarKind.SHARED) ShareKind.USER else ShareKind.NONE,
             color = CalendarPalette.colorAt(index),
             order = index,
             hidden = index == 1,

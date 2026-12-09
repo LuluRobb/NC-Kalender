@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -41,8 +43,8 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
  * The content of the drawer (KA-07, DESIGN 5.6); pass it as `drawerContent` of `AppRoot`:
- * account head, the groups "Eigene Kalender" and "Geteilt" with a row per calendar, the hint, a separator and the
- * entry ".ics-Datei importieren".
+ * account head, the groups "Eigene Kalender", "Geteilt" and "Abonnements" with a row per calendar, a separator and the
+ * entries "Neuer Kalender", "Abonnement hinzufügen" and ".ics-Datei importieren".
  *
  * - A row is [colour dot][name, with "nur lesen" below for a read only calendar][pencil][switch]. A tap on the row
  *   toggles the visibility (KA-02, one switch control "<name> anzeigen"); the dot is decoration only (the colour is
@@ -80,7 +82,10 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
             }
         }
     }
+    // The list ends 16 above the separator (two-line names need the air, the hint note used to give it), 8 below it.
+    Spacer(Modifier.height(16.dp))
     NcSeparator(Modifier.padding(horizontal = 28.dp))
+    Spacer(Modifier.height(8.dp))
     NcDrawerItem(
         icon = NcIcons.Add,
         text = stringResource(R.string.drawer_new_calendar),
