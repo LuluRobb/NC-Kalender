@@ -1,0 +1,274 @@
+# Every push to main publishes a new GitHub release, marked as latest.
+# "Check version" runs first and stops the release before any real work when the base
+# version is not new. Then "Test" and "Build APK" run in parallel; "Publish release" only
+# runs when both succeeded. "Submit dependencies" runs alongside and never blocks the release.
+#
+# Versioning: a release carries only the base version x.y.z from app/build.gradle.kts as
+# versionName. The workflow run number N is passed to Gradle as NCK_BUILD_NUMBER and only
+# becomes versionCode (it must keep rising, Android needs it).
+# For base version 0.1.0: tag v0.1.0, title "NC Kalender 0.1.0", file NC-Kalender-0-1-0.apk.
+# Tag and versionName match, so the update check of the app (and updaters such as Obtainium)
+# can compare the release with the installed app.
+# The base version must be bumped before every release (see check-release-version.sh).
+#
+# Secrets (GitHub environment "release", only "Build APK" gets them): NCK_KEYSTORE_BASE64
+# (release.jks as base64), NCK_KEYSTORE_PASSWORD (store and key password, PKCS12 uses one
+# password for both). Key alias: nc-kalender.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # SHA-256 fingerprint of the release signing certificate (public, not a secret), 32 hex
+  # pairs separated by colons. "Check pinned fingerprint" fails the build job as long as this
+  # is not filled in, and "Verify signature" fails when the APK is signed with anything else.
+  # The release key must never change: the app can only be updated with the same key.
+  # TODO: replace with the SHA-256 fingerprint of the release certificate (keytool -list -v).
+  RELEASE_CERT_SHA256: "TODO-REPLACE-WITH-RELEASE-CERT-SHA256"
+
+# Releases run one after another, none is cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Fails fast when the base version is already released or lower than the last release.
+  # Re-running the release of the same commit is allowed. Needs the tag list of the repo
+  # (git ls-remote), which works with the default read access of the checkout.
+  version:
+    name: Check version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the base version is new
+        id: check
+        run: git ls-remote --tags origin | bash .github/scripts/check-release-version.sh app/build.gradle.kts
+
+  test:
+    name: Test
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: ./.github/actions/setup-android-sdk
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # Open-source cache on GitHub Actions cache, not the commercial default.
+          cache-provider: basic
+
+      - name: Run unit tests
+        run: ./gradlew test
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: "**/build/reports/tests/"
+          retention-days: 7
+
+  build:
+    name: Build APK
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    outputs:
+      apk-name: ${{ steps.apk.outputs.name }}
+      version: ${{ steps.apk.outputs.version }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: ./.github/actions/setup-android-sdk
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # Open-source cache on GitHub Actions cache, not the commercial default.
+          cache-provider: basic
+
+      - name: Check pinned fingerprint
+        run: |
+          if ! printf '%s' "$RELEASE_CERT_SHA256" | grep -Eq '^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$'; then
+            echo "::error::RELEASE_CERT_SHA256 in .github/workflows/release.yml is not filled in yet. Enter the SHA-256 fingerprint of the release certificate (32 hex pairs separated by colons)."
+            exit 1
+          fi
+
+      - name: Provide signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NCK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret NCK_KEYSTORE_BASE64 is missing"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Set build time
+        # Shown in the About screen next to the commit (GITHUB_SHA is already set by GitHub).
+        run: echo "NCK_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Build and sign release APK
+        env:
+          NCK_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          NCK_KEYSTORE_PASSWORD: ${{ secrets.NCK_KEYSTORE_PASSWORD }}
+          NCK_KEY_ALIAS: nc-kalender
+          NCK_KEY_PASSWORD: ${{ secrets.NCK_KEYSTORE_PASSWORD }}
+          NCK_BUILD_NUMBER: ${{ github.run_number }}
+          # Repository of the update check in the app (owner/repo, see app/build.gradle.kts).
+          NCK_UPDATE_REPO: LuluRobb/NC-Kalender
+        run: ./gradlew :app:assembleRelease
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Verify signature
+        run: |
+          build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          certs=$("$build_tools/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)
+          printf '%s\n' "$certs"
+          if printf '%s\n' "$certs" | grep -q "CN=Android Debug"; then
+            echo "::error::Release APK is signed with the debug key"
+            exit 1
+          fi
+          # Compare without colons and in lower case; every signer must match the pinned key.
+          expected=$(printf '%s' "$RELEASE_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          found=$(printf '%s\n' "$certs" | sed -n 's/.*certificate SHA-256 digest: *//p' | tr -d ':' | tr 'A-F' 'a-f' | sort -u)
+          if [ -z "$found" ] || [ "$found" != "$expected" ]; then
+            echo "::error::Release APK certificate SHA-256 is '$found', expected '$expected' (RELEASE_CERT_SHA256)"
+            exit 1
+          fi
+          echo "Certificate matches RELEASE_CERT_SHA256"
+
+      - name: Check version and name APK
+        id: apk
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          BASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          badging=$("$build_tools/aapt2" dump badging "$apk")
+          package=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          version=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          code=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p")
+          echo "package=$package versionName=$version versionCode=$code"
+          if [ "$package" != "de.lulurobb.nckalender" ]; then
+            echo "::error::APK has package '$package', expected de.lulurobb.nckalender"
+            exit 1
+          fi
+          if [ -z "$BASE_VERSION" ] || [ "$version" != "$BASE_VERSION" ] || [ "$code" != "$BUILD_NUMBER" ]; then
+            echo "::error::APK has versionName '$version' and versionCode '$code', expected '$BASE_VERSION' and $BUILD_NUMBER"
+            exit 1
+          fi
+          name="NC-Kalender-${version//./-}.apk"
+          mkdir -p dist
+          cp "$apk" "dist/$name"
+          echo "APK: $name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Store APK for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APK: dist/${{ needs.build.outputs.apk-name }}
+        run: |
+          tag="v$VERSION"
+          # The tag is v<base version>. "Check version" only lets a version through that has
+          # no release yet or whose tag already points to this commit (re-run), so deleting
+          # an existing release here only ever replaces the release of this very commit.
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$tag" "$APK" \
+            --target "$GITHUB_SHA" \
+            --title "NC Kalender $VERSION" \
+            --generate-notes \
+            --latest
+
+  # Reports the resolved Gradle dependencies to GitHub so that Dependabot alerts
+  # also cover the version catalog and transitive dependencies. GitHub cannot read
+  # libs.versions.toml on its own. Only what ships in the release APK is reported:
+  # releaseRuntimeClasspath of :app, which contains all modules and their libraries.
+  # Build tools (Android Gradle Plugin, 'classpath'), test and debug-only libraries
+  # never reach the phone and are left out.
+  dependencies:
+    name: Submit dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: ./.github/actions/setup-android-sdk
+
+      - name: Resolve and submit dependencies
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # Open-source cache on GitHub Actions cache, not the commercial default.
+          cache-provider: basic
+          dependency-graph: generate-and-submit
+          dependency-graph-include-projects: "^:app$"
+          dependency-graph-include-configurations: "^releaseRuntimeClasspath$"
