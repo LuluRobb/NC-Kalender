@@ -196,6 +196,37 @@ class SyncEngineCalendarsTest {
     }
 
     @Test
+    fun `M7 a calendar that shows up again in a list that is not trusted starts its 24 hours afresh`() = runTest {
+        withSync { s ->
+            val home = s.server.calendar("home")
+            home.put("h.ics", event("h", "Home", "20260311"))
+            s.run()
+            // A trustworthy list without it: first seen missing now.
+            s.server.hidden += home.href
+            s.run()
+            assertEquals(1L, s.missingCount(home))
+            // It shows up again, but in a list that is not believed (home missing): removeMissing does not run.
+            s.server.hidden.clear()
+            s.server.homeIncluded = false
+            s.run()
+            s.server.homeIncluded = true
+            // More than a day later it is missing once more. A 404 of the upload phase has counted it before (count 1 then
+            // 2 by this list), but the span restarts with this miss: one miss is not enough.
+            s.clock.advance(Duration.ofHours(25))
+            while (s.missingCount(home) < 1L) s.db.calendarQueries.incrementMissingCount(s.calendarId(home).value)
+            s.server.hidden += home.href
+            s.run()
+
+            assertTrue(s.exists(home), "the span of 24 hours starts with this miss")
+            assertEquals(2L, s.missingCount(home))
+
+            s.clock.advance(Duration.ofHours(25))
+            s.run()
+            assertFalse(s.exists(home))
+        }
+    }
+
+    @Test
     fun `7-5 a removed calendar with waiting changes leaves a notice with the number`() = runTest {
         withSync { s ->
             val home = s.server.calendar("home")

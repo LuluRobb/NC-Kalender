@@ -44,6 +44,8 @@ class SyncUploadTest {
 
     private fun SyncEnv.putCalls(): List<String> = server.calls.filter { it.startsWith("put:") }.map { it.removePrefix("put:") }
 
+    private fun SyncEnv.calendarRowExists(): Boolean = db.calendarQueries.selectCalendarByHref(work.href).executeAsOneOrNull() != null
+
     private fun SyncEnv.notices() = db.noticeQueries.selectOpenNotices().executeAsList()
 
     private fun SyncEnv.attempts(id: ObjectId): Long = db.pendingOpQueries.selectOpOfObject(id.value).executeAsOne().attempts
@@ -464,6 +466,31 @@ class SyncUploadTest {
             assertNull(s.local("a.ics"))
             assertEquals(0, s.server.callCount("delete"))
             assertEquals(0, s.notices().size)
+        }
+    }
+
+    @Test
+    fun `M4 a calendar deleted on the server next to another one - the tombstone goes, the calendar row waits for its 24 hours`() = runTest {
+        withUploadSync { s ->
+            s.tombstoneWithoutEtag()
+            // Another calendar keeps the listing plausible and not empty, so the list phase counts the missing one itself.
+            s.server.calendar("other")
+            s.server.calendarList.remove(s.work.href)
+
+            s.run()
+
+            assertEquals(0L, s.occ.env.count("pending_op"), "listed missing and REPORT 404 - nothing is left to delete")
+            assertNull(s.local("a.ics"))
+            assertEquals(0, s.server.callCount("delete"))
+            assertTrue(s.calendarRowExists(), "the calendar row is not removed in the first run")
+
+            // A second miss counts, but the upload phase has not shortened the span: still not removed within 24 hours.
+            s.run()
+            assertTrue(s.calendarRowExists(), "the span of 24 hours is not shortened")
+
+            s.clock.advance(java.time.Duration.ofHours(25))
+            s.run()
+            assertFalse(s.calendarRowExists())
         }
     }
 

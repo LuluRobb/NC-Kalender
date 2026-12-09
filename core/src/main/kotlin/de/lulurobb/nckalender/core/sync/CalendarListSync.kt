@@ -107,6 +107,10 @@ internal class CalendarListSync(
         }
         // M7: only a plausible list that is not empty while calendars exist locally may count a calendar as missing, and a
         // list from which most calendars vanish at once is not believed (m14).
+        // A calendar that is listed again starts its 24 hour span afresh, whatever kind of listing this was: removeMissing does
+        // not run for a refresh without counting or for a list that is not trusted, and a stale first-missing time would
+        // shorten the span of a later miss.
+        for (local in localBefore) if (local.href in remote) firstMissing.remove(local.id)
         val vanished = localBefore.count { it.href !in remote }
         val mass = vanished >= 2 && vanished * 2 > localBefore.size
         val trustworthy = plausible && !mass && (remote.isNotEmpty() || localBefore.isEmpty())
