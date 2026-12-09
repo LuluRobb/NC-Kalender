@@ -23,7 +23,6 @@
 
     <!-- Detail (TN-02, TN-03, DESIGN 5.8 points 4 and 6, 6.9) -->
     <string name="att_detail_title">Teilnehmer</string>
-    <string name="att_organizer">Organisator</string>
     <string name="att_organizer_name">%1$s · Organisator</string>
     <string name="att_you">%1$s (du)</string>
     <string name="att_status_accepted">Zugesagt</string>

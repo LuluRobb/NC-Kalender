@@ -160,9 +160,8 @@
     <string name="update_downloading">Downloading version %1$s ... %2$d %%</string>
     <string name="update_downloading_cd">Download progress</string>
     <string name="update_permission_title">Permission needed</string>
-    <string name="update_permission_text">To install, NC Kalender needs the permission \"Install unknown apps\" once.</string>
+    <string name="update_permission_text">To install, NC Kalender needs the permission \"Install unknown apps\" once. The update then continues by itself.</string>
     <string name="update_permission_open">Open setting</string>
-    <string name="update_installing_title">Installing</string>
     <string name="update_installing_text">Version %1$s is being installed. Android will now ask for your confirmation.</string>
     <string name="update_failed_unchanged">The installed version is unchanged.</string>
     <string name="update_failed_offline">No connection to GitHub.</string>

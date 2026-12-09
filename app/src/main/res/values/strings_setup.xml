@@ -28,7 +28,7 @@
     <string name="setup_waiting_status">Warte auf Bestätigung ...</string>
     <string name="setup_waiting_reopen">Anmeldeseite noch einmal öffnen</string>
     <string name="setup_waiting_cancel">Abbrechen</string>
-    <string name="setup_waiting_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
+    <string name="setup_waiting_unreachable">Server nicht erreichbar (Heimnetz oder VPN?). Die App versucht es weiter.</string>
     <string name="setup_browser_failed">Die Anmeldeseite konnte nicht geöffnet werden. Auf dem Gerät fehlt ein Browser.</string>
 
     <!-- Error texts, one per SetupError (KO-05, SE-01) -->
@@ -57,7 +57,7 @@
     <!-- Permissions "Fast geschafft" (ER-07, DESIGN 5.12) -->
     <string name="perm_title">Fast geschafft</string>
     <string name="perm_intro">Für pünktliche Erinnerungen braucht die App zwei Berechtigungen.</string>
-    <string name="perm_intro_user">Angemeldet als %1$s. Zwei Berechtigungen für pünktliche Erinnerungen:</string>
+    <string name="perm_intro_user">Angemeldet als %1$s. Zwei Berechtigungen für pünktliche Erinnerungen.</string>
     <string name="perm_notifications_title">Benachrichtigungen</string>
     <string name="perm_notifications_text">Damit Erinnerungen angezeigt werden können.</string>
     <string name="perm_alarms_title">Genaue Alarme</string>

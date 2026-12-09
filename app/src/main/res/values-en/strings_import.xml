@@ -22,8 +22,8 @@
         <item quantity="other">%d events will be updated</item>
     </plurals>
     <plurals name="import_count_older">
-        <item quantity="one">%d event skipped (existing one is newer)</item>
-        <item quantity="other">%d events skipped (existing ones are newer)</item>
+        <item quantity="one">%d event will be skipped (existing one is newer)</item>
+        <item quantity="other">%d events will be skipped (existing ones are newer)</item>
     </plurals>
     <plurals name="import_count_tasks">
         <item quantity="one">%d task in the file will be skipped</item>

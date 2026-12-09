@@ -127,7 +127,7 @@
     <string name="form_pill_time">%1$s, time: %2$s</string>
     <string name="form_error_end_before_start">The end is before the start.</string>
     <string name="form_error_end_not_after_start">The end must be after the start.</string>
-    <string name="form_dates_locked">The date cannot be changed for all events of this recurrence.</string>
+    <string name="form_dates_locked">The date cannot be changed for all events of this recurrence. Possible: only this event or a new recurrence.</string>
     <string name="form_recurrence">Repeat</string>
     <string name="form_recurrence_custom">Custom</string>
     <string name="form_recurrence_custom_note">Rule from another app - stays unchanged.</string>

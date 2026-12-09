@@ -3,7 +3,7 @@
 <resources>
     <!-- A logout or wipe could not be finished; the local data must be removed before the app can go on. -->
     <string name="start_teardown_title">Abmelden nicht abgeschlossen</string>
-    <string name="start_teardown_text">Nicht alle Daten konnten gelöscht werden. Bitte erneut versuchen.</string>
+    <string name="start_teardown_text">Nicht alle Daten konnten gelöscht werden.</string>
     <string name="start_teardown_retry">Erneut versuchen</string>
 
     <!-- The start-up failed (the local calendar data could not be opened). -->

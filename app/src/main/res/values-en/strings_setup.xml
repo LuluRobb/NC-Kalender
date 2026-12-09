@@ -24,7 +24,7 @@
     <string name="setup_waiting_status">Waiting for confirmation ...</string>
     <string name="setup_waiting_reopen">Open the sign-in page again</string>
     <string name="setup_waiting_cancel">Cancel</string>
-    <string name="setup_waiting_unreachable">Server not reachable (home network or VPN?).</string>
+    <string name="setup_waiting_unreachable">Server not reachable (home network or VPN?). The app keeps trying.</string>
     <string name="setup_browser_failed">The sign-in page could not be opened. This device has no browser.</string>
 
     <string name="setup_error_empty_address">Please enter a server address.</string>
@@ -50,7 +50,7 @@
 
     <string name="perm_title">Almost done</string>
     <string name="perm_intro">For reminders on time, the app needs two permissions.</string>
-    <string name="perm_intro_user">Signed in as %1$s. Two permissions for on-time reminders:</string>
+    <string name="perm_intro_user">Signed in as %1$s. Two permissions for on-time reminders.</string>
     <string name="perm_notifications_title">Notifications</string>
     <string name="perm_notifications_text">So that reminders can be shown.</string>
     <string name="perm_alarms_title">Exact alarms</string>

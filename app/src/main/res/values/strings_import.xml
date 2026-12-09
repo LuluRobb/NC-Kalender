@@ -24,8 +24,8 @@
         <item quantity="other">%d Termine werden aktualisiert</item>
     </plurals>
     <plurals name="import_count_older">
-        <item quantity="one">%d Termin übersprungen (vorhandener ist neuer)</item>
-        <item quantity="other">%d Termine übersprungen (vorhandene sind neuer)</item>
+        <item quantity="one">%d Termin wird übersprungen (vorhandener ist neuer)</item>
+        <item quantity="other">%d Termine werden übersprungen (vorhandene sind neuer)</item>
     </plurals>
     <plurals name="import_count_tasks">
         <item quantity="one">%d Aufgabe in der Datei wird übersprungen</item>

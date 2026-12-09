@@ -167,9 +167,8 @@
     <string name="update_downloading">Version %1$s wird heruntergeladen ... %2$d %%</string>
     <string name="update_downloading_cd">Download-Fortschritt</string>
     <string name="update_permission_title">Erlaubnis nötig</string>
-    <string name="update_permission_text">Für die Installation braucht NC Kalender einmalig die Erlaubnis \"Unbekannte Apps installieren\".</string>
+    <string name="update_permission_text">Für die Installation braucht NC Kalender einmalig die Erlaubnis \"Unbekannte Apps installieren\". Danach geht das Update von allein weiter.</string>
     <string name="update_permission_open">Einstellung öffnen</string>
-    <string name="update_installing_title">Installieren</string>
     <string name="update_installing_text">Version %1$s wird installiert. Android fragt jetzt nach deiner Bestätigung.</string>
     <string name="update_failed_unchanged">Die installierte Version ist unverändert.</string>
     <string name="update_failed_offline">Keine Verbindung zu GitHub.</string>

@@ -133,7 +133,7 @@
     <string name="form_pill_time">%1$s, Uhrzeit: %2$s</string>
     <string name="form_error_end_before_start">Das Ende liegt vor dem Beginn.</string>
     <string name="form_error_end_not_after_start">Das Ende muss nach dem Beginn liegen.</string>
-    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern.</string>
+    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern. Möglich: nur dieser Termin oder eine neue Wiederholung.</string>
     <string name="form_recurrence">Wiederholung</string>
     <string name="form_recurrence_custom">Benutzerdefiniert</string>
     <string name="form_recurrence_custom_note">Regel aus einer anderen App - bleibt unverändert.</string>

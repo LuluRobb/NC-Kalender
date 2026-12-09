@@ -27,7 +27,7 @@
 
     <!-- Delete (KA-05, DESIGN 6.3) -->
     <string name="caldelete_title">Kalender löschen?</string>
-    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen er geteilt ist.</string>
+    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen der Kalender geteilt ist.</string>
     <plurals name="caldelete_pending">
         <item quantity="one">%1$d nicht hochgeladene Änderung geht verloren.</item>
         <item quantity="other">%1$d nicht hochgeladene Änderungen gehen verloren.</item>

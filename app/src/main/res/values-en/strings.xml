@@ -16,9 +16,7 @@
     <string name="cd_menu">Menu</string>
     <string name="cd_back">Back</string>
     <string name="cd_close">Close</string>
-    <string name="cd_more">More actions</string>
     <string name="cd_add">Create event</string>
-    <string name="cd_remove">Remove</string>
     <string name="cd_edit">Edit</string>
     <string name="drawer_pane_title">Calendars and account</string>
 

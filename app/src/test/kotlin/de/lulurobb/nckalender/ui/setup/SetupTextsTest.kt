@@ -67,7 +67,10 @@ class SetupTextsTest {
     fun `an unreachable server says the KO-05 sentence`() {
         val expected = "Server nicht erreichbar (Heimnetz oder VPN?)."
         assertEquals(expected, text(SetupError.UNREACHABLE.messageRes(false)))
-        assertTrue(text(R.string.setup_waiting_unreachable).startsWith(expected))
+        // The waiting variant is the same sentence plus the note that the app keeps polling.
+        val waiting = text(R.string.setup_waiting_unreachable)
+        assertTrue(waiting.startsWith(expected))
+        assertTrue(waiting.length > expected.length && "versucht es weiter" in waiting, waiting)
     }
 
     @Test
