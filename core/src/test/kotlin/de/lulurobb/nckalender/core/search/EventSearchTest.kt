@@ -34,6 +34,16 @@ class EventSearchTest {
     }
 
     @Test
+    fun `a legacy colour override from older builds is ignored in the hits`() = runTest {
+        withOcc { occ ->
+            occ.server(event("c", "20260320", "Zahnarzt"))
+            occ.db.calendarQueries.updateCalendarColorOverride(0xFFD6336CL, occ.calendar.value)
+            val hit = EventSearch(occ.store, occ.reader).search("zahnarzt") { today }.first().hits.single()
+            assertEquals(0xFF3366CC.toInt(), hit.color)
+        }
+    }
+
+    @Test
     fun `SU-01 past events are found and the first upcoming hit is marked`() = runTest {
         withOcc { occ ->
             occ.server(event("p", "20251201", "Treffen alt"))

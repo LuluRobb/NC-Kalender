@@ -9,9 +9,6 @@
     <!-- Calendar settings (KA-08, DESIGN 6.1) -->
     <string name="calsettings_name">Name</string>
     <string name="calsettings_color">Farbe</string>
-    <string name="calsettings_color_reset">Zurücksetzen</string>
-    <string name="calsettings_color_reset_cd">Ursprüngliche Farbe wiederherstellen</string>
-    <string name="calsettings_color_to_server">Farbe auch auf dem Server ändern</string>
     <string name="calsettings_visible">Anzeigen</string>
     <string name="calsettings_notify">Bei Änderungen durch andere benachrichtigen</string>
     <string name="calsettings_shared_by">Geteilt von %1$s</string>

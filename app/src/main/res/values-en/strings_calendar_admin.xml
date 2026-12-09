@@ -7,9 +7,6 @@
 
     <string name="calsettings_name">Name</string>
     <string name="calsettings_color">Color</string>
-    <string name="calsettings_color_reset">Reset</string>
-    <string name="calsettings_color_reset_cd">Restore original color</string>
-    <string name="calsettings_color_to_server">Also change the color on the server</string>
     <string name="calsettings_visible">Show</string>
     <string name="calsettings_notify">Notify when others make changes</string>
     <string name="calsettings_shared_by">Shared by %1$s</string>

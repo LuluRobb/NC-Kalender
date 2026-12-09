@@ -62,7 +62,7 @@ internal object SharingScenarios {
     /** A subscription with an address (FR-04). */
     val holidays = CalendarInfo(
         id = CalendarId(7), displayName = "Schulferien Niedersachsen", color = CalendarPalette.colorAt(6), serverColor = CalendarPalette.colorAt(6),
-        colorOverride = null, kind = CalendarKind.SUBSCRIPTION, shareKind = ShareKind.NONE, ownerName = null,
+        kind = CalendarKind.SUBSCRIPTION, shareKind = ShareKind.NONE, ownerName = null,
         rights = CalendarRights(canCreate = false, canModify = false, canDelete = false), components = setOf(ComponentType.VEVENT),
         hidden = false, order = 7, isServerDefault = false, subscriptionSource = "https://ics.example.org/ferien/niedersachsen.ics",
         lastSyncedAt = java.time.Instant.parse("2026-12-09T13:05:00Z"),

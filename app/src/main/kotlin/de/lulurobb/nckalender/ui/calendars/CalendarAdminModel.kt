@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.colorChangeable
 import de.lulurobb.nckalender.model.SubscriptionAddress
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppPlatform
@@ -28,18 +29,19 @@ import kotlinx.coroutines.launch
 /**
  * What the calendar settings screen shows for one calendar (KA-08, DESIGN 6.1).
  *
- * @property own an own calendar the user may manage: name field, the switch "Farbe auch auf dem Server ändern",
- *   "Freigaben", delete.
- *   Shared and group calendars ([own] false) show the name as text with owner and rights, colour and visibility only.
- * @property system an own calendar without any write right (contact birthdays, app calendars such as Deck): colour and
- *   visibility only, nothing that needs the server (S2-3 review, S2-5 review m4).
- * @property color the effective colour (ARGB); [hasColorOverride] true when it was set on this device only (KA-03).
+ * @property own an own calendar the user may manage: name field, colour, "Freigaben", delete.
+ *   Shared and group calendars ([own] false) show the name as text with owner and rights, and visibility.
+ * @property system an own calendar without any write right (contact birthdays, app calendars such as Deck): visibility
+ *   only, nothing that needs the server (S2-3 review, S2-5 review m4).
+ * @property color the effective colour (ARGB): the colour the server gives, or the palette colour if it gives none.
+ * @property canChangeColor the colour can be changed here (it is then written to the server); the "Farbe" section is only
+ *   shown if this is true ([colorChangeable]).
  */
 data class CalendarSettingsState(
     val id: CalendarId,
     val name: String,
     val color: Int,
-    val hasColorOverride: Boolean,
+    val canChangeColor: Boolean,
     val hidden: Boolean,
     val own: Boolean,
     val readOnly: Boolean,
@@ -61,7 +63,7 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     id = info.id,
     name = info.displayName,
     color = info.color,
-    hasColorOverride = info.colorOverride != null,
+    canChangeColor = info.colorChangeable,
     hidden = info.hidden,
     own = info.kind == CalendarKind.OWN && !info.rights.readOnly,
     readOnly = info.rights.readOnly,
@@ -73,9 +75,6 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     lastUpdated = info.lastSyncedAt,
     cacheUnavailable = info.kind == CalendarKind.SUBSCRIPTION && !info.syncEnabled,
 )
-
-/** A colour change: [color] null removes the device colour; [server] true sends it to the server. */
-private data class ColorOp(val id: CalendarId, val color: Int?, val server: Boolean)
 
 /** A question or message of the calendar management that needs a dialog. */
 sealed interface CalendarPrompt {
@@ -92,8 +91,9 @@ sealed interface CalendarPrompt {
 /**
  * State holder of calendar management (KA-04 to KA-08): the settings screen, "Neuer Kalender" and the delete question.
  * Actions that need the server run one at a time ([busy]); while one runs, further ones are ignored. A result other than
- * DONE shows a dialog and changes nothing (KA-06: never queued). Device-local changes (visibility, colour) go straight to
- * the platform and work offline.
+ * DONE shows a dialog and changes nothing (KA-06: never queued). Only the visibility and the notification switch are
+ * device-local now (they go straight to the platform and work offline); the calendar colour is always the server colour,
+ * a change is sent to the server (KA-03, KA-08).
  *
  * After "Anlegen" succeeded the dialog closes with "Kalender angelegt"; after a delete the settings screen closes with
  * "Kalender gelöscht". [showPrompt] shows a [CalendarPrompt]; the default puts it into the controller as a dialog
@@ -116,16 +116,14 @@ class CalendarAdminModel(
     /**
      * The colour the user picked last per calendar while it is still on its way (to the server or into the calendars
      * flow). The settings screen shows it as the selected circle at once, so the ring does not wait for the round trip
-     * (and does not jump back on a failure, where the colour stays on the device instead). It stays until the calendars
-     * flow shows the colour. A calendar without an entry shows its real colour.
+     * (a failure removes it again, and the real colour shows). It stays until the calendars flow shows the colour.
+     * A calendar without an entry shows its real colour.
      */
     val pendingColors: StateFlow<Map<CalendarId, Int>> = pendingColorsFlow.asStateFlow()
 
     /** The colour change per calendar that waits while a server action runs; applied when it is over (latest wins). */
-    private val queuedColors = LinkedHashMap<CalendarId, ColorOp>()
+    private val queuedColors = LinkedHashMap<CalendarId, Int>()
 
-    /** The latest colour change per calendar that is not settled yet (absent when the screen shows the real state). */
-    private val latestColors = HashMap<CalendarId, ColorOp>()
     private val settleJobs = HashMap<CalendarId, Job>()
 
     /** Shows a prompt; replaced in tests. */
@@ -145,7 +143,7 @@ class CalendarAdminModel(
         return CalendarPalette.COLORS.firstOrNull { (it and RGB) !in used } ?: CalendarPalette.COLORS.first()
     }
 
-    // ---- device local (KA-02, KA-03) ----
+    // ---- device local (KA-02) ----
 
     fun setVisible(id: CalendarId, visible: Boolean) = platform.setCalendarHidden(id, !visible)
 
@@ -156,58 +154,36 @@ class CalendarAdminModel(
     fun setNotifyChanges(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
 
     /**
-     * KA-03, KA-08: a colour was picked in the calendar settings. With [alsoOnServer] on an own calendar the colour goes
-     * to the server (the platform drops the device colour on success). If that does not work (offline, refused) the
-     * colour is kept on the device as a fallback and the KA-06 prompt says why. Without [alsoOnServer], or on any
-     * other calendar (shared, system, subscription), only the device colour is set.
+     * KA-03, KA-08: a colour was picked in the calendar settings (a preset or a custom colour). It goes to the server
+     * ([AppPlatform.setCalendarServerColor]); the shown colour follows when the server has taken it. Where the colour
+     * cannot be changed ([CalendarSettingsState.canChangeColor]) nothing happens. If the server does not take it (offline,
+     * refused, failed) the KA-06 prompt says why, the pending colour goes away and the real colour shows again.
      *
-     * All colour changes (server pick, device pick, [resetLocalColor], [pushColorToServer]) run one at a time behind the
-     * busy flag. Per calendar there is one waiting change: while a server action runs, a new choice for the same calendar
-     * replaces it and is applied when the action is over, so a device colour is never lost to a server call that finishes
-     * later. The device colour is deliberately not written before a server call: the two writes would race. Picking the
-     * colour that is already shown does nothing.
+     * Colour changes run one at a time behind the busy flag. Per calendar there is one waiting change: while a server
+     * action runs, a new choice for the same calendar replaces it and is sent when the action is over (the latest wins).
+     * Picking the colour that is already shown (or already on its way) does nothing.
      */
-    fun pickColor(id: CalendarId, color: Int, alsoOnServer: Boolean) {
+    fun pickColor(id: CalendarId, color: Int) {
         val current = current(id) ?: return
-        val server = alsoOnServer && current.own
-        val wanted = if (id in pendingColorsFlow.value) latestColors[id] else null
-        if (wanted != null) {
-            if (wanted.server == server && wanted.color != null && sameRgb(wanted.color, color)) return
-        } else if (sameRgb(current.color, color) && (!server || !current.hasColorOverride)) {
-            return
-        }
-        submitColor(ColorOp(id, color, server))
-    }
-
-    /** "Ursprüngliche Farbe wiederherstellen": removes the colour of this device (same queue as a pick). */
-    fun resetLocalColor(id: CalendarId) {
-        if (current(id) == null) return
-        submitColor(ColorOp(id, null, server = false))
+        if (!current.canChangeColor) return
+        if (sameRgb(pendingColorsFlow.value[id] ?: current.color, color)) return
+        submitColor(id, color)
     }
 
     /** Takes a colour change: now if nothing runs, else as the one waiting for its calendar (the latest wins). */
-    private fun submitColor(op: ColorOp) {
-        settleJobs.remove(op.id)?.cancel()
-        latestColors[op.id] = op
-        setPending(op.id, pendingOf(op))
-        if (op.server) {
-            if (busyFlag.compareAndSet(expect = false, update = true)) sendServerColor(op) else queuedColors[op.id] = op
-        } else if (busyFlag.value) {
-            queuedColors[op.id] = op
-        } else {
-            platform.setCalendarColor(op.id, op.color)
-            settle(op)
-        }
+    private fun submitColor(id: CalendarId, color: Int) {
+        settleJobs.remove(id)?.cancel()
+        setPending(id, color)
+        if (busyFlag.compareAndSet(expect = false, update = true)) sendColor(id, color) else queuedColors[id] = color
     }
 
-    private fun sendServerColor(op: ColorOp) {
+    private fun sendColor(id: CalendarId, color: Int) {
         scope.launch {
             val result = try {
-                platform.setCalendarServerColor(op.id, requireNotNull(op.color) and RGB)
+                platform.setCalendarServerColor(id, color and RGB)
             } catch (e: CancellationException) {
                 busyFlag.value = false
                 queuedColors.clear()
-                latestColors.clear()
                 settleJobs.values.forEach { it.cancel() }
                 settleJobs.clear()
                 pendingColorsFlow.value = emptyMap()
@@ -217,96 +193,75 @@ class CalendarAdminModel(
             }
             busyFlag.value = false
             try {
-                afterServerColor(op, result)
+                afterColor(id, color, result)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // A platform write failed after the call: do not leave the colour of this calendar pending.
-                clearPending(op.id)
+                clearPending(id)
             } finally {
                 drainQueuedColors()
             }
         }
     }
 
-    /** What follows a finished server colour call: the next change of that calendar, or the fallback on a failure. */
-    private fun afterServerColor(op: ColorOp, result: CalendarActionResult) {
-        // Only a change for the calendar of this call can follow it directly; the others are drained afterwards.
-        val queued = queuedColors.remove(op.id)
-        val next = queued?.takeIf { current(it.id) != null }
+    /** What follows a finished colour call: the next change of that calendar, or the prompt on a failure. */
+    private fun afterColor(id: CalendarId, color: Int, result: CalendarActionResult) {
         if (result == CalendarActionResult.DONE) {
-            if (next != null) {
-                submitColor(next)
-            } else if (queued != null) {
-                // The waiting change was for a calendar that is gone: nothing is pending for it any more.
-                clearPending(queued.id)
-            } else {
-                settle(op)
+            // Only a change for the calendar of this call can follow it directly; the others are drained afterwards.
+            val next = queuedColors.remove(id)
+            when {
+                next == null -> settle(id, color)
+                sameRgb(next, color) -> settle(id, color)
+                current(id)?.canChangeColor == true -> submitColor(id, next)
+                else -> clearPending(id)
             }
         } else {
-            // Fallback: keep the latest choice on this device, tell why the server did not get it.
-            val keep = (next ?: op).copy(server = false)
-            try {
-                if (current(keep.id) != null) {
-                    platform.setCalendarColor(keep.id, keep.color)
-                    latestColors[keep.id] = keep
-                    settle(keep)
-                } else {
-                    clearPending(keep.id)
-                }
-            } finally {
-                showPrompt(CalendarPrompt.Failed(result))
-            }
+            // Nothing of the waiting changes is sent after a failure: the user sees the prompt and the real colours.
+            val dropped = queuedColors.keys.toList()
+            queuedColors.clear()
+            clearPending(id)
+            dropped.forEach(::clearPending)
+            showPrompt(CalendarPrompt.Failed(result))
         }
     }
 
     /** Applies the colour changes that waited while another action ran, once that action is over. */
     private fun drainQueuedColors() {
         if (queuedColors.isEmpty()) return
-        val ops = queuedColors.values.toList()
+        val waiting = queuedColors.entries.map { it.key to it.value }
         queuedColors.clear()
-        for (op in ops) {
+        for ((id, color) in waiting) {
             try {
-                if (current(op.id) == null) clearPending(op.id) else submitColor(op)
+                if (current(id)?.canChangeColor != true) clearPending(id) else submitColor(id, color)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // One change must not strand the others: drop its pending state and go on.
-                clearPending(op.id)
+                clearPending(id)
             }
         }
     }
-
-    /** The colour the screen should show for [op] until the real state has caught up; null if it is not known. */
-    private fun pendingOf(op: ColorOp): Int? = op.color ?: platform.calendars.value.firstOrNull { it.id == op.id }?.serverColor
 
     /**
      * The platform writes arrive asynchronously (a database write, then the calendars flow). The pending colour stays until
      * the calendars show it (or a short timeout, if they never do), so the ring does not flash back to the old colour.
      */
-    private fun settle(op: ColorOp) {
-        val target = pendingOf(op)
-        if (target == null) {
-            clearPending(op.id)
-            return
-        }
+    private fun settle(id: CalendarId, target: Int) {
         // Lazy: the entry exists before the job can run and remove itself.
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 withTimeoutOrNull(SETTLE_TIMEOUT_MILLIS) {
                     platform.calendars.first { list ->
-                        list.firstOrNull { it.id == op.id }?.let { sameRgb(it.color, target) } ?: true
+                        list.firstOrNull { it.id == id }?.let { sameRgb(it.color, target) } ?: true
                     }
                 }
-                if (pendingColorsFlow.value[op.id] == target) {
-                    setPending(op.id, null)
-                    latestColors.remove(op.id)
-                }
+                if (pendingColorsFlow.value[id] == target) setPending(id, null)
             } finally {
-                settleJobs.remove(op.id, coroutineContext[Job])
+                settleJobs.remove(id, coroutineContext[Job])
             }
         }
-        settleJobs[op.id] = job
+        settleJobs[id] = job
         job.start()
     }
 
@@ -317,7 +272,6 @@ class CalendarAdminModel(
     private fun clearPending(id: CalendarId) {
         settleJobs.remove(id)?.cancel()
         setPending(id, null)
-        latestColors.remove(id)
     }
 
     private fun sameRgb(a: Int, b: Int): Boolean = (a and RGB) == (b and RGB)
@@ -368,14 +322,6 @@ class CalendarAdminModel(
         val current = current(id) ?: return
         if (!current.own || clean.isEmpty() || clean == current.name) return
         runAction({ platform.renameCalendar(id, clean) })
-    }
-
-    /** KA-08: the switch "Farbe auch auf dem Server ändern" was turned on: sends the colour shown now (also one still on its way). */
-    fun pushColorToServer(id: CalendarId) {
-        val current = current(id) ?: return
-        if (!current.own) return
-        val shown = pendingColorsFlow.value[id] ?: current.color
-        submitColor(ColorOp(id, shown, server = true))
     }
 
     /** KA-05: "Kalender löschen" asks first, with the name and the changes that would be lost. */

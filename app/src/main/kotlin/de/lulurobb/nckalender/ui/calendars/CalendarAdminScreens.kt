@@ -61,7 +61,6 @@ import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcSwitchRow
-import de.lulurobb.nckalender.ui.components.NcTextButton
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
@@ -125,9 +124,7 @@ fun CalendarSettingsRoute(
         pendingColor = pending[id],
         onBack = controller::popScreen,
         onRename = { model.rename(id, it) },
-        onColor = { color, alsoOnServer -> model.pickColor(id, color, alsoOnServer) },
-        onResetColor = { model.resetLocalColor(id) },
-        onPushColor = { model.pushColorToServer(id) },
+        onColor = { model.pickColor(id, it) },
         onVisible = { model.setVisible(id, it) },
         onDelete = { model.requestDelete(id) },
         slots = effective,
@@ -138,15 +135,16 @@ fun CalendarSettingsRoute(
 /**
  * The calendar settings (KA-08, DESIGN 6.1), a view screen with the calendar name as large title.
  *
- * - Own calendar: field "Name" (saved when the field is left, KA-04; Done on the keyboard leaves it), "Farbe" (KA-03)
- *   with the switch "Farbe auch auf dem Server ändern" (on every time the screen opens: a pick goes to the server, off:
- *   only on this device), "Anzeigen" (KA-02), the [CalendarSettingsSlots.shares] slot and the footer "Kalender löschen"
+ * - Own calendar: field "Name" (saved when the field is left, KA-04; Done on the keyboard leaves it), "Farbe" (KA-03; a
+ *   pick goes to the server), "Anzeigen" (KA-02), the [CalendarSettingsSlots.shares] slot and the footer "Kalender löschen"
  *   (KA-05).
- * - Shared or group calendar: owner and rights as text, colour, "Anzeigen" and the [CalendarSettingsSlots.notifications]
- *   slot. No rename, no delete.
+ * - Shared or group calendar: owner and rights as text, "Anzeigen" and the [CalendarSettingsSlots.notifications] slot.
+ *   No rename, no delete.
+ * - The section "Farbe" only shows where the colour can be changed ([CalendarSettingsState.canChangeColor]); the colour is
+ *   always the server colour, so where it cannot be changed there is nothing to show.
  * - [busy]: a server action runs ("Wird gespeichert …"); the server actions are disabled meanwhile.
  * - [pendingColor]: a colour on its way to the server, shown as the selected circle until the answer is there.
- * - [onColor] gets the picked colour and whether it should also go to the server.
+ * - [onColor] gets the picked colour (a preset or a custom one); it goes to the server.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -155,9 +153,7 @@ fun CalendarSettingsScreen(
     busy: Boolean,
     onBack: () -> Unit,
     onRename: (String) -> Unit,
-    onColor: (Int, Boolean) -> Unit,
-    onResetColor: () -> Unit,
-    onPushColor: () -> Unit,
+    onColor: (Int) -> Unit,
     onVisible: (Boolean) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -166,10 +162,6 @@ fun CalendarSettingsScreen(
     pendingColor: Int? = null,
 ) {
     val colors = NcTheme.colors
-    // The name of the button is its visible text; this is what a tap does (WCAG 2.5.3: the name contains the label).
-    val resetDescription = stringResource(R.string.calsettings_color_reset_cd)
-    // Not persisted beyond the screen: it starts on every time the screen opens (it survives rotation only).
-    var colorToServer by rememberSaveable(state.id.value) { mutableStateOf(true) }
     val footer: Dp = if (state.own || state.subscription) FOOTER_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Box(modifier.fillMaxSize()) {
         SettingsFrame(onBack, bottomBarHeight = footer) { padding ->
@@ -197,31 +189,10 @@ fun CalendarSettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                // A label above content that is no group (the circles) stands 16 from the edge like "Name" (DESIGN 4, 6.1).
-                NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
-                ColorChoice(pendingColor ?: state.color) { onColor(it, colorToServer && state.own) }
-                if (state.hasColorOverride) {
-                    // A small text button under the circles; the 12 dp inner padding puts the text at the 16 dp edge.
-                    NcTextButton(
-                        stringResource(R.string.calsettings_color_reset),
-                        onClick = onResetColor,
-                        modifier = Modifier.padding(start = 4.dp),
-                        onClickLabel = resetDescription,
-                        height = NcTheme.dimens.touchTarget,
-                    )
-                }
-                if (state.own) {
-                    NcGroup(Modifier.padding(top = 8.dp)) {
-                        NcSwitchRow(
-                            stringResource(R.string.calsettings_color_to_server),
-                            checked = colorToServer,
-                            onCheckedChange = {
-                                colorToServer = it
-                                // Turning it on while this device holds its own colour sends that colour now.
-                                if (it && state.hasColorOverride) onPushColor()
-                            },
-                        )
-                    }
+                if (state.canChangeColor) {
+                    // A label above content that is no group (the circles) stands 16 from the edge like "Name" (DESIGN 4, 6.1).
+                    NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
+                    ColorChoice(pendingColor ?: state.color, onColor)
                 }
                 NcGroup(Modifier.padding(top = 24.dp)) {
                     NcSwitchRow(stringResource(R.string.calsettings_visible), checked = !state.hidden, onCheckedChange = onVisible)

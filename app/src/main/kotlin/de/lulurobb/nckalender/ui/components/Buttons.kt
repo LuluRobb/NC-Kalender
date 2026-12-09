@@ -117,8 +117,7 @@ fun NcButton(
 
 /**
  * A text button (accent text, [destructive] danger text): dialog buttons and "Heute". [height] 40 by default (a
- * minimum, it grows with the font scale), 48 in the top bar; the hit area is at least 48 x 48. [onClickLabel] says what a
- * tap does for screen readers (the name stays the visible text).
+ * minimum, it grows with the font scale), 48 in the top bar; the hit area is at least 48 x 48.
  */
 @Composable
 fun NcTextButton(
@@ -130,7 +129,6 @@ fun NcTextButton(
     enabled: Boolean = true,
     height: Dp = NcTheme.dimens.button,
     horizontalPadding: Dp = 12.dp,
-    onClickLabel: String? = null,
 ) {
     Box(
         modifier = modifier
@@ -139,7 +137,7 @@ fun NcTextButton(
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(NcShapes.capsule)
             .ncFocusRing(NcShapes.capsule)
-            .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

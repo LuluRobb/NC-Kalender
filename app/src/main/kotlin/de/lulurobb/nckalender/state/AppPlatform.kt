@@ -147,9 +147,6 @@ interface AppPlatform {
 
     fun setCalendarHidden(id: CalendarId, hidden: Boolean)
 
-    /** [color] null removes the colour override of this device (KA-03). */
-    fun setCalendarColor(id: CalendarId, color: Int?)
-
     /**
      * Switches the change notifications of a shared or group calendar on or off on this device (ER-08, default off); the state is
      * [CalendarInfo.notifyChanges]. Maps to `CalendarRepository.setNotifyChanges`. Additive: the default does nothing.
@@ -164,7 +161,7 @@ interface AppPlatform {
     /** Renames an own calendar on the server (KA-04). Default FAILED. */
     suspend fun renameCalendar(id: CalendarId, name: String): CalendarActionResult = CalendarActionResult.FAILED
 
-    /** Sets the colour of an own calendar on the server and drops the device colour (KA-08). Default FAILED. */
+    /** Sets the colour of a calendar on the server (KA-03, KA-08); the shown colour is always the server colour. Default FAILED. */
     suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult = CalendarActionResult.FAILED
 
     /** Name and number of changes not uploaded yet, for the delete confirmation (KA-05); null if gone. Default null. */

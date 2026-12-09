@@ -351,7 +351,6 @@ class SyncDetailsModelTest {
         displayName = name,
         color = 0xFF0878BA.toInt(),
         serverColor = null,
-        colorOverride = null,
         kind = CalendarKind.OWN,
         shareKind = ShareKind.NONE,
         ownerName = null,

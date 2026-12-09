@@ -7,6 +7,7 @@ import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.CalendarRights
 import de.lulurobb.nckalender.model.ComponentType
+import de.lulurobb.nckalender.model.colorChangeable
 import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
@@ -535,12 +536,6 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         if (deferColorWrites) deferredColorWrites += write else write()
     }
 
-    override fun setCalendarColor(id: CalendarId, color: Int?) = colorWrite {
-        calendars.value = calendars.value.map {
-            if (it.id == id) it.copy(colorOverride = color, color = color ?: it.serverColor ?: it.color) else it
-        }
-    }
-
     override fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) {
         calendars.value = calendars.value.map { if (it.id == id && it.kind == CalendarKind.SHARED) it.copy(notifyChanges = enabled) else it }
     }
@@ -575,7 +570,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         val argb = color or OPAQUE
         calendars.value = list + CalendarInfo(
             id = CalendarId((list.maxOfOrNull { it.id.value } ?: 0L) + 1),
-            displayName = name.trim(), color = argb, serverColor = argb, colorOverride = null,
+            displayName = name.trim(), color = argb, serverColor = argb,
             kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
             rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
             components = setOf(ComponentType.VEVENT), hidden = false,
@@ -591,11 +586,11 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     }
 
     override suspend fun setCalendarServerColor(id: CalendarId, color: Int): CalendarActionResult {
-        if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
+        if (calendars.value.none { it.id == id && it.colorChangeable }) return CalendarActionResult.NO_PERMISSION
         return calendarAction("serverColor:${id.value}") {
             val argb = color or OPAQUE
             colorWrite {
-                calendars.value = calendars.value.map { if (it.id == id) it.copy(serverColor = argb, colorOverride = null, color = argb) else it }
+                calendars.value = calendars.value.map { if (it.id == id) it.copy(serverColor = argb, color = argb) else it }
             }
         }
     }
@@ -677,7 +672,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             val argb = color or OPAQUE
             calendars.value = list + CalendarInfo(
                 id = CalendarId((list.maxOfOrNull { it.id.value } ?: 0L) + 1),
-                displayName = name.trim(), color = argb, serverColor = argb, colorOverride = null,
+                displayName = name.trim(), color = argb, serverColor = argb,
                 kind = CalendarKind.SUBSCRIPTION, shareKind = ShareKind.NONE, ownerName = null,
                 rights = CalendarRights(canCreate = false, canModify = false, canDelete = false),
                 components = setOf(ComponentType.VEVENT), hidden = false,

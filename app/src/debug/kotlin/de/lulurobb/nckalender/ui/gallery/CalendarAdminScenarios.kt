@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.CalendarRights
+import de.lulurobb.nckalender.model.ShareKind
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.FakeAppPlatform
@@ -35,8 +38,8 @@ import kotlinx.coroutines.CompletableDeferred
 internal object CalendarAdminScenarios {
 
     val all: List<Scenario> = listOf(
-        Scenario("calendar-settings-own", "Kalenderverwaltung", "Kalender-Einstellungen: eigener Kalender mit Gerätefarbe (Zurücksetzen, Schalter Farbe auf dem Server)") {
-            AdminHost(prepare = { setCalendarColor(CalendarId(1), FakeData.calendarInfos[4].color) }) { _ ->
+        Scenario("calendar-settings-own", "Kalenderverwaltung", "Kalender-Einstellungen: eigener Kalender, Serverfarbe außerhalb der Palette (Kreis Eigene Farbe gewählt)") {
+            AdminHost(prepare = { setServerColorOf(CalendarId(1), CUSTOM_DEMO_COLOR) }) { _ ->
                 openCalendarSettings(CalendarId(1))
             }
         },
@@ -44,6 +47,20 @@ internal object CalendarAdminScenarios {
             AdminHost(prepare = { calendars.value = calendars.value.map { if (it.id == CalendarId(5)) it.copy(ownerName = "Ben Beispiel") else it } }) { _ ->
                 openCalendarSettings(CalendarId(5))
             }
+        },
+        Scenario("calendar-settings-system", "Kalenderverwaltung", "Kalender-Einstellungen: Systemkalender ohne Schreibrechte (kein Abschnitt Farbe)") {
+            AdminHost(prepare = {
+                calendars.value = calendars.value.map {
+                    if (it.id == CalendarId(5)) {
+                        it.copy(
+                            displayName = "Geburtstage", kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
+                            rights = CalendarRights(canCreate = false, canModify = false, canDelete = false),
+                        )
+                    } else {
+                        it
+                    }
+                }
+            }) { _ -> openCalendarSettings(CalendarId(5)) }
         },
         Scenario("calendar-new", "Kalenderverwaltung", "Neuer Kalender (Vollbilddialog)") {
             AdminHost { _ -> openNewCalendar() }
@@ -61,18 +78,23 @@ internal object CalendarAdminScenarios {
             }
         },
         Scenario("calendar-saving", "Kalenderverwaltung", "Kalender-Einstellungen: Änderung wird gespeichert") {
-            AdminHost(prepare = {
-                calendarActionGate = CompletableDeferred()
-                setCalendarColor(CalendarId(1), FakeData.calendarInfos[3].color)
-            }) { model ->
+            AdminHost(prepare = { calendarActionGate = CompletableDeferred() }) { model ->
                 openCalendarSettings(CalendarId(1))
-                model.pushColorToServer(CalendarId(1))
+                model.pickColor(CalendarId(1), FakeData.calendarInfos[3].color)
             }
         },
         Scenario("calendar-drawer-entry", "Kalenderverwaltung", "Seitenleiste mit \"Neuer Kalender\" (Stift öffnet die Einstellungen)") {
             AdminHost { _ -> openDrawer() }
         },
     )
+}
+
+/** A server colour that is not part of the palette (the circle "Eigene Farbe" is the selected one). */
+private const val CUSTOM_DEMO_COLOR: Int = 0xFFD6336C.toInt()
+
+/** The server gives calendar [id] the colour [argb] (the shown colour follows). */
+private fun FakeAppPlatform.setServerColorOf(id: CalendarId, argb: Int) {
+    calendars.value = calendars.value.map { if (it.id == id) it.copy(color = argb, serverColor = argb) else it }
 }
 
 /**

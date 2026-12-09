@@ -21,11 +21,9 @@ data class CalendarRights(val canCreate: Boolean, val canModify: Boolean, val ca
 data class CalendarInfo(
     val id: CalendarId,
     val displayName: String,
-    /** Effective ARGB: colorOverride ?: serverColor ?: palette color. */
+    /** Effective ARGB: the server colour, else the palette colour of the calendar (never a device colour). */
     val color: Int,
     val serverColor: Int?,
-    /** KA-03, this device only. */
-    val colorOverride: Int?,
     val kind: CalendarKind,
     /** KA-07. */
     val shareKind: ShareKind,
@@ -49,3 +47,18 @@ data class CalendarInfo(
      */
     val syncEnabled: Boolean = true,
 )
+
+/**
+ * True if the colour of a calendar can be changed from the app (KA-03). The colour is always the one the server gives; a
+ * change is a PROPPATCH of `calendar-color`. The Nextcloud server was checked (servercheck b2, b11, b12, b14):
+ * - an own calendar with write rights takes it;
+ * - a system calendar (own, without write rights, e.g. contact birthdays) is not changeable by decision;
+ * - a shared calendar and a subscription also take it for the user (the colour is per user there), but the app does not
+ *   use that yet, so they stay unchangeable for now.
+ */
+fun colorChangeable(kind: CalendarKind, rights: CalendarRights): Boolean =
+    kind == CalendarKind.OWN && !rights.readOnly
+
+/** True if the colour of this calendar can be changed from the app ([colorChangeable]). */
+val CalendarInfo.colorChangeable: Boolean
+    get() = colorChangeable(kind, rights)

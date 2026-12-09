@@ -233,7 +233,7 @@ class CalendarAdminServiceTest {
     }
 
     @Test
-    fun `KA-08 the server colour is sent and replaces the device colour`() = runTest {
+    fun `KA-08 the server colour is sent and clears a legacy device colour`() = runTest {
         withSync { s ->
             s.run()
             val a = s.admin()

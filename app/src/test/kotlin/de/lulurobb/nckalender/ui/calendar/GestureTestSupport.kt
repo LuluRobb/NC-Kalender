@@ -85,7 +85,6 @@ internal class GestureEnv(scope: TestScope, occurrences: List<Occurrence>, backg
             displayName = "Calendar $id",
             color = 0xFF2D6FD6.toInt(),
             serverColor = null,
-            colorOverride = null,
             kind = CalendarKind.OWN,
             shareKind = ShareKind.NONE,
             ownerName = null,

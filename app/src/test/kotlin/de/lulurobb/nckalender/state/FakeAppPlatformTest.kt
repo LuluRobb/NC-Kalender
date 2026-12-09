@@ -33,7 +33,7 @@ class FakeAppPlatformTest {
 
     private val calendar = CalendarInfo(
         id = CalendarId(1), displayName = "Persönlich", color = 0xFF2D6FD6.toInt(), serverColor = 0xFF2D6FD6.toInt(),
-        colorOverride = null, kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
+        kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
         rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
         components = setOf(ComponentType.VEVENT), hidden = false, order = 0, isServerDefault = true,
     )
@@ -62,10 +62,6 @@ class FakeAppPlatformTest {
         platform.calendars.value = listOf(calendar)
         platform.setCalendarHidden(CalendarId(1), true)
         assertTrue(platform.calendars.value.single().hidden)
-        platform.setCalendarColor(CalendarId(1), 0xFFD6336C.toInt())
-        assertEquals(0xFFD6336C.toInt(), platform.calendars.value.single().color)
-        platform.setCalendarColor(CalendarId(1), null)
-        assertEquals(calendar.serverColor, platform.calendars.value.single().color)
     }
 
     @Test

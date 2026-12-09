@@ -64,7 +64,6 @@ class DrawerRowInstrumentedTest {
                 displayName = name,
                 color = 0xFF2D6FD6.toInt(),
                 serverColor = 0xFF2D6FD6.toInt(),
-                colorOverride = null,
                 kind = kind,
                 shareKind = if (kind == CalendarKind.SHARED) ShareKind.USER else ShareKind.NONE,
                 ownerName = null,

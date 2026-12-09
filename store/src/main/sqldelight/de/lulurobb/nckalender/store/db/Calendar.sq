@@ -92,7 +92,7 @@ UPDATE calendar SET subscription_source = :source WHERE href = :href;
 updateCalendarNotifyChanges:
 UPDATE calendar SET notify_changes = :notifyChanges WHERE id = :id;
 
--- KA-03, NULL removes the override.
+-- Only for tests: they use it to simulate a row written by an older build. The app never writes or reads color_override any more.
 updateCalendarColorOverride:
 UPDATE calendar SET color_override = :colorOverride WHERE id = :id;
 

@@ -54,7 +54,6 @@ class EventSearch(
         val state: String,
         val recurring: Boolean,
         val invitation: Boolean,
-        val colorOverride: Long?,
         val serverColor: Long?,
         val canModify: Boolean,
         val hasOverride: Boolean,
@@ -87,10 +86,10 @@ class EventSearch(
         if (needle.length < SearchLogic.MIN_LENGTH) return flowOf(SearchResult.EMPTY)
         return store.database.occurrenceQueries
             .selectSearchObjects { id, calendarId, summary, location, description, firstStart, lastEnd, updatedAt, state, recurring,
-                                   invitation, colorOverride, serverColor, canModify, hasOverride ->
+                                   invitation, _, serverColor, canModify, hasOverride ->
                 Obj(
                     id, calendarId, Texts(summary, location, description), firstStart, lastEnd, updatedAt, state, recurring, invitation,
-                    colorOverride, serverColor, canModify, hasOverride != 0L,
+                    serverColor, canModify, hasOverride != 0L,
                 )
             }
             .asFlow().mapToList(store.ioDispatcher)
@@ -166,7 +165,7 @@ class EventSearch(
     }
 
     private fun colorOf(obj: Obj, eventColor: String?): Int =
-        occurrenceColor(eventColor, obj.colorOverride, obj.serverColor, obj.calendarId)
+        occurrenceColor(eventColor, obj.serverColor, obj.calendarId)
 
     private fun occurrence(obj: Obj, row: Row, texts: Texts): Occurrence =
         Occurrence(

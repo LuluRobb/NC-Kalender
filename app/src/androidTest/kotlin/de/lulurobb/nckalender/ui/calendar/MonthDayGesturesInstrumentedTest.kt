@@ -91,7 +91,7 @@ class MonthDayGesturesInstrumentedTest {
         platform = FakeAppPlatform(time)
         platform.calendars.value = listOf(
             CalendarInfo(
-                id = CalendarId(1), displayName = "Persönlich", color = 0xFF2D6FD6.toInt(), serverColor = null, colorOverride = null,
+                id = CalendarId(1), displayName = "Persönlich", color = 0xFF2D6FD6.toInt(), serverColor = null,
                 kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
                 rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
                 components = setOf(ComponentType.VEVENT), hidden = false, order = 0, isServerDefault = true,

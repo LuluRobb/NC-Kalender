@@ -172,7 +172,7 @@ class CalendarAdminService(
         }
     }
 
-    /** KA-08: sets the colour of an own calendar on the server ([colorRgb] 0xRRGGBB) and drops the device override. */
+    /** KA-08: sets the colour of an own calendar on the server ([colorRgb] 0xRRGGBB); a leftover device colour of an older build is cleared. */
     suspend fun setServerColor(id: CalendarId, colorRgb: Int): CalendarActionResult = act {
         val row = ownRow(id)
         val dav = connect().second

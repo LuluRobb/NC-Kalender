@@ -81,7 +81,7 @@ class SyncEngineCalendarsTest {
     }
 
     @Test
-    fun `KA-02 and KA-03 hidden and colour override survive the update, a hidden calendar keeps syncing`() = runTest {
+    fun `KA-02 hidden survives the update and sync leaves the legacy colour column alone, a hidden calendar keeps syncing`() = runTest {
         withSync { s ->
             s.work.put("a.ics", event("a", "Mine", "20260310"))
             s.run()
@@ -95,7 +95,8 @@ class SyncEngineCalendarsTest {
             val row = s.row()
             assertEquals("Work renamed", row.display_name)
             assertTrue(row.hidden)
-            assertEquals(0xFF112233L, row.color_override)
+            assertEquals(0xFF112233L, row.color_override, "the legacy column of older builds is left alone")
+            assertEquals(0xFF3366CC.toInt(), s.store.calendar(de.lulurobb.nckalender.model.CalendarId(row.id))!!.color, "the shown colour is the server colour")
             assertNotNull(s.local("b.ics"), "hidden calendars keep syncing")
             assertTrue(s.store.occurrences(march.first, march.second).isEmpty(), "but the views do not show them")
         }

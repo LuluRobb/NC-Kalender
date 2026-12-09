@@ -93,7 +93,7 @@ class CalendarGesturesInstrumentedTest {
         platform = FakeAppPlatform(time)
         platform.calendars.value = listOf(
             CalendarInfo(
-                id = CalendarId(1), displayName = "Persönlich", color = event.color, serverColor = null, colorOverride = null,
+                id = CalendarId(1), displayName = "Persönlich", color = event.color, serverColor = null,
                 kind = CalendarKind.OWN, shareKind = ShareKind.NONE, ownerName = null,
                 rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
                 components = setOf(ComponentType.VEVENT), hidden = false, order = 0, isServerDefault = true,

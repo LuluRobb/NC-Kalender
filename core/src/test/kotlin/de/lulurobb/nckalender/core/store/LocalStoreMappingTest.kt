@@ -72,19 +72,33 @@ class LocalStoreMappingTest {
     }
 
     @Test
-    fun `KA-03 the colour is the override, else the server colour, else the palette colour`() = withEnv { env ->
+    fun `KA-03 the colour is the server colour, else the palette colour`() = withEnv { env ->
         val withServer = CalendarId(env.db.addCalendar(href = "/cal/a/", serverColor = 0xFF123456))
         val withoutServer = CalendarId(env.db.addCalendar(href = "/cal/b/", serverColor = null))
         assertEquals(0xFF123456.toInt(), env.store.calendar(withServer)!!.color)
         assertEquals(0xFF123456.toInt(), env.store.calendar(withServer)!!.serverColor)
         assertEquals(CalendarPalette.colorFor(withoutServer.value), env.store.calendar(withoutServer)!!.color)
         assertNull(env.store.calendar(withoutServer)!!.serverColor)
+    }
 
-        env.db.calendarQueries.updateCalendarColorOverride(0xFFD6336CL, withServer.value)
-        val overridden = env.store.calendar(withServer)!!
-        assertEquals(0xFFD6336C.toInt(), overridden.color)
-        assertEquals(0xFFD6336C.toInt(), overridden.colorOverride)
-        assertEquals(0xFF123456.toInt(), overridden.serverColor)
+    @Test
+    fun `a legacy override from older builds is ignored`() = withEnv { env ->
+        val withServer = env.db.addCalendar(href = "/cal/a/", serverColor = 0xFF123456)
+        val withoutServer = env.db.addCalendar(href = "/cal/b/", serverColor = null)
+        env.db.calendarQueries.updateCalendarColorOverride(0xFFD6336CL, withServer)
+        env.db.calendarQueries.updateCalendarColorOverride(0xFFD6336CL, withoutServer)
+        // The calendar shows the server colour, or the palette colour without one.
+        assertEquals(0xFF123456.toInt(), env.store.calendar(CalendarId(withServer))!!.color)
+        assertEquals(CalendarPalette.colorFor(withoutServer), env.store.calendar(CalendarId(withoutServer))!!.color)
+        // So do its occurrences in a range.
+        val one = env.event(withServer, "e1")
+        val two = env.event(withoutServer, "e2")
+        val start = T0.toEpochMilli()
+        env.db.addOccurrence(one.value, withServer, start, start + HOUR_MS)
+        env.db.addOccurrence(two.value, withoutServer, start, start + HOUR_MS)
+        val colors = env.store.occurrences(rangeFrom, rangeTo).associate { it.ref.objectId to it.color }
+        assertEquals(0xFF123456.toInt(), colors[one])
+        assertEquals(CalendarPalette.colorFor(withoutServer), colors[two])
     }
 
     @Test

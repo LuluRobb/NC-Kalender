@@ -273,8 +273,6 @@ class NcPlatformAdapter(
 
     override fun setCalendarHidden(id: CalendarId, hidden: Boolean) = launchWhenReady { nc.calendars.setHidden(id, hidden) }
 
-    override fun setCalendarColor(id: CalendarId, color: Int?) = launchWhenReady { nc.calendars.setColorOverride(id, color) }
-
     override fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) = launchWhenReady { nc.calendars.setNotifyChanges(id, enabled) }
 
     // ---- calendar management (KA-04 to KA-06, KA-08) ----

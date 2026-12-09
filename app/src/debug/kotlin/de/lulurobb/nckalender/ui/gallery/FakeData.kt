@@ -45,7 +45,6 @@ internal object FakeData {
             displayName = calendar.name,
             color = calendar.color,
             serverColor = calendar.color,
-            colorOverride = null,
             kind = if (calendar.group == "Eigene Kalender") CalendarKind.OWN else CalendarKind.SHARED,
             shareKind = if (calendar.group == "Geteilt") ShareKind.USER else if (calendar.group == "Gruppen") ShareKind.GROUP else ShareKind.NONE,
             ownerName = null,

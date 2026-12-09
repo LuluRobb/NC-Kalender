@@ -115,7 +115,6 @@ private fun calendar(
     displayName = name,
     color = 0xFF2D6FD6.toInt() + id.value.toInt(),
     serverColor = null,
-    colorOverride = null,
     kind = kind,
     shareKind = shareKind,
     ownerName = null,

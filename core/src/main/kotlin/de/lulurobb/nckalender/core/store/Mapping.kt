@@ -34,7 +34,7 @@ private const val OPAQUE: Int = 0xFF000000.toInt()
 /** The stored colour (ARGB in a 64 bit column) as an opaque Android style ARGB int. */
 internal fun Long.toArgb(): Int = toInt() or OPAQUE
 
-/** An ARGB int as the value stored in `color_override`: opaque, no sign extension. */
+/** An ARGB int as the value stored in `server_color`: opaque, no sign extension. */
 internal fun Int.toStoredColor(): Long = (this or OPAQUE).toLong() and 0xFFFFFFFFL
 
 private inline fun <reified E : Enum<E>> String.toEnumOr(default: E): E =
@@ -73,8 +73,8 @@ internal fun sameCollection(a: String?, b: String?): Boolean =
     a != null && b != null && a.trimEnd('/') == b.trimEnd('/')
 
 /**
- * KA-01, KA-03, KA-07, TE-14, TE-15: a calendar row as the UI shows it. The colour is the override, else the
- * server colour, else the palette colour of the calendar.
+ * KA-01, KA-03, KA-07, TE-14, TE-15: a calendar row as the UI shows it. The colour is the server colour, else the palette colour
+ * of the calendar. The column `color_override` of older builds is kept (the schema is frozen) and is never read.
  *
  * @param defaultCalendarHref `account.default_calendar_href`, marks [CalendarInfo.isServerDefault].
  */
@@ -82,9 +82,8 @@ internal fun Calendar.toInfo(defaultCalendarHref: String?): CalendarInfo =
     CalendarInfo(
         id = CalendarId(id),
         displayName = display_name,
-        color = color_override?.toArgb() ?: server_color?.toArgb() ?: CalendarPalette.colorFor(id),
+        color = server_color?.toArgb() ?: CalendarPalette.colorFor(id),
         serverColor = server_color?.toArgb(),
-        colorOverride = color_override?.toArgb(),
         kind = kind.toEnumOr(CalendarKind.OWN),
         shareKind = share_kind.toEnumOr(ShareKind.NONE),
         ownerName = owner_display_name,
@@ -101,10 +100,10 @@ internal fun Calendar.toInfo(defaultCalendarHref: String?): CalendarInfo =
 
 /**
  * The colour a view shows for an occurrence (TE-05): the own colour of the event as the nearest palette colour, else the calendar colour
- * (device choice, server colour, palette fallback). The one place for every list that maps rows to [Occurrence] (range query, search).
+ * (server colour, palette fallback; `color_override` of older builds is ignored). The one place for every list that maps rows to [Occurrence] (range query, search).
  */
-internal fun occurrenceColor(eventColor: String?, colorOverride: Long?, serverColor: Long?, calendarId: Long): Int =
-    EventColors.displayArgb(eventColor) ?: colorOverride?.toArgb() ?: serverColor?.toArgb() ?: CalendarPalette.colorFor(calendarId)
+internal fun occurrenceColor(eventColor: String?, serverColor: Long?, calendarId: Long): Int =
+    EventColors.displayArgb(eventColor) ?: serverColor?.toArgb() ?: CalendarPalette.colorFor(calendarId)
 
 /**
  * One row of the range query as an [Occurrence].
@@ -125,7 +124,7 @@ internal fun SelectInRange.toOccurrence(): Occurrence =
         } else {
             EventTime.Timed(Instant.ofEpochMilli(start_utc), Instant.ofEpochMilli(end_utc), zone_id)
         },
-        color = occurrenceColor(event_color, color_override, server_color, calendar_id),
+        color = occurrenceColor(event_color, server_color, calendar_id),
         isRecurring = is_recurring,
         readOnly = !can_modify || is_invitation,
         hasConflict = state == ObjectState.CONFLICT.name,

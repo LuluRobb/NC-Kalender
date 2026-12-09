@@ -110,51 +110,15 @@ class CalendarRepositoryTest {
             val reminders = RecordingReminderRefresher()
             val repo = CalendarRepository(env.store, reminders)
             assertFalse(repo.setHidden(CalendarId(99), true))
-            assertFalse(repo.setColorOverride(CalendarId(99), 0xFF000000.toInt()))
             assertEquals(0, reminders.allChangedCount)
             assertNull(repo.get(CalendarId(99)))
         }
     }
 
     @Test
-    fun `KA-03 the colour override wins, is opaque and can be removed`() = runTest {
-        withEnv { env ->
-            val id = CalendarId(env.db.addCalendar(serverColor = 0xFF3366CC))
-            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
-
-            assertTrue(repo.setColorOverride(id, 0x00D6336C)) // alpha is ignored
-            val overridden = repo.get(id)!!
-            assertEquals(0xFFD6336C.toInt(), overridden.color)
-            assertEquals(0xFFD6336C.toInt(), overridden.colorOverride)
-            assertEquals(0xFF3366CC.toInt(), overridden.serverColor)
-
-            assertTrue(repo.setColorOverride(id, null))
-            val reset = repo.get(id)!!
-            assertEquals(0xFF3366CC.toInt(), reset.color)
-            assertNull(reset.colorOverride)
-        }
-    }
-
-    @Test
-    fun `KA-03 the override is device local and survives a calendar update from the server`() = runTest {
-        withEnv { env ->
-            val id = CalendarId(env.db.addCalendar(href = "/cal/a/", name = "Old name", serverColor = 0xFF111111))
-            val repo = CalendarRepository(env.store, NoOpReminderRefresher)
-            repo.setColorOverride(id, 0xFF222222.toInt())
-            repo.setHidden(id, true)
-            env.db.addCalendar(href = "/cal/a/", name = "New name", serverColor = 0xFF333333)
-            val after = repo.get(id)!!
-            assertEquals("New name", after.displayName)
-            assertEquals(0xFF333333.toInt(), after.serverColor)
-            assertEquals(0xFF222222.toInt(), after.color)
-            assertTrue(after.hidden)
-        }
-    }
-
-    @Test
     fun `calendars accept new events only with the right to create and event support`() {
         fun info(canCreate: Boolean, components: Set<ComponentType>) = CalendarInfo(
-            id = CalendarId(1), displayName = "C", color = 0, serverColor = null, colorOverride = null,
+            id = CalendarId(1), displayName = "C", color = 0, serverColor = null,
             kind = de.lulurobb.nckalender.model.CalendarKind.OWN, shareKind = de.lulurobb.nckalender.model.ShareKind.NONE,
             ownerName = null, rights = de.lulurobb.nckalender.model.CalendarRights(canCreate, canCreate, canCreate),
             components = components, hidden = false, order = 0, isServerDefault = false,

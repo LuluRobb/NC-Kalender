@@ -2,7 +2,6 @@ package de.lulurobb.nckalender.core.calendar
 
 import de.lulurobb.nckalender.core.reminder.ReminderRefresher
 import de.lulurobb.nckalender.core.store.LocalStore
-import de.lulurobb.nckalender.core.store.toStoredColor
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.CalendarKind
@@ -69,20 +68,6 @@ class CalendarRepository(
                 val allowed = current != null && current.kind == CalendarKind.SHARED.name
                 if (allowed) store.database.calendarQueries.updateCalendarNotifyChanges(enabled, id.value)
                 allowed
-            }
-        }
-
-    /**
-     * Sets the colour of a calendar on this device (KA-03); null removes the override and the server colour (or the
-     * palette colour) shows again. The alpha channel is ignored, colours are always opaque.
-     * @return false if the calendar does not exist.
-     */
-    suspend fun setColorOverride(id: CalendarId, argb: Int?): Boolean =
-        withContext(store.ioDispatcher) {
-            store.transaction {
-                val exists = store.database.calendarQueries.selectCalendarById(id.value).executeAsOneOrNull() != null
-                if (exists) store.database.calendarQueries.updateCalendarColorOverride(argb?.toStoredColor(), id.value)
-                exists
             }
         }
 }

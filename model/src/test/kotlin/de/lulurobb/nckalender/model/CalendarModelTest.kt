@@ -14,7 +14,6 @@ class CalendarModelTest {
         displayName = "Privat",
         color = 0xFF2D6FD6.toInt(),
         serverColor = null,
-        colorOverride = null,
         kind = CalendarKind.SHARED,
         shareKind = ShareKind.UNKNOWN,
         ownerName = null,
@@ -35,6 +34,18 @@ class CalendarModelTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `the colour is changeable only on an own calendar with write rights`() {
+        val write = CalendarRights(canCreate = true, canModify = true, canDelete = true)
+        val none = CalendarRights(canCreate = false, canModify = false, canDelete = false)
+        assertEquals(true, colorChangeable(CalendarKind.OWN, write))
+        assertEquals(false, colorChangeable(CalendarKind.OWN, none), "a system calendar")
+        assertEquals(false, colorChangeable(CalendarKind.SHARED, write))
+        assertEquals(false, colorChangeable(CalendarKind.SHARED, none))
+        assertEquals(false, colorChangeable(CalendarKind.SUBSCRIPTION, none))
+        assertEquals(true, calendar(setOf(ComponentType.VEVENT)).copy(kind = CalendarKind.OWN, rights = write).colorChangeable)
     }
 
     @Test
