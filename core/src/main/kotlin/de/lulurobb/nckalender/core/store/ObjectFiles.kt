@@ -1,0 +1,56 @@
+package de.lulurobb.nckalender.core.store
+
+import java.io.File
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+
+/**
+ * The folder for objects over 1 MB (5.2, `noBackupFilesDir/objects/`). Every write creates a new file with a
+ * random name, so a file is never changed in place: the database row names the current file, and the old
+ * file is deleted only after the transaction that switched the row has committed.
+ *
+ * Files are written to a temporary name first and moved into place, so a crash never leaves a half file
+ * under a name the database refers to.
+ */
+internal class ObjectFiles(private val directory: File) {
+
+    /** Writes [text] as UTF-8 into a new file and returns its name (not the path). */
+    fun write(text: String): String {
+        Files.createDirectories(directory.toPath())
+        val name = UUID.randomUUID().toString() + EXTENSION
+        val temporary = File(directory, name + TEMP_SUFFIX)
+        val target = File(directory, name)
+        try {
+            temporary.writeText(text, StandardCharsets.UTF_8)
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
+            temporary.delete()
+            throw e
+        }
+        return name
+    }
+
+    /** Reads the file [name]. @throws IOException when it does not exist or cannot be read. */
+    fun read(name: String): String = fileOf(name).readText(StandardCharsets.UTF_8)
+
+    /** Deletes the file [name]; a missing file is fine. */
+    fun delete(name: String) {
+        fileOf(name).delete()
+    }
+
+    /** Names of all files in the folder, including leftover temporary files. */
+    fun names(): List<String> = directory.list()?.toList().orEmpty()
+
+    private fun fileOf(name: String): File {
+        require(name.isNotEmpty() && File(name).name == name) { "Not a plain file name" }
+        return File(directory, name)
+    }
+
+    private companion object {
+        const val EXTENSION = ".ics"
+        const val TEMP_SUFFIX = ".tmp"
+    }
+}
