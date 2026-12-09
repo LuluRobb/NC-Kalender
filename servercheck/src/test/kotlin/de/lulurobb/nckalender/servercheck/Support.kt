@@ -30,6 +30,10 @@ object Ns {
     const val NC = "http://nextcloud.com/ns"
     const val IC = "http://apple.com/ns/ical/"
     const val SABRE = "http://sabredav.org/ns"
+
+    /** The words these identifiers consist of (lower case): the sanitizer never uses one of them as a name to mask. */
+    val words: Set<String> = listOf(DAV, CALDAV, CS, OC, NC, IC, SABRE)
+        .flatMap { it.split(Regex("[^A-Za-z0-9]+")) }.filter { it.isNotEmpty() }.map { it.lowercase() }.toSet()
 }
 
 /** One test account. [alias] is what logs and recorded files show instead of the real login. */
@@ -95,19 +99,34 @@ class Sanitizer {
     fun add(real: String?, alias: String) {
         val text = real?.trim().orEmpty()
         if (text.length < 2) return
-        for (variant in setOf(text, URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"))) {
+        // The same value as the server may write it: percent encoded, JSON escaped (slash, non-ASCII) or XML escaped (&amp;).
+        val variants = setOf(text, URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"), Scrub.jsonEscape(text), Scrub.xmlEscape(text))
+        for (variant in variants) {
             if (map.putIfAbsent(variant.lowercase(), alias) == null) regex = null
         }
     }
 
     /** Registers everything of [c] that must never show up: host, accounts, passwords and the subscription address. */
     fun register(c: Config) {
-        val url = c.server.removePrefix("https://")
-        add(url.substringBefore('/'), "server.invalid")
-        add(url.substringBefore('/').substringBefore(':'), "server.invalid")
+        // The parsed address: scheme in any case, port, user info and an IDN host are all dealt with by the URL parser.
+        val url = c.server.toHttpUrlOrNull()
+        val host = url?.host
+            ?: c.server.replace(Regex("^[A-Za-z][A-Za-z0-9+.-]*://"), "").substringBefore('/').substringAfterLast('@').substringBefore(':')
+        add(host, "server.invalid")
+        add(java.net.IDN.toUnicode(host), "server.invalid")
+        if (url != null) {
+            add("$host:${url.port}", "server.invalid")
+            add(url.username.takeIf { it.isNotEmpty() }, "user1")
+            add(url.password.takeIf { it.isNotEmpty() }, "***")
+        }
         // The name part of the host (second level label) is often the name of the instance as well (theming, mail domain).
-        url.substringBefore('/').substringBefore(':').split('.').let { labels ->
-            if (labels.size >= 2) labels[labels.size - 2].takeIf { it.length >= 4 && !"server.invalid".contains(it.lowercase()) }?.let { add(it, "server") }
+        // Words of the well-known DAV namespace addresses are left out: masking them would damage every recorded XML body.
+        host.split('.').let { labels ->
+            if (labels.size >= 2) {
+                labels[labels.size - 2]
+                    .takeIf { it.length >= 4 && !"server.invalid".contains(it.lowercase()) && it.lowercase() !in Ns.words }
+                    ?.let { add(it, "server") }
+            }
         }
         add(c.user1.login, "user1")
         add(c.user2.login, "user2")
@@ -139,17 +158,26 @@ class Sanitizer {
         return maskEncoded(plain)
     }
 
-    /** True if [text] still holds a registered value, plain or hidden in an encoded token. The recorder refuses such a text. */
+    /**
+     * True if [text] still holds a registered value, plain or hidden in an encoded token, also in its JSON and XML decoded
+     * form (escaped slash, \uXXXX, &amp;). The recorder refuses such a text. Short values count too, without any boundary
+     * rule: a false positive only means that the file is not recorded.
+     */
     @Synchronized
     fun leaks(text: String): Boolean {
+        val decoded = Scrub.unescape(text)
+        return holds(text) || (decoded != text && holds(decoded))
+    }
+
+    private fun holds(text: String): Boolean {
         val lower = text.lowercase()
-        // Short values are only found by the boundary rule of [clean] (they would match inside ids and hashes).
-        return map.keys.any { it.length >= 6 && lower.contains(it) } || maskEncoded(text) != text
+        return map.keys.any { lower.contains(it) } || maskEncoded(text) != text
     }
 
     /** Replaces base64 and percent-encoded tokens whose decoded content holds a registered value. */
     private fun maskEncoded(text: String): String {
-        val secrets = map.keys
+        // A short value (a login of three letters) is found in almost every decoded token: only values of 4 and more count here.
+        val secrets = map.keys.filter { it.length >= 4 }
         fun hides(decoded: String): Boolean = decoded.lowercase().let { d -> secrets.any { d.contains(it) } }
         val afterBase64 = BASE64_TOKEN.replace(text) { m -> if (base64Variants(m.value).any(::hides)) "<masked>" else m.value }
         return PERCENT_TOKEN.replace(afterBase64) { m ->
@@ -184,7 +212,46 @@ object Scrub {
     private val droppedObjects = listOf("theming")
 
     /** Names of string fields whose value is replaced (links hold hosts, paths with the login, ids). */
-    private val maskedFields = listOf("link")
+    private val maskedFields = listOf("link", "instanceid")
+
+    private val ESCAPE = Regex("""\\\\|\\/|\\u([0-9a-fA-F]{4})""")
+    private val ENTITY = Regex("&(amp|lt|gt|quot|apos|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});")
+
+    /** [text] as PHP writes it into JSON: `/` as backslash-slash and every non-ASCII character as backslash-u and 4 hex digits. */
+    fun jsonEscape(text: String): String = buildString {
+        for (c in text) {
+            if (c == '/') append("\\/") else if (c.code > 127) append("\\u%04x".format(c.code)) else append(c)
+        }
+    }
+
+    /** [text] with the five XML special characters written as entities. */
+    fun xmlEscape(text: String): String =
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+
+    /** The text with JSON escapes (escaped slash, backslash-u; not quote, backslash or control characters) and XML entities decoded. */
+    fun unescape(text: String): String {
+        val json = ESCAPE.replace(text) { m ->
+            val hex = m.groupValues[1]
+            when {
+                m.value == "\\/" -> "/"
+                hex.isEmpty() -> m.value
+                else -> hex.toInt(16).let { code -> if (code < 0x20 || code == 0x22 || code == 0x5c) m.value else code.toChar().toString() }
+            }
+        }
+        return ENTITY.replace(json) { m ->
+            when (val name = m.groupValues[1]) {
+                "amp" -> "&"
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos" -> "'"
+                else -> {
+                    val code = if (name[1] == 'x' || name[1] == 'X') name.substring(2).toInt(16) else name.substring(1).toInt()
+                    if (code in 1..0x10FFFF && code !in 0xD800..0xDFFF) String(Character.toChars(code)) else m.value
+                }
+            }
+        }
+    }
 
     fun json(text: String): String {
         var out = text

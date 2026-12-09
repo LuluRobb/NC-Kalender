@@ -112,4 +112,107 @@ class ConfigTest {
         assertEquals("""{"a":{"x":1},"b":2,"link":"<masked>","c":{"link":"<masked>"}}""", out)
         assertEquals("""{"a":1}""", Scrub.json("""{"a":1,"theming":{"name":"N"}}"""))
     }
+
+    // ---- sanitizer: address forms, escapes, short values, namespaces (review of 58aa547) ----
+
+    @Test
+    fun `sanitizer handles an upper case scheme, a port and user info of the server address`() {
+        val (config, reason) = Config.load(file(complete.replace("https://cloud.example.org/nc", "HTTPS://uinfo-name:uinfo-pass99@Cloud.Example.org:8443/nc")))
+        assertNull(reason)
+        val sanitizer = Sanitizer().also { it.register(config!!) }
+        val text = "GET https://cloud.example.org:8443/nc/status.php and host cloud.example.org and CLOUD.EXAMPLE.ORG:8443 and " +
+            "https://uinfo-name:uinfo-pass99@cloud.example.org/x"
+        val clean = sanitizer.clean(text)
+        for (secret in listOf("example.org", "8443", "uinfo-name", "uinfo-pass99")) assertFalse(clean.contains(secret), "leaked $secret in: $clean")
+        assertFalse(sanitizer.leaks(clean), clean)
+        assertTrue(sanitizer.leaks(text))
+    }
+
+    @Test
+    fun `sanitizer masks a subscription address whose slashes are JSON escaped`() {
+        val sanitizer = sanitizerFor("\nsubscriptionUrl=https://feeds.example.org/c/abcd1234/feed.ics?key=tok-98765\n")
+        val json = """{"source":"https:\/\/feeds.example.org\/c\/abcd1234\/feed.ics?key=tok-98765","path":"\/c\/abcd1234\/feed.ics"}"""
+        val clean = sanitizer.clean(Scrub.json(json))
+        for (secret in listOf("feeds.example.org", "abcd1234", "tok-98765")) assertFalse(clean.contains(secret), "leaked $secret in: $clean")
+        assertFalse(sanitizer.leaks(clean), clean)
+    }
+
+    @Test
+    fun `sanitizer masks a display name that is written with backslash u escapes`() {
+        val sanitizer = sanitizerFor()
+        sanitizer.add("Hans Müller", "user1 display")
+        val json = "{\"displayname\":\"Hans M\u00fcller\",\"other\":\"M\u00FCller\"}"
+        val clean = sanitizer.clean(json)
+        assertFalse(clean.contains("u00fc", ignoreCase = true), clean)
+        assertTrue(clean.contains("user1 display"), clean)
+        // A form that no variant covers is still found by the leak check on the decoded text and is not recorded.
+        assertTrue(sanitizer.leaks("{\"displayname\":\"\u0048ans M\u00fcller\"}"))
+        assertTrue(sanitizer.leaks("{\"a\":\"ali\u0063e-login\"}"))
+        assertTrue(sanitizer.leaks("<a href=\"x?u=alice-login&amp;v=1\">")) // plain form
+        assertFalse(sanitizer.leaks(clean), clean)
+    }
+
+    @Test
+    fun `an XML escaped value is masked`() {
+        val sanitizer = Sanitizer()
+        sanitizer.add("Tom & Jerry", "user2 display")
+        val clean = sanitizer.clean("<d:displayname>Tom &amp; Jerry</d:displayname>")
+        assertEquals("<d:displayname>user2 display</d:displayname>", clean)
+        assertTrue(sanitizer.leaks("<d:displayname>Tom &#38; Jerry</d:displayname>"))
+    }
+
+    @Test
+    fun `a short login is only found by the leak check as a plain substring and the recorder refuses the file`() {
+        val short = complete.replace("bob-login", "bob")
+        val (config, _) = Config.load(file(short))
+        val sanitizer = Sanitizer().also { it.register(config!!) }
+        // clean masks it only as a whole word, so it stays inside the word below ...
+        assertEquals("id=abobb and user2", sanitizer.clean("id=abobb and bob"))
+        // ... which is why the leak check looks without boundaries.
+        assertTrue(sanitizer.leaks("id=abobb"))
+        assertFalse(sanitizer.leaks("id=user2"))
+
+        val old = System.getProperty("nck.servercheck.recorded")
+        System.setProperty("nck.servercheck.recorded", File(dir, "rec").path)
+        try {
+            val recorder = Recorder(sanitizer)
+            recorder.record("short", "GET", "/x", null, Resp(200, emptyMap(), "owner=abobb"))
+            recorder.record("fine", "GET", "/x", null, Resp(200, emptyMap(), "owner=nobody"))
+            assertTrue(File(dir, "rec/short.txt").readText().startsWith("(not recorded"))
+            assertTrue(File(dir, "rec/fine.txt").readText().contains("owner=nobody"))
+        } finally {
+            if (old == null) System.clearProperty("nck.servercheck.recorded") else System.setProperty("nck.servercheck.recorded", old)
+        }
+    }
+
+    @Test
+    fun `a short value does not mask a base64 token that merely decodes to text holding it`() {
+        val (config, _) = Config.load(file(complete.replace("bob-login", "bob")))
+        val sanitizer = Sanitizer().also { it.register(config!!) }
+        val token = java.util.Base64.getEncoder().encodeToString("some-bob-text-long".toByteArray())
+        assertEquals("t=$token", sanitizer.clean("t=$token"))
+        // A value of 4 and more characters is still found inside a token.
+        val hidden = java.util.Base64.getEncoder().encodeToString("x alice-login y".toByteArray())
+        assertFalse(sanitizer.clean("t=$hidden").contains(hidden))
+    }
+
+    @Test
+    fun `well known namespace addresses stay intact even when the instance is named like one of their words`() {
+        val namespaces = listOf(Ns.DAV, Ns.CALDAV, Ns.CS, Ns.OC, Ns.NC, Ns.IC, Ns.SABRE)
+        val text = namespaces.joinToString(" ") { "xmlns:x=\"$it\"" }
+        for (word in listOf("nextcloud", "owncloud", "calendarserver", "sabredav", "apple", "caldav")) {
+            val (config, reason) = Config.load(file(complete.replace("cloud.example.org/nc", "files.$word.invalid")))
+            assertNull(reason)
+            val sanitizer = Sanitizer().also { it.register(config!!) }
+            assertEquals(text, sanitizer.clean(text), "namespaces damaged for an instance named $word")
+            assertFalse(sanitizer.leaks(text), "namespaces count as a leak for an instance named $word")
+        }
+    }
+
+    @Test
+    fun `scrub drops the instance id`() {
+        val out = Scrub.json("""{"installed":true,"instanceid":"oc1234abcd","version":"31.0.1"}""")
+        assertFalse(out.contains("oc1234abcd"), out)
+        assertTrue(out.contains("\"version\":\"31.0.1\""), out)
+    }
 }

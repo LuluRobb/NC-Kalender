@@ -76,6 +76,20 @@ class SourceRulesTest {
     }
 
     @Test
+    fun `no recorded servercheck answer is tracked by git`() {
+        // Recordings come from a real server and are reviewed by hand before anything of them is kept: none may be committed.
+        val tracked = try {
+            val process = ProcessBuilder("git", "ls-files", "servercheck/recorded").directory(root).redirectErrorStream(true).start()
+            val out = process.inputStream.bufferedReader().readText()
+            if (process.waitFor() != 0) null else out
+        } catch (_: java.io.IOException) {
+            null
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(tracked != null, "git is not available here")
+        assertEquals("", tracked!!.trim(), "recorded servercheck files are tracked by git")
+    }
+
+    @Test
     fun `main sources do not log or print`() {
         val violations = scannedFiles()
             .filter { (it.extension == "kt" || it.extension == "java") && relative(it).contains("/src/main/") }
