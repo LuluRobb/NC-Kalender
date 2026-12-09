@@ -517,7 +517,25 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         calendars.value = calendars.value.map { if (it.id == id) it.copy(hidden = hidden) else it }
     }
 
-    override fun setCalendarColor(id: CalendarId, color: Int?) {
+    /**
+     * When true, colour writes (device colour and server colour) take effect only on [applyDeferredColorWrites]. The real
+     * platform writes asynchronously (database, then the calendars flow); this lets a test see the state in between.
+     */
+    var deferColorWrites: Boolean = false
+    private val deferredColorWrites = mutableListOf<() -> Unit>()
+
+    /** Applies the colour writes held back by [deferColorWrites], in order. */
+    fun applyDeferredColorWrites() {
+        val writes = deferredColorWrites.toList()
+        deferredColorWrites.clear()
+        writes.forEach { it() }
+    }
+
+    private fun colorWrite(write: () -> Unit) {
+        if (deferColorWrites) deferredColorWrites += write else write()
+    }
+
+    override fun setCalendarColor(id: CalendarId, color: Int?) = colorWrite {
         calendars.value = calendars.value.map {
             if (it.id == id) it.copy(colorOverride = color, color = color ?: it.serverColor ?: it.color) else it
         }
@@ -576,7 +594,9 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
         return calendarAction("serverColor:${id.value}") {
             val argb = color or OPAQUE
-            calendars.value = calendars.value.map { if (it.id == id) it.copy(serverColor = argb, colorOverride = null, color = argb) else it }
+            colorWrite {
+                calendars.value = calendars.value.map { if (it.id == id) it.copy(serverColor = argb, colorOverride = null, color = argb) else it }
+            }
         }
     }
 
