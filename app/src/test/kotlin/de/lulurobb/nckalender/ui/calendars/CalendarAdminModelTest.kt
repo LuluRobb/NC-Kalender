@@ -500,6 +500,60 @@ class CalendarAdminModelTest {
         assertEquals(CalendarPalette.COLORS[7], e.platform.calendars.value.first { it.id == CalendarId(2) }.colorOverride, "the stale waiting change did not stay")
     }
 
+    /** A platform whose device colour write fails for one calendar, to see that one bad change strands nothing. */
+    private class ThrowingColorPlatform(val inner: FakeAppPlatform, val badId: CalendarId) : AppPlatform by inner {
+        override fun setCalendarColor(id: CalendarId, color: Int?) {
+            if (id == badId) throw IllegalStateException("write failed")
+            inner.setCalendarColor(id, color)
+        }
+    }
+
+    @Test
+    fun `a throwing write of one waiting change does not strand the others or leave pending colours`() = withModel { e ->
+        val platform = ThrowingColorPlatform(e.platform, CalendarId(2))
+        val model = CalendarAdminModel(platform, e.controller, backgroundScope)
+        model.showPrompt = { e.prompts += it }
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        model.pickColor(CalendarId(3), CalendarPalette.COLORS[7], alsoOnServer = false)
+        gate.complete(Unit)
+
+        assertEquals(CalendarPalette.COLORS[7], e.platform.calendars.value.first { it.id == CalendarId(3) }.colorOverride)
+        assertTrue(model.pendingColors.value.isEmpty())
+        assertFalse(model.busy.value)
+    }
+
+    @Test
+    fun `a throwing fallback write still shows the prompt and clears the pending colour`() = withModel { e ->
+        val platform = ThrowingColorPlatform(e.platform, CalendarId(1))
+        val model = CalendarAdminModel(platform, e.controller, backgroundScope)
+        model.showPrompt = { e.prompts += it }
+        e.platform.calendarActionResult = CalendarActionResult.OFFLINE
+
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+
+        assertEquals(listOf<CalendarPrompt>(CalendarPrompt.Failed(CalendarActionResult.OFFLINE)), e.prompts)
+        assertTrue(model.pendingColors.value.isEmpty())
+        assertFalse(model.busy.value)
+    }
+
+    @Test
+    fun `a failed call for a calendar that is gone writes no fallback but still tells why`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+        e.platform.calendarActionResult = CalendarActionResult.NOT_FOUND
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.platform.calendars.value = e.platform.calendars.value.filterNot { it.id == CalendarId(1) }
+        gate.complete(Unit)
+
+        assertEquals(1, e.prompts.size)
+        assertTrue(e.model.pendingColors.value.isEmpty())
+    }
+
     @Test
     fun `reset of a calendar without a server colour shows no pending colour`() = withModel { e ->
         e.platform.calendars.value = e.platform.calendars.value + testCalendar(9, "Lokal", serverColor = null, override = CalendarPalette.COLORS[3])

@@ -10,6 +10,7 @@ import kotlin.test.assertTrue
  * from API 34 or later out of the production sources of every module. The JVM modules also compile with
  * `-Xjdk-release=17` (their build files), which hides what JDK 18 and later added; this scan covers what is in JDK 17
  * but missing on Android 13 (java.time members of Java 9 that Android added in API 34, `Stream.toList()` of Java 16).
+ * The Duration part accessors (`toMinutesPart` and so on) are API 31 and therefore fine.
  *
  * Kotlin has extensions with the same names (`toList`, `reversed`, `removeFirst` on its own collections): they are not
  * flagged, only the Java spellings. Comment lines are skipped.
@@ -23,7 +24,6 @@ class ApiLevelRulesTest {
         Rule(Regex("""\bLocalTime\.ofInstant\b"""), "use instant.atZone(zone).toLocalTime()"),
         Rule(Regex("""\bLocalDate\.EPOCH\b"""), "use LocalDate.ofEpochDay(0)"),
         Rule(Regex("""\.datesUntil\("""), "API 34; iterate with generateSequence or a loop"),
-        Rule(Regex("""\.(toDaysPart|toHoursPart|toMinutesPart|toSecondsPart|toMillisPart|toNanosPart)\("""), "Duration part accessors are new on Android; compute from toMinutes() and the like"),
         Rule(Regex("""\.(parallelStream|stream)\(\).*\.toList\(\)"""), "Stream.toList() needs API 34; use collect(Collectors.toList()) or Kotlin sequences"),
         Rule(Regex("""\bStream\.of\(.*\.toList\(\)"""), "Stream.toList() needs API 34"),
         Rule(Regex("""\.(getFirst|getLast)\(\)"""), "SequencedCollection (API 35); use first() / last()"),
@@ -35,7 +35,7 @@ class ApiLevelRulesTest {
         return t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")
     }
 
-    private fun offenders(source: String): List<String> = RepoFiles.modules.flatMap { module ->
+    private fun offenders(source: String): List<String> = RepoFiles.modules.filter { File(it, source).isDirectory }.flatMap { module ->
         File(module, source).walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { file ->
@@ -49,8 +49,8 @@ class ApiLevelRulesTest {
     }
 
     @Test
-    fun `production sources use no Java member newer than API 33`() {
-        val found = offenders("src/main")
+    fun `production and debug sources use no Java member newer than API 33`() {
+        val found = offenders("src/main") + offenders("src/debug")
         assertTrue(found.isEmpty(), found.joinToString("\n"))
     }
 
@@ -61,7 +61,6 @@ class ApiLevelRulesTest {
             "val t = LocalTime.ofInstant(i, z)",
             "val e = LocalDate.EPOCH",
             "start.datesUntil(end)",
-            "d.toMinutesPart()",
             "list.stream().map { it }.toList()",
             "x.getFirst()",
         )

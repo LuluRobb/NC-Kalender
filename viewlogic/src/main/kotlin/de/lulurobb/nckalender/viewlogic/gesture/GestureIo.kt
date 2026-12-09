@@ -133,8 +133,8 @@ data class EventSlot(
 sealed interface ActiveSelection {
 
     /**
-     * A new event not yet saved. [edgeMinute] is the dragged edge for the time pill. [day] is the date of the draft; [column] is the column of that day in the geometry of the last
-     * update and only meant for drawing.
+     * A new event not yet saved. [edgeMinute] is the dragged edge for the time pill. [day] is the date of the draft;
+     * [column] is the column of that day in the geometry of the last update and only meant for drawing.
      */
     data class Draft(
         val day: LocalDate,

@@ -97,6 +97,8 @@ sealed interface CalendarPrompt {
  * After "Anlegen" succeeded the dialog closes with "Kalender angelegt"; after a delete the settings screen closes with
  * "Kalender gelöscht". [showPrompt] shows a [CalendarPrompt]; the default puts it into the controller as a dialog
  * ([calendarPromptDialog]), tests replace it.
+ *
+ * All state is confined to the single app-scope dispatcher (main); there is no locking.
  */
 class CalendarAdminModel(
     private val platform: AppPlatform,
@@ -167,7 +169,7 @@ class CalendarAdminModel(
     fun pickColor(id: CalendarId, color: Int, alsoOnServer: Boolean) {
         val current = current(id) ?: return
         val server = alsoOnServer && current.own
-        val wanted = latestColors[id]?.takeIf { it.id in pendingColorsFlow.value }
+        val wanted = if (id in pendingColorsFlow.value) latestColors[id] else null
         if (wanted != null) {
             if (wanted.server == server && wanted.color != null && sameRgb(wanted.color, color)) return
         } else if (sameRgb(current.color, color) && (!server || !current.hasColorOverride)) {
@@ -205,25 +207,48 @@ class CalendarAdminModel(
                 busyFlag.value = false
                 queuedColors.clear()
                 latestColors.clear()
+                settleJobs.values.forEach { it.cancel() }
+                settleJobs.clear()
                 pendingColorsFlow.value = emptyMap()
                 throw e
             } catch (_: Exception) {
                 CalendarActionResult.FAILED
             }
             busyFlag.value = false
-            // Only a change for the calendar of this call can follow it directly; the others are drained below.
-            val next = queuedColors.remove(op.id)?.takeIf { current(it.id) != null }
-            if (result == CalendarActionResult.DONE) {
-                if (next != null) submitColor(next) else settle(op)
-            } else {
-                // Fallback: keep the latest choice on this device, tell why the server did not get it.
-                val keep = (next ?: op).copy(server = false)
-                platform.setCalendarColor(keep.id, keep.color)
-                latestColors[keep.id] = keep
-                settle(keep)
+            try {
+                afterServerColor(op, result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A platform write failed after the call: do not leave the colour of this calendar pending.
+                clearPending(op.id)
+            } finally {
+                drainQueuedColors()
+            }
+        }
+    }
+
+    /** What follows a finished server colour call: the next change of that calendar, or the fallback on a failure. */
+    private fun afterServerColor(op: ColorOp, result: CalendarActionResult) {
+        // Only a change for the calendar of this call can follow it directly; the others are drained afterwards.
+        val queued = queuedColors.remove(op.id)
+        val next = queued?.takeIf { current(it.id) != null }
+        if (result == CalendarActionResult.DONE) {
+            if (next != null) submitColor(next) else settle(op)
+        } else {
+            // Fallback: keep the latest choice on this device, tell why the server did not get it.
+            val keep = (next ?: op).copy(server = false)
+            try {
+                if (current(keep.id) != null) {
+                    platform.setCalendarColor(keep.id, keep.color)
+                    latestColors[keep.id] = keep
+                    settle(keep)
+                } else {
+                    clearPending(keep.id)
+                }
+            } finally {
                 showPrompt(CalendarPrompt.Failed(result))
             }
-            drainQueuedColors()
         }
     }
 
@@ -233,10 +258,13 @@ class CalendarAdminModel(
         val ops = queuedColors.values.toList()
         queuedColors.clear()
         for (op in ops) {
-            if (current(op.id) == null) {
+            try {
+                if (current(op.id) == null) clearPending(op.id) else submitColor(op)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // One change must not strand the others: drop its pending state and go on.
                 clearPending(op.id)
-            } else {
-                submitColor(op)
             }
         }
     }
@@ -255,12 +283,19 @@ class CalendarAdminModel(
             return
         }
         settleJobs[op.id] = scope.launch {
-            withTimeoutOrNull(SETTLE_TIMEOUT_MILLIS) {
-                platform.calendars.first { list ->
-                    list.firstOrNull { it.id == op.id }?.let { sameRgb(it.color, target) } ?: true
+            try {
+                withTimeoutOrNull(SETTLE_TIMEOUT_MILLIS) {
+                    platform.calendars.first { list ->
+                        list.firstOrNull { it.id == op.id }?.let { sameRgb(it.color, target) } ?: true
+                    }
                 }
+                if (pendingColorsFlow.value[op.id] == target) {
+                    setPending(op.id, null)
+                    latestColors.remove(op.id)
+                }
+            } finally {
+                settleJobs.remove(op.id, coroutineContext[Job])
             }
-            if (pendingColorsFlow.value[op.id] == target) clearPending(op.id)
         }
     }
 
@@ -269,6 +304,7 @@ class CalendarAdminModel(
     }
 
     private fun clearPending(id: CalendarId) {
+        settleJobs.remove(id)?.cancel()
         setPending(id, null)
         latestColors.remove(id)
     }
@@ -293,8 +329,11 @@ class CalendarAdminModel(
                 CalendarActionResult.FAILED
             }
             busyFlag.value = false
-            if (result == CalendarActionResult.DONE) onDone() else showPrompt(CalendarPrompt.Failed(result))
-            drainQueuedColors()
+            try {
+                if (result == CalendarActionResult.DONE) onDone() else showPrompt(CalendarPrompt.Failed(result))
+            } finally {
+                drainQueuedColors()
+            }
         }
         return true
     }
