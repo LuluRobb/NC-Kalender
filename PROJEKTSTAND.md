@@ -1,4 +1,4 @@
-# NC Kalender - Projektstand vom 09.12.2026 (Nachtsitzung läuft: Gerüst und acht Arbeitspakete gebaut und getestet, Durchsichten zum Teil abgeschlossen; UI-Grundgerüst, Termine lesen und Konto in Arbeit)
+# NC Kalender - Projektstand vom 09.12.2026, später Vormittag (Nachtsitzung um 03:15 vom Nutzungslimit unterbrochen, am Morgen fortgesetzt: 17 Pakete committet, Durchsichten zum Teil abgeschlossen; Sync-Download, Erinnerungen, Hintergrund und Wochengesten in Arbeit)
 
 Übergabedokument: Eine neue Sitzung soll allein mit den Dateien in diesem Ordner weiterarbeiten können. Zuerst diese Datei lesen, dann `ANFORDERUNGEN.md` und `klickdummy/DESIGN.md`.
 
@@ -12,7 +12,7 @@
 | 2. Anforderungen (viele Fragerunden) | fertig, `ANFORDERUNGEN.md`, Stufen vom Projektinhaber am 08.12.2026 bestätigt |
 | 3. Klickdummy | fertig und geprüft. Voller Lauf des Harness am 09.12.2026 (nach allen Änderungen): 83 Szenarien in allen 10 Kombinationen (5 Viewports, hell und dunkel), 7074 Prüfungen, 0 fehlgeschlagen, 0 Konsolenmeldungen. Offen: ein schwerer Layout-Befund im Panel "Bedienhilfe" bei 360 px Breite (Abschnitt 5). Davor Gesamtlauf am 08.12.2026 (vor den Rückmeldungen, ca. 5800 Prüfungen) und Design-Abnahme mit Korrekturen (`DESIGN.md` 12.4) |
 | 4. Rückmeldung des Projektinhabers zum Dummy | erledigt. Zwei Runden umgesetzt (Zurück-Pfeil; Tagesansicht als Liste, Doppeltippen, Auswahl im Monat) einschließlich Feinschliff nach einer Design-Durchsicht. Der Projektinhaber hat am 08.12.2026 entschieden: Die App wird so gebaut wie der Dummy jetzt ist (siehe unten) |
-| 5. Start der App | vom Projektinhaber am 08.12.2026 für eine unbeaufsichtigte Nachtsitzung freigegeben, Umfang und Vorgaben in Abschnitt 6. Die Nachtsitzung vom 09.12.2026 läuft, Stand der Arbeitspakete in Abschnitt 9 |
+| 5. Start der App | vom Projektinhaber am 08.12.2026 für eine unbeaufsichtigte Nachtsitzung freigegeben, Umfang und Vorgaben in Abschnitt 6. Die Nachtsitzung vom 09.12.2026 wurde um 03:15 vom Nutzungslimit unterbrochen (Abschnitt 10) und am Vormittag fortgesetzt, Stand der Arbeitspakete in Abschnitt 9 |
 | 6. Architekturplan | fertig (Fassung 2 nach unabhängiger Durchsicht), `docs/architektur.md`: 8 Module, Arbeitspakete AP-01 bis AP-27, offene Punkte und Risiken. Kernentscheidungen siehe unten |
 | 7. Recherche Stufe 0 | Schreibtischrecherche fertig, `docs/prototyp-ergebnisse.md`: Antworten auf die Risikofragen aus öffentlicher Dokumentation und öffentlichem Quelltext, mit Listen "Was den echten Server braucht" und "Was ein Gerät braucht". Die Code-Prototypen auf der JVM gegen Mocks (iCalendar-Rundlauf, Zeitzonen und Wiederholungen, Login Flow, CalDAV-Abgleich, Gesten, Datenbank) sind dort im Abschnitt "Code-Prototypen" ausgewertet. Was den Server oder ein Gerät braucht, bleibt offen |
 | 8. Git-Repository | lokal angelegt im Projektordner, Branch `development`, kein Remote, kein Push. Erste Commits: Dokumente und Klickdummy, Recherche, Architekturplan. Commit-Identität: siehe Abschnitt 5 und 7 |
@@ -72,20 +72,20 @@ Die Dokumente (`ANFORDERUNGEN.md`, `DESIGN.md`, `test/README.md`, `test/BEFUNDE-
 - Update-Prüfung über GitHub-API `releases/latest`, Repository einstellbar (leer = aus); eigene Lizenzliste statt AboutLibraries; kein Logging.
 - Ablauf: ein Arbeitsbaum, jeder Gradle-Aufruf über `tools/gradle-locked.sh`, Gradle, Emulator und Harness nie gleichzeitig; Teilen und Activity (AP-11) ist auf Stufe 2 zurückgestellt.
 
-**Was es pro Modul gibt (Stand der Commits, Testzahlen aus den Commit-Meldungen):**
+**Was es pro Modul gibt (Stand der Commits am 09.12.2026 vormittags, jeweils letzte Testzahl aus den Commit-Meldungen):**
 
 | Modul | Inhalt | Tests |
 |---|---|---|
 | `:model` | gemeinsame Domänentypen, Modelltests je Paket | 32 (im Quelltext gezählt, keine Zahl in einer Commit-Meldung) |
-| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen | 222 |
-| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten | 229 |
-| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 90 |
-| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 252 |
-| `:core` | Ports mit No-op-Umsetzungen, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste (AP-12 Teil 1) | 101 |
-| `:platform` | Gerüst, noch keine Funktion | - |
-| `:app` | Platzhalter-Activity; UI-Grundgerüst (AP-06) in Arbeit | - |
+| `:ical` | verlustfreier Textbaum mit Entfalten auf Byte-Ebene, Werte, Zeitzonen (Windows-Namen, `VTIMEZONE`), Wiederholungen mit Ausnahmen, Termine lesen und ändern, Serien teilen, Import-Aufteilung | 426 |
+| `:remote` | HTTP-Basis, Login Flow v2, App-Passwort-Widerruf, Wipe, Release-Abfrage, CalDAV-Client mit `sync-collection`, ETag-Regeln und Rechten, Schutz vor abgeschnittenen und überlangen Antworten | 278 |
+| `:store` | SQLDelight-Schema, Abfragen, versionsgeschützte Schreiber | 91 |
+| `:viewlogic` | Zeiträume, Spuren, Raster-Geometrie, Monat, Tagesliste, Farben, Gesten-Zustandsmaschinen | 292 |
+| `:core` | Ports mit No-op-Umsetzungen, Zeitquelle, Einstellungen, lokaler Speicher, Kalenderliste, Konto, Vorkommen im Zeitfenster und Abfragen (AP-12, AP-14) | 309 |
+| `:platform` | Keystore-Speicher für das App-Passwort, Einstellungen, Datenbanktreiber, Netz und System (AP-17) | 97 |
+| `:app` | UI-Grundgerüst (AP-06), Arbeitswoche und Woche in der Darstellung (AP-19a), Debug-Galerie; Platzhalter-Activity, noch nicht verdrahtet | ca. 200 (nicht aus einer Commit-Meldung, Zählung des Orchestrators) |
 
-Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht größtenteils, die Verdrahtung kommt in AP-21 und AP-26).
+Noch nicht vorhanden: GitHub-Repo (es wird auch keins angelegt, siehe Abschnitt 6), Release- und Dev-Schlüssel, Zugriff auf den Nextcloud-Server. Die App enthält noch keine nutzbare Funktion (Platzhalter-Activity; die Logik der Module steht zum großen Teil, die Verdrahtung kommt in AP-21 und AP-26).
 
 ## 2. Dateien
 
@@ -167,6 +167,23 @@ Umgebung: Brave ist der einzige Browser (`C:\Program Files\BraveSoftware\Brave-B
   - (d) Die Tests des Netzwerkmoduls erzeugen ein Wegwerf-TLS-Zertifikat im Speicher (Bibliothek `okhttp-tls`, nur Test). Es gibt keinen Signaturschlüssel, nichts wird auf die Platte geschrieben.
   - (e) Das Sperrskript `tools/gradle-locked.sh` darf nie mit `--stop` aufgerufen werden: Es würde jeden Gradle-Daemon dieser Version auf dem Rechner beenden, auch die anderer Projekte. Der Daemon endet durch seine Leerlaufzeit. In PowerShell löst `bash` auf den WSL-Starter auf, deshalb Git Bash verwenden. Offen: Das Skript ist noch gegen eine Race-Bedingung bei einer verwaisten Sperre zu härten.
   - (f) Serveradresse als IPv6-Literal: wird akzeptiert (Nr. 21 in `docs/architektur.md` 14.1).
+  - Erneute Anmeldung verlassen (KO-04): Darf man sie verlassen? - Annahme: Zurück verlässt sie zur Hauptansicht, der Hinweis "Anmeldung abgelehnt" bleibt als Weg zurück. Erneute Anmeldung ist nur möglich, solange das Konto ungültig ist.
+  - Neustart nach Abmelden: Annahme: Nach Abmelden oder Fern-Wipe startet die App ihren Prozess neu (technisch nötig, sichtbar als kurzer Neustart).
+  - Abbrechen der Anmeldung nach der Freigabe im Browser (KO-06): Was geschieht mit dem neuen App-Passwort? - Annahme: Es wird wieder widerrufen. Scheitert beim Abmelden der Widerruf, wird trotzdem abgemeldet und einmal darauf hingewiesen, dass das Gerät in den Nextcloud-Sicherheitseinstellungen noch steht.
+  - Bestätigung eines Fern-Wipes an den Server: Wiederholen? - Annahme: "best effort", kein erneuter Versuch, wenn die Anmeldedaten schon gelöscht sind.
+  - App-Passwort vorübergehend nicht lesbar (Keystore direkt nach dem Start): Abmelden? - Annahme: Nein, die App versucht es später wieder und meldet nichts als "abgemeldet".
+  - Abgesagte Termine: Anzeigen und erinnern? - Annahme: Termine mit `STATUS:CANCELLED` werden nicht angezeigt und erinnern nicht. Eine anderswo bereits bestätigte Erinnerung (ACKNOWLEDGED) erscheint nicht noch einmal.
+  - Serie teilen "dieser und alle folgenden" (WH-05): Was geschieht mit Ausnahmen nach dem Teilungspunkt? - Annahme: Ausgelassene und geänderte Termine werden in die neue Serie übernommen. Der Nextcloud-Webkalender verwirft sie, die App weicht hier bewusst ab, weil sonst Daten verloren gingen.
+  - Wiederholung auf "Nie" stellen: Annahme: Das entfernt auch alle geänderten Einzeltermine der Serie. Das Formular soll davor warnen (kommt mit dem Formular, AP-23b).
+  - Erster Termin einer Serie: "dieser und alle folgenden" und "alle" sind dort gleichwertig. Annahme: Beide werden angeboten. Frage: Soll eine davon ausgeblendet werden?
+  - Import (IM-04): Ältere Fassung, gleiche Fassung, andere Methoden? - Annahme: Eine ältere Fassung (niedrigere SEQUENCE) überschreibt einen vorhandenen Termin nicht. Bei gleicher Fassung bleibt die eigene Zusage oder Absage erhalten. Dateien mit METHOD REPLY, COUNTER, DECLINECOUNTER, REFRESH oder CANCEL werden nicht importiert (eine Absage-Mail löscht im MVP keinen Termin).
+  - SEQUENCE: Annahme: Sie wird auch bei Änderung von Ort oder Status erhöht (Teilnehmer werden informiert).
+  - "Fünfter Wochentag im Monat" (z. B. der 5. Montag): Annahme: gilt als nicht im Formular darstellbar und bleibt unverändert.
+  - Kontrast: Annahme: DESIGN 1.6 "Text mindestens WCAG AA" geht vor einzelnen Tokenwerten. Akzenttext auf getönten Flächen (gewähltes Segment, gewählter Chip, tonaler Button) ist etwas dunkler als `--accent`, der Warnhinweis im dunklen Design hat dunkle statt weiße Schrift.
+  - Termintexte in den Wochenansichten: Annahme: Sie folgen den Regeln des Klickdummys (CSS) und nicht der Prosa in `DESIGN.md`, wo beide abweichen.
+  - Prozess-Neustart durch Android: Annahme: Gewählter Tab und Kalenderansicht werden wiederhergestellt, geöffnete Unterbildschirme nicht.
+  - Snackbar mit "Rückgängig": Annahme: Sie pausiert, solange die App im Hintergrund ist, und bleibt mit Bedienungshilfen so lange stehen, wie Android es empfiehlt.
+  - Netz: Was heißt "online"? - Annahme: jede Verbindung mit Internetfähigkeit, auch ohne Prüfung durch Android (für einen Server nur im Heimnetz nötig).
 
 ## 6. Start der App (vom Projektinhaber am 08.12.2026 freigegeben für eine unbeaufsichtigte Nachtsitzung)
 
@@ -230,33 +247,33 @@ Entwicklungsrechner (geprüft am 08.12.2026):
 
 ## 9. Nachtsitzung 09.12.2026: Arbeitspakete
 
-Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: Nacht vom 09.12.2026, nach den Commits bis AP-08). "Durchsicht läuft" heißt: unabhängige Durchsicht noch nicht abgeschlossen, ihre Korrekturen folgen als eigener Commit (Abschnitt 5 (c)). AP-11 ist zurückgestellt (Stufe 2), alle nicht genannten Pakete sind offen. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
+Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelbeschreibung in 13.3). Diese Tabelle wird nach jedem Paket aktualisiert (Stand: 09.12.2026, später Vormittag, nach dem Commit der Ganztagsleiste 94384f4). "Durchsicht läuft" heißt: unabhängige Durchsicht noch nicht abgeschlossen, ihre Korrekturen folgen als eigener Commit (Abschnitt 5 (c)). "Korrekturen in Arbeit" heißt: Durchsicht abgeschlossen, Korrekturen noch nicht committet. AP-11 ist zurückgestellt (Stufe 2), alle nicht genannten Pakete sind offen. Abschnitt 10 (wird am Ende der Sitzung ergänzt) listet jede MUSS-Anforderung mit ihrem Stand.
 
 | AP | Titel | Modul | Stand |
 |---|---|---|---|
 | 01 | Projektgerüst und Domänentypen | alle (Gerüst), `:model` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
-| 02 | iCalendar-Textbaum und Werte (Prototyp Rundlauf) | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (222 Tests im Modul) |
+| 02 | iCalendar-Textbaum und Werte (Prototyp Rundlauf) | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (426 Tests im Modul zuletzt) |
 | 03 | HTTP-Basis, Login Flow v2, OCS, GitHub (Prototyp Login) | `:remote` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
-| 04 | Datenbankschema und Abfragen | `:store` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (90 Tests) |
+| 04 | Datenbankschema und Abfragen | `:store` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (91 Tests) |
 | 05 | Zeiträume, Geometrie, Layouts, Farben | `:viewlogic` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
-| 06 | UI-Grundgerüst: Theme, Bausteine, `AppPlatform`, Routen, Galerie | `:app` | in Arbeit |
-| 07 | Zeitzonen und Wiederholungen (Prototyp) | `:ical` | erledigt und committet (161 Tests im Modul zu diesem Zeitpunkt), Durchsicht läuft |
-| 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | erledigt und committet (229 Tests im Modul), Durchsicht läuft |
-| 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | erledigt und committet (252 Tests im Modul), Durchsicht läuft |
-| 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | in Arbeit |
-| 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | offen |
+| 06 | UI-Grundgerüst: Theme, Bausteine, `AppPlatform`, Routen, Galerie | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 07 | Zeitzonen und Wiederholungen (Prototyp) | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 08 | CalDAV-Client (Prototyp `sync-collection`, ETag) | `:remote` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (278 Tests im Modul) |
+| 09 | Gesten-Zustandsmaschinen (Prototyp Gestenlogik) | `:viewlogic` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (292 Tests im Modul) |
+| 10a | Termine lesen, Wiederholungs- und Alarm-Codec, neue Termine, Inhaltsgleichheit | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
+| 10b | Termine ändern, Serien, Import-Aufteilung | `:ical` | erledigt, committet, Durchsicht erledigt, Korrekturen in Arbeit |
 | 11 | Teilen und Activity (Stufe-0-Prototyp) | `:remote` | zurückgestellt (Stufe 2) |
-| 12 Teil 1 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Kalender | `:core` | erledigt und committet (101 Tests im Modul), Durchsicht läuft |
-| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | offen (nach 10a) |
-| 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | offen |
+| 12 Teil 1 | Kern: Ports mit No-op-Umsetzung, Zeit, Einstellungen, lokaler Speicher, Kalender | `:core` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (101 Tests im Modul zu diesem Zeitpunkt) |
+| 12 Teil 2 | Kern: Vorkommen-Materialisierer, Terminabfragen | `:core` | erledigt und committet (309 Tests im Modul), Durchsicht läuft |
+| 13a | Sync: Kalenderliste, Herunterladen, Koordinator, Überblick, Notizen | `:core` | in Arbeit (Herunterladen, Koordinator; noch nicht committet) |
 | 13b | Sync: Hochladen, Grabsteine, Fehler je Objekt, Konflikte | `:core` | offen |
-| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden (vor den Sync-Paketen, mit Nahtstellen für die Sync-Engine) | `:core` | in Arbeit |
+| 14 | Konto: Einrichtung, erneute Anmeldung, Wipe, Abmelden (vor den Sync-Paketen, mit Nahtstellen für die Sync-Engine) | `:core` | erledigt, committet, Durchsicht erledigt, Korrekturen committet |
 | 15 | Termin-Dienst mit Rückgängig, Import | `:core` | offen |
-| 16 | Erinnerungsplanung und Update-Dienst | `:core` | offen |
-| 17 | Plattform-Basis | `:platform` | offen |
-| 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | offen |
-| 19a | Arbeitswoche und Woche: Darstellung | `:app` | offen |
-| 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | offen |
+| 16 | Erinnerungsplanung und Update-Dienst | `:core` | in Arbeit (Erinnerungsplanung, Update-Dienst; noch nicht committet) |
+| 17 | Plattform-Basis | `:platform` | erledigt, committet, Durchsicht erledigt, Korrekturen committet (97 Tests im Modul) |
+| 18 | Hintergrund, Alarme, Benachrichtigungen, Installer | `:platform` | in Arbeit (noch nicht committet) |
+| 19a | Arbeitswoche und Woche: Darstellung | `:app` | erledigt, committet, Durchsicht erledigt, Korrekturen in Arbeit |
+| 19b | Arbeitswoche und Woche: Gesten, Auswahl, Serienfrage, Rückgängig | `:app` | in Arbeit (noch nicht committet) |
 | 20 | Monat und Tagesansicht | `:app` | offen |
 | 21 | Anmeldung, Berechtigungen, erneute Anmeldung, `NcPlatformAdapter` | `:app` | offen |
 | 22a | Hauptansicht und Datenanbindung | `:app` | offen |
@@ -269,14 +286,14 @@ Quelle: `docs/architektur.md` 13.2 (dort mit Abhängigkeiten, Wellen und Einzelb
 | 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | offen |
 | 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | offen |
 
-## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht)
+## 10. Abbruch der Nachtsitzung am 09.12.2026 gegen 03:15 Uhr (Nutzungslimit erreicht) - historisch
 
-Die Sitzung wurde vom Nutzungslimit beendet, nicht von einem Fehler. Alle laufenden Agenten wurden angehalten. **Das Ziel ist nicht erreicht**, der Stand ist:
+**Dieser Abschnitt ist historisch.** Die Sitzung wurde um 03:15 vom Nutzungslimit beendet (nicht von einem Fehler) und am Vormittag fortgesetzt. Die unten unter "nicht committet" genannte Arbeit ist inzwischen fertiggestellt und committet (Commits 8fed9b8 bis 94384f4 vom Vormittag, siehe `git log`): AP-10b mit den Korrekturen zu AP-07 und AP-10a, die Korrekturen zu AP-08, AP-12 Teil 2 mit den Korrekturen zu AP-14, AP-17, AP-19a sowie die Korrekturen zu AP-06. Nicht committet im Arbeitsbaum ist nur die laufende Arbeit an AP-13a, AP-16, AP-18 und AP-19b (Abschnitt 9). Aktueller Stand: Abschnitt 9. Die Annahmen der Nacht stehen jetzt in Abschnitt 5. Stand um 03:15:
 
 - **Committet und getestet** (Stand der Commits, `git log`): Gerüst (AP-01), iCalendar-Textbaum (AP-02), HTTP und Login Flow (AP-03), Datenbank (AP-04), Ansichtslogik (AP-05), UI-Grundgerüst (AP-06), Zeitzonen und Wiederholungen (AP-07), CalDAV-Client (AP-08), Gesten-Zustandsmaschinen (AP-09), Termine lesen (AP-10a), Kern-Grundlagen (AP-12 Teil 1), Konto (AP-14). Review-Korrekturen committet für AP-01 bis AP-05, AP-09 und AP-12 Teil 1.
-- **Nicht committet, unfertig und ungeprüft im Arbeitsbaum** (angehaltene Agenten, kann nicht übersetzbar sein): `ical/` (AP-10b sowie Review-Korrekturen zu AP-07 und AP-10a), `remote/` (Review-Korrekturen zu AP-08), `core/` (AP-12 Teil 2, Review-Korrekturen zu AP-14, dabei Ergänzungen in `model/`), `platform/` (AP-17), `app/` (AP-19a, Anpassung von `SourceRulesTest`). Vor dem Weiterarbeiten je Modul prüfen (`git status`, `git diff`), dann fertigstellen oder mit `git restore`/`git clean` verwerfen.
-- **Offene Review-Befunde ohne Korrektur:** AP-07 (u. a. Endlosschleife bei bösartigen Regeln, falscher Sommerzeit-Versatz bei unbekannter VTIMEZONE), AP-08 (Blocker: abgeschnittene Multistatus-Antwort wird als vollständig gelesen), AP-10a (Wochentagsregel bei abweichender Zone, abgesagte Einzeltermine), AP-14 (zwei Blocker: geschlossene Datenbank nach Abmelden, Abmelden nicht absturzfest). Die Reviews zu AP-06 (Code) liefen noch und haben kein Ergebnis.
+- **Nicht committet, unfertig und ungeprüft im Arbeitsbaum** (angehaltene Agenten): `ical/` (AP-10b sowie Review-Korrekturen zu AP-07 und AP-10a), `remote/` (Review-Korrekturen zu AP-08), `core/` (AP-12 Teil 2, Review-Korrekturen zu AP-14, dabei Ergänzungen in `model/`), `platform/` (AP-17), `app/` (AP-19a, Anpassung von `SourceRulesTest`). Inzwischen erledigt, siehe oben.
+- **Offene Review-Befunde ohne Korrektur:** AP-07 (u. a. Endlosschleife bei bösartigen Regeln, falscher Sommerzeit-Versatz bei unbekannter VTIMEZONE), AP-08 (Blocker: abgeschnittene Multistatus-Antwort wird als vollständig gelesen), AP-10a (Wochentagsregel bei abweichender Zone, abgesagte Einzeltermine), AP-14 (zwei Blocker: geschlossene Datenbank nach Abmelden, Abmelden nicht absturzfest). Die Reviews zu AP-06 (Code) liefen noch. Alle inzwischen korrigiert und committet.
 - **Emulator:** Das AVD `nck_api36` wurde einmal gestartet (Start in 67 s), die Screenshot- und Designprüfung des UI-Grundgerüsts wurde aber abgebrochen. Die Oberfläche ist damit **noch nicht** im Emulator geprüft. Der Emulator läuft nicht mehr.
-- **Nicht begonnen:** Sync-Engine (AP-13a/b), Termin-Dienst und Import (AP-15), Erinnerungen und Update (AP-16), Hintergrund/Alarme/Benachrichtigungen (AP-18), alle Bildschirme ab AP-19b, Verdrahtung, Endkontrolle. Damit ist noch keine MUSS-Anforderung der Stufe 1 in der App benutzbar. Die Tabelle je MUSS-Anforderung fehlt noch.
-- **Offen am Werkzeug:** Härtung von `tools/gradle-locked.sh` (seltenes Überlappen zweier Läufe, `--stop` nie verwenden). Die im Netzwerkmodul zur Laufzeit zusammengesetzten XML-Namensräume sollen durch feste Konstanten ersetzt werden.
-- **Weitere Annahmen dieser Nacht (noch nicht in Abschnitt 5):** abgesagte Termine (`STATUS:CANCELLED`) werden nicht angezeigt und erinnern nicht; nach Abmelden oder Fern-Wipe startet die App ihren Prozess neu; erneute Anmeldung nur bei ungültigem Konto; scheitert der Widerruf des App-Passworts beim Abmelden, wird trotzdem abgemeldet und einmal darauf hingewiesen.
+- **Nicht begonnen** (damals): Sync-Engine (AP-13a/b), Termin-Dienst und Import (AP-15), Erinnerungen und Update (AP-16), Hintergrund/Alarme/Benachrichtigungen (AP-18), alle Bildschirme ab AP-19b, Verdrahtung, Endkontrolle. Davon sind AP-13a, AP-16, AP-18 und AP-19b jetzt begonnen. Noch keine MUSS-Anforderung der Stufe 1 ist in der App benutzbar. Die Tabelle je MUSS-Anforderung fehlt noch.
+- **Offen am Werkzeug:** Härtung von `tools/gradle-locked.sh` (seltenes Überlappen zweier Läufe, `--stop` nie verwenden). Die im Netzwerkmodul zur Laufzeit zusammengesetzten XML-Namensräume sollen durch feste Konstanten ersetzt werden. Ein Commit (d251137) hat die Quelltext-Regel für DAV- und XmlPull-Bezeichner angepasst.
+- **Weitere Annahmen dieser Nacht:** jetzt in Abschnitt 5 (abgesagte Termine, Neustart nach Abmelden, erneute Anmeldung, Widerruf des App-Passworts).
