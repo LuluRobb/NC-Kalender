@@ -49,7 +49,7 @@ class Config(
     val allowWrite: Boolean,
     val subscriptionUrl: String?,
     val allowScheduling: Boolean = false,
-    /** Optional search term of a group both test users belong to (key shareGroup); the group colour probe looks for "Testgruppe" without it. */
+    /** Optional name or id of a group in which both test accounts are members (key shareGroup); without it the group colour probe is skipped. */
     val shareGroup: String? = null,
 ) {
     override fun toString(): String = "Config(redacted)"
