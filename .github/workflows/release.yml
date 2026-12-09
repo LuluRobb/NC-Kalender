@@ -1,4 +1,6 @@
-# Every push to main publishes a new GitHub release, marked as latest.
+# Every push to main publishes a new GitHub release, marked as latest when it carries the
+# highest version. A re-run of an existing release updates it in place (APK replaced, release
+# never deleted) and never makes an older release the latest one.
 # "Check version" runs first and stops the release before any real work when the base
 # version is not new. Then "Test" and "Build APK" run in parallel; "Publish release" only
 # runs when both succeeded. "Submit dependencies" runs alongside and never blocks the release.
@@ -31,7 +33,12 @@ env:
   # TODO: replace with the SHA-256 fingerprint of the release certificate (keytool -list -v).
   RELEASE_CERT_SHA256: "TODO-REPLACE-WITH-RELEASE-CERT-SHA256"
 
-# Releases run one after another, none is cancelled.
+# Releases run one after another, a running release is never cancelled. GitHub keeps only
+# one waiting run per group, though: when a third push arrives while one release runs and
+# another run waits, the waiting run is cancelled and replaced by the newest. The commit of
+# the cancelled run gets no release of its own. That is harmless: the release is named by
+# the base version, so the newest commit publishes it ("Check version" of that run sees the
+# version as new). A cancelled run can also be started again with "Re-run" if needed.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -221,23 +228,75 @@ jobs:
           name: apk
           path: dist
 
-      - name: Create release
+      - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
-          APK: dist/${{ needs.build.outputs.apk-name }}
+          APK_NAME: ${{ needs.build.outputs.apk-name }}
         run: |
+          set -euo pipefail
+
+          # Exit code 0: the API path exists. 1: HTTP 404. Any other error ends the job.
+          exists() {
+            local out
+            if out=$(gh api "$1" 2>&1); then
+              return 0
+            fi
+            if [[ "$out" == *"HTTP 404"* ]]; then
+              return 1
+            fi
+            echo "::error::gh api $1 failed: $out"
+            exit 1
+          }
+
           tag="v$VERSION"
-          # The tag is v<base version>. "Check version" only lets a version through that has
-          # no release yet or whose tag already points to this commit (re-run), so deleting
-          # an existing release here only ever replaces the release of this very commit.
-          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
-          gh release create "$tag" "$APK" \
-            --target "$GITHUB_SHA" \
-            --title "NC Kalender $VERSION" \
-            --generate-notes \
-            --latest
+          apk="dist/$APK_NAME"
+
+          # "Latest" is what the update check of the app reads (/releases/latest). It must
+          # always be the highest released version, also when an old commit is re-run: only
+          # then this release is marked as latest, otherwise it is explicitly not.
+          released=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name')
+          # Only plain release tags count (not the pre-release tag "dev" or anything else).
+          versions=$(printf '%s\n' $released | sed -n '/^v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$/p')
+          highest=$(printf '%s\n' $versions "$tag" | sort -V | tail -n 1)
+          if [ "$highest" = "$tag" ]; then
+            latest=true
+          else
+            latest=false
+            echo "::notice::$tag is not the highest release ($highest), it is not marked as latest"
+          fi
+
+          # A draft with the tag name (left over from a failed run) is never the public release.
+          drafts=$(gh api "repos/$GH_REPO/releases" --paginate \
+            --jq '.[] | select(.draft) | [.id, .tag_name] | @tsv')
+          while IFS=$'\t' read -r id name; do
+            if [ "$name" = "$tag" ]; then
+              gh api --method DELETE "repos/$GH_REPO/releases/$id"
+            fi
+          done <<< "$drafts"
+
+          # "Check version" only lets a version through that has no release yet or whose tag
+          # already points to this commit (re-run). An existing release is therefore updated
+          # in place and never deleted: its page, notes and tag stay as they are.
+          if exists "repos/$GH_REPO/releases/tags/$tag"; then
+            gh release upload "$tag" "$apk" --clobber
+            # Keep exactly one APK: delete every asset except the new one.
+            assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            for asset in $assets; do
+              if [ "$asset" != "$APK_NAME" ]; then
+                gh release delete-asset "$tag" "$asset" --yes
+              fi
+            done
+            gh release edit "$tag" --title "NC Kalender $VERSION" --latest="$latest"
+          else
+            gh release create "$tag" "$apk" \
+              --target "$GITHUB_SHA" \
+              --title "NC Kalender $VERSION" \
+              --generate-notes \
+              --latest="$latest"
+          fi
 
   # Reports the resolved Gradle dependencies to GitHub so that Dependabot alerts
   # also cover the version catalog and transitive dependencies. GitHub cannot read
