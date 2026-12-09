@@ -112,6 +112,7 @@ fun NcDatabase.addOccurrence(
     summary: String? = null,
     location: String? = null,
     isOverride: Boolean = false,
+    zoneId: String? = null,
 ) {
     occurrenceQueries.insertOccurrence(
         objectId = objectId,
@@ -123,6 +124,7 @@ fun NcDatabase.addOccurrence(
         startDay = startUtc / DAY_MS,
         endDay = maxOf(startUtc, endUtc - 1) / DAY_MS,
         zoneDependent = allDay,
+        zoneId = zoneId,
         summary = summary,
         location = location,
         isOverride = isOverride,

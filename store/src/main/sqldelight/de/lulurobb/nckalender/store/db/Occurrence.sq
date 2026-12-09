@@ -10,6 +10,7 @@ CREATE TABLE occurrence (
   start_day INTEGER NOT NULL,            -- epoch day of the first day shown
   end_day INTEGER NOT NULL,              -- epoch day of the last day shown (inclusive, >= start_day)
   zone_dependent INTEGER AS kotlin.Boolean NOT NULL, -- all-day or floating: recomputed after a zone change
+  zone_id TEXT,                          -- NULL = floating or all-day; else the resolved zone of the occurrence (Europe/London, UTC)
   summary TEXT,                          -- only for overrides; NULL = inherit calendar_object.summary, '' = explicitly empty
   location TEXT,                         -- only for overrides; NULL = inherit calendar_object.location, '' = explicitly empty
   is_override INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
@@ -32,7 +33,7 @@ CREATE TABLE expansion_window (
 -- empty" (COALESCE would otherwise fall back to the object value).
 -- A zero-length occurrence at from is inside, one at to is outside. Parameters in this order: from, to.
 selectInRange:
-SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
        COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
        c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
 FROM occurrence o
@@ -44,7 +45,7 @@ ORDER BY o.all_day DESC, o.start_utc, o.end_utc DESC, o.object_id, o.recurrence_
 
 -- One occurrence for the detail view and the notification (title and location via COALESCE).
 selectOccurrence:
-SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
        COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
        o.is_override, obj.uid, obj.state, obj.is_recurring, obj.is_invitation
 FROM occurrence o
@@ -55,7 +56,7 @@ WHERE o.object_id = :objectId AND o.recurrence_key = :recurrenceKey;
 -- Joined with the object so that an observer is notified when the object goes away through a cascade.
 selectOccurrencesOfObject:
 SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
-       o.zone_dependent, o.summary, o.location, o.is_override
+       o.zone_dependent, o.zone_id, o.summary, o.location, o.is_override
 FROM occurrence o
 JOIN calendar_object obj ON obj.id = o.object_id
 WHERE o.object_id = :objectId
@@ -67,9 +68,9 @@ DELETE FROM occurrence WHERE object_id = :objectId;
 
 insertOccurrence:
 INSERT OR REPLACE INTO occurrence(object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day,
-                                  zone_dependent, summary, location, is_override)
+                                  zone_dependent, zone_id, summary, location, is_override)
 VALUES (:objectId, :recurrenceKey, :calendarId, :startUtc, :endUtc, :allDay, :startDay, :endDay,
-        :zoneDependent, :summary, :location, :isOverride);
+        :zoneDependent, :zoneId, :summary, :location, :isOverride);
 
 -- 5.3 rule 4: objects to expand again after a zone change.
 selectZoneDependentObjectIds:

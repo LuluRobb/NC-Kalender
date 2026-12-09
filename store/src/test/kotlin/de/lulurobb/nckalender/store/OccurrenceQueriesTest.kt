@@ -245,9 +245,27 @@ class OccurrenceQueriesTest {
         assertFails {
             t.db.occurrenceQueries.insertOccurrence(
                 objectId = obj, recurrenceKey = "", calendarId = cal, startUtc = 1, endUtc = 2, allDay = true,
-                startDay = 5, endDay = 4, zoneDependent = true, summary = null, location = null, isOverride = false,
+                startDay = 5, endDay = 4, zoneDependent = true, zoneId = null, summary = null, location = null, isOverride = false,
             )
         }
         assertEquals(0L, t.count("occurrence"))
+    }
+
+    @Test
+    fun `the zone of an occurrence round-trips for zoned, UTC and floating rows`() = withDb { t ->
+        val cal = t.db.addCalendar()
+        val obj = t.db.addObject(cal, isRecurring = true)
+        t.db.addOccurrence(obj, cal, 11 * HOUR, 12 * HOUR, recurrenceKey = "london", zoneId = "Europe/London")
+        t.db.addOccurrence(obj, cal, 12 * HOUR, 13 * HOUR, recurrenceKey = "utc", zoneId = "UTC")
+        t.db.addOccurrence(obj, cal, 13 * HOUR, 14 * HOUR, recurrenceKey = "floating", zoneId = null)
+        val expected = mapOf("london" to "Europe/London", "utc" to "UTC", "floating" to null)
+
+        val inRange = t.db.occurrenceQueries.selectInRange(from = from, to = to).executeAsList()
+        assertEquals(expected, inRange.associate { it.recurrence_key to it.zone_id })
+        val ofObject = t.db.occurrenceQueries.selectOccurrencesOfObject(obj).executeAsList()
+        assertEquals(expected, ofObject.associate { it.recurrence_key to it.zone_id })
+        for ((key, zone) in expected) {
+            assertEquals(zone, t.db.occurrenceQueries.selectOccurrence(obj, key).executeAsOne().zone_id)
+        }
     }
 }
