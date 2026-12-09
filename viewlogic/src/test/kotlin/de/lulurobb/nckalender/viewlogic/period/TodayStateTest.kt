@@ -27,9 +27,25 @@ class TodayStateTest {
     }
 
     @Test
-    fun `GE-11 today in a weekend is not visible in the work week`() {
-        assertFalse(TodayState.of(Period.WorkWeek(date(2026, 12, 7)), date(2026, 12, 12)).todayVisible)
+    fun `GE-11 on a weekend the work week of the current ISO week counts as containing today`() {
+        val saturday = date(2026, 12, 12)
+        val sunday = date(2026, 12, 13)
+        for (today in listOf(saturday, sunday)) {
+            val here = TodayState.of(Period.WorkWeek(date(2026, 12, 7)), today)
+            assertTrue(here.todayVisible)
+            assertFalse(here.highlighted)
+            assertEquals(TodayAction.SCROLL_TO_NOW, here.action)
+        }
+        val next = TodayState.of(Period.WorkWeek(date(2026, 12, 14)), saturday)
+        assertFalse(next.todayVisible)
+        assertEquals(TodayAction.GO_TO_TODAY, next.action)
+        assertFalse(TodayState.of(Period.WorkWeek(date(2026, 11, 30)), sunday).todayVisible)
+    }
+
+    @Test
+    fun `GE-11 the week of seven days shows the weekend`() {
         assertTrue(TodayState.of(Period.Week(date(2026, 12, 7)), date(2026, 12, 12)).todayVisible)
+        assertFalse(TodayState.of(Period.Week(date(2026, 12, 14)), date(2026, 12, 12)).todayVisible)
     }
 
     @Test

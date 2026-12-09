@@ -52,7 +52,7 @@ class GridGeometryTest {
         assertEquals(100f, g.columnWidth)
         assertEquals(22f, g.allDayHeight)
         assertEquals(78f, g.gridTop)
-        assertEquals(1440f - 600f, g.maxScrollY)
+        assertEquals(1440f + 160f - 600f, g.maxScrollY)
         assertEquals(150f, g.columnLeft(1))
         assertEquals(2, g.columnAt(260f))
         assertEquals(0, g.columnAt(10f))
@@ -245,5 +245,41 @@ class GridGeometryTest {
         val late = onDay(9, days[0], 23 to 0, 23 to 59)
         val layout = WeekGridLayout.build(days, listOf(late), BERLIN, 20)
         assertEquals(1439, layout.events.single().placement.endMinute)
+    }
+
+
+    @Test
+    fun `DESIGN 5-2 the time axis has 160 dp of space below the 24 hours`() {
+        val g = geometry(emptyList(), viewport = 600f)
+        assertEquals(160f, g.metrics.bottomPadding)
+        assertEquals(1440f + 160f, g.contentHeight)
+        assertEquals(1000f, g.maxScrollY)
+        val end = geometry(emptyList(), scrollY = 1000f, viewport = 600f)
+        // the last slot of the day lies 160 above the bottom, the padding below it behaves like the last slot
+        assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 599f)))
+        assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 450f)))
+        assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 100f + 440f)))
+    }
+
+    @Test
+    fun `a selected bar never returns a handle for a tap in the day header`() {
+        val bar = occurrence(5, allDay(days[1], days[3]), title = "Trip")
+        val g = geometry(listOf(bar))
+        val selection = GridSelection.Bar(ref(5), 1, 3, 0)
+        // the handle area is 44 high around the bar and reaches up to y 43, the header ends at 56
+        assertEquals(GridHit.DayHeader(days[1]), g.hitTest(at(155f, 50f), selection))
+        assertEquals(GridHit.DayHeader(days[3]), g.hitTest(at(445f, 45f), selection))
+        assertEquals(GridHit.BarHandle(ref(5), HandleSide.LEFT), g.hitTest(at(155f, 60f), selection))
+    }
+
+    @Test
+    fun `m1 bars that start on the same day are ordered by their start time`() {
+        val late = occurrence(1, timed(instant(2026, 12, 8, 22), instant(2026, 12, 9, 2)), title = "Late")
+        val early = occurrence(2, timed(instant(2026, 12, 8, 6), instant(2026, 12, 9, 2)), title = "Early")
+        val whole = occurrence(3, allDay(date(2026, 12, 8), date(2026, 12, 9)), title = "Whole")
+        val layout = WeekGridLayout.build(days, listOf(late, early, whole), BERLIN, 20)
+        // all three cover Tuesday and Wednesday: all-day (0) first, then 06:00, then 22:00
+        assertEquals(listOf(ref(3), ref(2), ref(1)), layout.bars.map { it.ref })
+        assertEquals(listOf(0, 1, 2), layout.bars.map { it.placement.row })
     }
 }

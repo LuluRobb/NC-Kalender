@@ -29,6 +29,8 @@ data class GridMetrics(
     val barGap: Float,
     val minBlockHeight: Float,
     val handleHitSize: Float,
+    /** Empty space below the 24 hours, 160 dp in the design (DESIGN 5.2 item 5); 0 gives the bare 24 hours. */
+    val bottomPadding: Float = 0f,
 ) {
     companion object {
         /** The design values scaled by [density] (pixels per dp). */
@@ -39,6 +41,7 @@ data class GridMetrics(
             barGap = 4f * density,
             minBlockHeight = 20f * density,
             handleHitSize = 44f * density,
+            bottomPadding = TimeAxis.BOTTOM_PADDING_DP * density,
         )
     }
 }
@@ -110,8 +113,8 @@ data class GridGeometry(
 
     /** Top of the time axis viewport. */
     val gridTop: Float get() = metrics.headerHeight + allDayHeight
-    val contentHeight: Float get() = 24f * hourHeight
-    val maxScrollY: Float get() = TimeAxis.maxScroll(hourHeight, viewportHeight)
+    val contentHeight: Float get() = 24f * hourHeight + metrics.bottomPadding
+    val maxScrollY: Float get() = TimeAxis.maxScroll(hourHeight, viewportHeight, metrics.bottomPadding)
 
     fun columnLeft(column: Int): Float = metrics.gutterWidth + column * columnWidth
 
@@ -123,7 +126,7 @@ data class GridGeometry(
     /** Screen y of a minute of the day. */
     fun yOfMinute(minute: Float): Float = gridTop - scrollY + minute * hourHeight / 60f
 
-    /** Minute of the day (fractional, not clamped) at screen y. */
+    /** Minute of the day (fractional, not clamped; the bottom padding lies beyond 1440) at screen y. */
     fun minuteAt(y: Float): Float = (y - gridTop + scrollY) * 60f / hourHeight
 
     /** Rectangle of a block of the time axis; at least [GridMetrics.minBlockHeight] high. */
@@ -213,7 +216,8 @@ data class GridGeometry(
                 return edge?.let { GridHit.DraftHandle(it) }
             }
             is GridSelection.Bar -> {
-                val side = barHandleSide(barRect(selection.firstColumn, selection.lastColumn, selection.row), pos)
+                // The day header does nothing (GE-01): a bar handle never reaches into it.
+                val side = if (pos.y < metrics.headerHeight) null else barHandleSide(barRect(selection.firstColumn, selection.lastColumn, selection.row), pos)
                 return side?.let { GridHit.BarHandle(selection.ref, it) }
             }
         }

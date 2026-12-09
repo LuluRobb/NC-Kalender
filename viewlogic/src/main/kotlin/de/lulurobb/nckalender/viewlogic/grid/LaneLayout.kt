@@ -34,7 +34,7 @@ object LaneLayout {
         if (hourHeight <= 0f) 0 else ceil(minBlockHeight * 60f / hourHeight).toInt()
 
     /**
-     * Assigns lanes (AN-10). The visible interval of an event is `[start, max(end, start + minVisualMinutes)]`.
+     * Assigns lanes (AN-10). The visible interval of an event is `[start, max(end, start + minVisualMinutes)]`, at least one minute long (so two events of zero length at the same start do not share a lane).
      * Events are sorted by start, longer first (by visible interval), then by id. Groups are formed from
      * transitively overlapping intervals (touching intervals do not overlap); in each group every event takes
      * the first free lane, and all events of the group get the group's lane count.
@@ -42,7 +42,7 @@ object LaneLayout {
      */
     fun assign(items: List<LaneInput>, minVisualMinutes: Int): List<LanePlacement> {
         val sorted = items
-            .map { Visual(it, maxOf(it.endMinute, it.startMinute + minVisualMinutes)) }
+            .map { Visual(it, maxOf(it.endMinute, it.startMinute + minVisualMinutes, it.startMinute + 1)) }
             .sortedWith(
                 compareBy<Visual> { it.input.startMinute }
                     .thenByDescending { it.visualEnd - it.input.startMinute }

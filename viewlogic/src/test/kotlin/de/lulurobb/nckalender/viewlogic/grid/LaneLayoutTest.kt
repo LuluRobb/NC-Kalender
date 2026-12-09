@@ -97,4 +97,12 @@ class LaneLayoutTest {
         assertEquals(8, LaneLayout.minVisualMinutes(20f, 160f))
         assertEquals(0, LaneLayout.minVisualMinutes(20f, 0f))
     }
+
+
+    @Test
+    fun `two events of zero length at the same start do not share a lane`() {
+        val result = LaneLayout.assign(listOf(input(1, min(9), min(9)), input(2, min(9), min(9))), minVisualMinutes = 0)
+        assertEquals(mapOf(1L to (0 to 2), 2L to (1 to 2)), lanes(result))
+        assertEquals(min(9) + 1, result.first().visualEndMinute)
+    }
 }

@@ -45,7 +45,8 @@ data class WeekGridLayout(
             for (occ in occurrences) {
                 val span = EventSpan.of(occ.time, zone)
                 if (span.isBar) {
-                    barInputs += BarInput(occ.ref, span.firstDay, span.lastDay)
+                    val startMinute = (occ.time as? EventTime.Timed)?.let { EventSpan.minutesOn(it, span.firstDay, zone).start } ?: 0
+                    barInputs += BarInput(occ.ref, span.firstDay, span.lastDay, startMinute = startMinute)
                 } else {
                     val column = days.indexOf(span.firstDay)
                     val time = occ.time as? EventTime.Timed ?: continue

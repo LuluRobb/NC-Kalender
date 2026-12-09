@@ -36,6 +36,7 @@ fun occurrence(
     readOnly: Boolean = false,
     hasConflict: Boolean = false,
     key: String = "",
+    recurring: Boolean = false,
 ): Occurrence = Occurrence(
     ref = ref(id, key),
     calendarId = CalendarId(1),
@@ -43,13 +44,21 @@ fun occurrence(
     location = location,
     time = time,
     color = color,
-    isRecurring = false,
+    isRecurring = recurring,
     readOnly = readOnly,
     hasConflict = hasConflict,
 )
 
 /** Timed occurrence on one day from hour:minute to hour:minute. */
-fun onDay(id: Long, day: LocalDate, from: Pair<Int, Int>, to: Pair<Int, Int>, title: String = "Event $id", readOnly: Boolean = false): Occurrence =
+fun onDay(
+    id: Long,
+    day: LocalDate,
+    from: Pair<Int, Int>,
+    to: Pair<Int, Int>,
+    title: String = "Event $id",
+    readOnly: Boolean = false,
+    recurring: Boolean = false,
+): Occurrence =
     occurrence(
         id,
         timed(
@@ -58,4 +67,5 @@ fun onDay(id: Long, day: LocalDate, from: Pair<Int, Int>, to: Pair<Int, Int>, ti
         ),
         title = title,
         readOnly = readOnly,
+        recurring = recurring,
     )

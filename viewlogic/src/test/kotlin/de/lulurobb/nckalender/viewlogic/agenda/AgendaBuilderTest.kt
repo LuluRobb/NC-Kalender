@@ -209,4 +209,25 @@ class AgendaBuilderTest {
         assertEquals(ro.ref, row.ref)
         assertEquals(ro.calendarId, row.calendarId)
     }
+
+
+    @Test
+    fun `m6 the last day of an event that ends at midnight reports the end of the day`() {
+        // Friday 22:00 to Monday 00:00: the last day is Sunday
+        val weekend = occurrence(30, timed(instant(2026, 12, 11, 22), instant(2026, 12, 14, 0)), title = "Retreat")
+        val sunday = rows(build(date(2026, 12, 13), listOf(weekend), now = instant(2026, 12, 1))).single()
+        assertEquals(AgendaTime.EndOnly(LocalTime.MIDNIGHT, endsAtMidnight = true), sunday.time)
+        val friday = rows(build(date(2026, 12, 11), listOf(weekend), now = instant(2026, 12, 1))).single()
+        assertEquals(AgendaTime.StartOnly(LocalTime.of(22, 0)), friday.time)
+        // an ordinary end is not flagged
+        val ordinary = rows(build(date(2026, 12, 10), listOf(night), now = instant(2026, 12, 1))).single()
+        assertEquals(AgendaTime.EndOnly(LocalTime.of(6, 0), endsAtMidnight = false), ordinary.time)
+    }
+
+    @Test
+    fun `m6 a one-day event ending at midnight reports the end of the day too`() {
+        val late = occurrence(31, timed(instant(2026, 12, 9, 22), instant(2026, 12, 10, 0)), title = "Late")
+        val row = rows(build(TODAY, listOf(late))).single()
+        assertEquals(AgendaTime.Range(LocalTime.of(22, 0), LocalTime.MIDNIGHT, endsAtMidnight = true), row.time)
+    }
 }

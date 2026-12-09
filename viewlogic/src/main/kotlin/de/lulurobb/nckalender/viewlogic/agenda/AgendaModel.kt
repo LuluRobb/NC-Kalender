@@ -11,14 +11,17 @@ sealed interface AgendaTime {
     /** "Ganztägig": all-day event, or a day between the first and last day of a multi-day event with times. */
     data object AllDay : AgendaTime
 
-    /** One-day event: start above end. */
-    data class Range(val start: LocalTime, val end: LocalTime) : AgendaTime
+    /**
+     * One-day event: start above end. [endsAtMidnight] is true when the end is 00:00 of the next day: the UI
+     * prints "24:00" instead of "00:00" (same for [EndOnly]).
+     */
+    data class Range(val start: LocalTime, val end: LocalTime, val endsAtMidnight: Boolean = false) : AgendaTime
 
     /** First day of a multi-day event with times: the start above the word "Beginn". */
     data class StartOnly(val start: LocalTime) : AgendaTime
 
     /** Last day of a multi-day event with times: the end above the word "Ende". */
-    data class EndOnly(val end: LocalTime) : AgendaTime
+    data class EndOnly(val end: LocalTime, val endsAtMidnight: Boolean = false) : AgendaTime
 }
 
 /** Period of a multi-day event for the sub line; the UI formats the dates and joins the location with a middle dot separator (DESIGN 5.4). */

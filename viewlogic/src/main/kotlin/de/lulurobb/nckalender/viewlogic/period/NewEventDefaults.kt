@@ -6,7 +6,11 @@ import java.time.LocalDateTime
 /** Start and end of a new event as handed to the form; [allDay] events use the dates and ignore the times. */
 data class NewEventTimes(val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean)
 
-/** Defaults for new events (GE-08, GE-02, GE-07, GE-15, ES-04). */
+/**
+ * Defaults for new events (GE-08, GE-02, GE-07, GE-15, ES-04). The results are local date times without a zone.
+ * A local time that falls into the gap of a clock change (02:00 to 03:00 on 29 March 2026 in Berlin) is resolved
+ * by the caller when it converts to an instant with its zone, like any other time entered in the form.
+ */
 object NewEventDefaults {
 
     /**

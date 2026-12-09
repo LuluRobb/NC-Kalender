@@ -22,6 +22,13 @@ data class TodayState(val todayVisible: Boolean) {
     val action: TodayAction get() = if (todayVisible) TodayAction.SCROLL_TO_NOW else TodayAction.GO_TO_TODAY
 
     companion object {
-        fun of(period: Period, today: LocalDate): TodayState = TodayState(Periods.contains(period, today))
+        /**
+         * In the work week on a Saturday or Sunday the Monday-to-Friday week of the current ISO week counts as
+         * the period that contains today (the button is pale and scrolls to the current time).
+         */
+        fun of(period: Period, today: LocalDate): TodayState {
+            if (period is Period.WorkWeek) return TodayState(period.monday == Periods.mondayOf(today))
+            return TodayState(Periods.contains(period, today))
+        }
     }
 }

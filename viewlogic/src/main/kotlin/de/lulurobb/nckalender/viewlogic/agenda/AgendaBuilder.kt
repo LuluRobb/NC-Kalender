@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.viewlogic.period.EventSpan
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -83,10 +84,12 @@ object AgendaBuilder {
                 val end = time.end.atZone(zone)
                 val startTime = start.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
                 val endTime = end.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
+                // An end exactly at 0:00 of a later day ends the previous day at 24:00 (6.8).
+                val atMidnight = endTime == LocalTime.MIDNIGHT && time.end.isAfter(time.start)
                 agendaTime = when {
-                    !multi -> AgendaTime.Range(startTime, endTime)
+                    !multi -> AgendaTime.Range(startTime, endTime, endsAtMidnight = atMidnight)
                     day == entry.span.firstDay -> AgendaTime.StartOnly(startTime)
-                    day == entry.span.lastDay -> AgendaTime.EndOnly(endTime)
+                    day == entry.span.lastDay -> AgendaTime.EndOnly(endTime, endsAtMidnight = atMidnight)
                     else -> AgendaTime.AllDay
                 }
                 if (multi) spanText = AgendaSpanText.DateTimes(start.toLocalDateTime(), end.toLocalDateTime())

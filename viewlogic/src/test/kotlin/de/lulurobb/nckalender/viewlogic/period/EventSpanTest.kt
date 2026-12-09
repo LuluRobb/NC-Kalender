@@ -101,4 +101,49 @@ class EventSpanTest {
         assertFalse(EventSpan.isPast(allDay(date(2026, 12, 9)), now, BERLIN))
         assertTrue(EventSpan.isPast(allDay(date(2026, 12, 8)), now, BERLIN))
     }
+
+
+    @Test
+    fun `6-8 a zero-length event at midnight is a short block at the start of the day`() {
+        val time = timed(instant(2026, 12, 9, 0), instant(2026, 12, 9, 0))
+        assertEquals(MinuteSpan(0, 15), EventSpan.minutesOn(time, date(2026, 12, 9), BERLIN))
+        assertEquals(date(2026, 12, 9), EventSpan.of(time, BERLIN).lastDay)
+        // a real event from midnight to midnight still fills the day
+        assertEquals(MinuteSpan(0, 1440), EventSpan.minutesOn(timed(instant(2026, 12, 9, 0), instant(2026, 12, 10, 0)), date(2026, 12, 9), BERLIN))
+    }
+
+    @Test
+    fun `6-8 minutes are wall clock minutes on the day the clocks go forward`() {
+        // 29 March 2026: 02:00 becomes 03:00. 01:30 CET to 03:30 CEST lasts one hour
+        val time = timed(instant(2026, 3, 29, 1, 30), instant(2026, 3, 29, 3, 30))
+        assertEquals(java.time.Duration.ofHours(1), java.time.Duration.between(time.start, time.end))
+        assertEquals(MinuteSpan(90, 210), EventSpan.minutesOn(time, date(2026, 3, 29), BERLIN))
+        val span = EventSpan.of(time, BERLIN)
+        assertEquals(date(2026, 3, 29), span.firstDay)
+        assertEquals(date(2026, 3, 29), span.lastDay)
+        assertFalse(span.isBar)
+    }
+
+    @Test
+    fun `6-8 minutes are wall clock minutes on the day the clocks go back`() {
+        // 25 October 2026: 03:00 CEST becomes 02:00 CET. 02:30 CEST to 02:30 CET lasts one hour on the wall clock 02:30 to 02:30
+        val start = java.time.LocalDateTime.of(2026, 10, 25, 2, 30).atZone(BERLIN).withEarlierOffsetAtOverlap().toInstant()
+        val end = java.time.LocalDateTime.of(2026, 10, 25, 2, 30).atZone(BERLIN).withLaterOffsetAtOverlap().toInstant()
+        assertEquals(java.time.Duration.ofHours(1), java.time.Duration.between(start, end))
+        val time = timed(start, end)
+        // zero wall clock length: the 15 minute minimum applies
+        assertEquals(MinuteSpan(150, 165), EventSpan.minutesOn(time, date(2026, 10, 25), BERLIN))
+        val span = EventSpan.of(time, BERLIN)
+        assertEquals(date(2026, 10, 25), span.lastDay)
+        assertFalse(span.isBar)
+    }
+
+    @Test
+    fun `6-8 an event over the change of clocks keeps its days`() {
+        val time = timed(instant(2026, 3, 28, 22), instant(2026, 3, 29, 4))
+        val span = EventSpan.of(time, BERLIN)
+        assertEquals(date(2026, 3, 28), span.firstDay)
+        assertEquals(date(2026, 3, 29), span.lastDay)
+        assertEquals(MinuteSpan(0, 240), EventSpan.minutesOn(time, date(2026, 3, 29), BERLIN))
+    }
 }
