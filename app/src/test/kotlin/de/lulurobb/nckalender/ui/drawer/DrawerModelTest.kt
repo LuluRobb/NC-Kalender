@@ -113,24 +113,6 @@ class DrawerModelTest {
     }
 
     @Test
-    fun `a colour is set for this device and can be taken back`() = withModel { model, platform ->
-        val server = 0xFF23824A.toInt()
-        platform.calendars.value = listOf(testCalendar(1, "Persönlich", color = server))
-        assertFalse(model.state.value.calendar(CalendarId(1))!!.hasColorOverride)
-
-        val chosen = 0xFFD6336C.toInt()
-        model.setColor(CalendarId(1), chosen)
-        val changed = model.state.value.calendar(CalendarId(1))!!
-        assertEquals(chosen, changed.color)
-        assertTrue(changed.hasColorOverride)
-
-        model.resetColor(CalendarId(1))
-        val reset = model.state.value.calendar(CalendarId(1))!!
-        assertEquals(server, reset.color)
-        assertFalse(reset.hasColorOverride)
-    }
-
-    @Test
     fun `the account head shows initials, name and the host`() = withModel { model, platform ->
         platform.account.value = AccountView("https://nextcloud.example.org/", "anna", "Anna Muster", AccountState.ACTIVE)
         assertEquals(DrawerAccount("AM", "Anna Muster", "nextcloud.example.org"), model.state.value.account)

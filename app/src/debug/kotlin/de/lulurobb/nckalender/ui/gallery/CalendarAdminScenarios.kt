@@ -69,7 +69,7 @@ internal object CalendarAdminScenarios {
                 model.pushColorToServer(CalendarId(1))
             }
         },
-        Scenario("calendar-drawer-entry", "Kalenderverwaltung", "Seitenleiste mit \"Neuer Kalender\" (Namen öffnen die Einstellungen)") {
+        Scenario("calendar-drawer-entry", "Kalenderverwaltung", "Seitenleiste mit \"Neuer Kalender\" (Stift öffnet die Einstellungen)") {
             AdminHost { _ -> openDrawer() }
         },
     )

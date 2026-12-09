@@ -1,0 +1,119 @@
+package de.lulurobb.nckalender.ui.drawer
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.test.platform.app.InstrumentationRegistry
+import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.CalendarRights
+import de.lulurobb.nckalender.model.ComponentType
+import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.state.AppController
+import de.lulurobb.nckalender.state.FakeAppPlatform
+import de.lulurobb.nckalender.state.InAppScreen
+import de.lulurobb.nckalender.ui.theme.NcTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Instrumented test of one drawer calendar row (KA-02, KA-03, KA-08), written for a device or emulator and not run in the
+ * build session: a tap on the row toggles the visibility, the pencil opens the calendar settings without toggling, and the
+ * colour dot is no control of its own.
+ */
+class DrawerRowInstrumentedTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val platform = FakeAppPlatform()
+    private val controller = AppController(platform, scope)
+
+    private val name = "Persoenlich"
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun show() {
+        platform.calendars.value = listOf(
+            CalendarInfo(
+                id = CalendarId(1),
+                displayName = name,
+                color = 0xFF2D6FD6.toInt(),
+                serverColor = 0xFF2D6FD6.toInt(),
+                colorOverride = null,
+                kind = CalendarKind.OWN,
+                shareKind = ShareKind.NONE,
+                ownerName = null,
+                rights = CalendarRights(canCreate = true, canModify = true, canDelete = true),
+                components = setOf(ComponentType.VEVENT),
+                hidden = false,
+                order = 1,
+                isServerDefault = true,
+            ),
+        )
+        val model = DrawerModel(platform, scope)
+        rule.setContent {
+            NcTheme(dark = false) {
+                Column { DrawerContent(model, controller, onImportFile = {}) }
+            }
+        }
+    }
+
+    private fun isHidden(): Boolean = platform.calendars.value.single().hidden
+
+    @Test
+    fun tappingTheRowTogglesTheVisibility() {
+        show()
+        val row = rule.onNodeWithContentDescription(context.getString(R.string.drawer_visible_cd, name))
+        row.assertIsOn()
+        row.performClick()
+        rule.waitForIdle()
+        assertEquals(true, isHidden())
+        row.assertIsOff()
+    }
+
+    @Test
+    fun theSwitchTogglesTheRowToo() {
+        show()
+        rule.onNodeWithContentDescription(context.getString(R.string.drawer_visible_cd, name)).performClick()
+        rule.waitForIdle()
+        assertEquals(true, isHidden())
+    }
+
+    @Test
+    fun theEditIconOpensTheCalendarSettingsAndDoesNotToggle() {
+        show()
+        rule.onNodeWithContentDescription(context.getString(R.string.drawer_open_settings_cd, name)).performClick()
+        rule.waitForIdle()
+        assertEquals(InAppScreen.CalendarSettings(CalendarId(1)), controller.state.value.stack.lastOrNull())
+        assertEquals(false, isHidden())
+    }
+
+    @Test
+    fun theColourDotIsNoControlOfItsOwn() {
+        show()
+        val names = context.resources.getStringArray(R.array.drawer_color_names)
+        val dotDescription = context.getString(R.string.drawer_color_dot_cd, name, names[0])
+        rule.onAllNodesWithContentDescription(dotDescription, useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithContentDescription(context.getString(R.string.drawer_color_custom), useUnmergedTree = true)
+            .assertCountEquals(0)
+    }
+}

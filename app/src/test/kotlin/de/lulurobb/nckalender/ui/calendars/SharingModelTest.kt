@@ -314,7 +314,6 @@ class SharingModelTest {
         assertEquals(listOf(DrawerGroupKind.OWN, DrawerGroupKind.SHARED, DrawerGroupKind.SUBSCRIPTIONS), state.groups.map { it.kind })
         val row = state.groups.last().calendars.single()
         assertTrue(row.subscription)
-        assertFalse(row.canNotify)
         assertFalse(state.groups[1].calendars.single().subscription)
     }
 }

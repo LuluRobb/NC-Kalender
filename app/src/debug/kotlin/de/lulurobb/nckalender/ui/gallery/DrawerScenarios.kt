@@ -37,7 +37,6 @@ import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.conflict.ConflictFlow
 import de.lulurobb.nckalender.ui.drawer.DrawerContent
 import de.lulurobb.nckalender.ui.drawer.DrawerModel
-import de.lulurobb.nckalender.ui.drawer.colorSheet
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 import java.time.Instant
@@ -58,12 +57,6 @@ internal object DrawerScenarios {
         },
         Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen") {
             HostScenario(prepare = { account.value = longAccount; calendars.value = longCalendars }, start = { _, _ -> openDrawer() })
-        },
-        Scenario("drawer-color-sheet", "Seitenleiste", "Farbauswahl (Sheet über der Seitenleiste)") {
-            HostScenario(start = { model, _ ->
-                openDrawer()
-                showSheet(colorSheet(model, CalendarId(2), "Farbe wählen") { closeSheet() })
-            })
         },
         Scenario("conflict-modified", "Konflikt", "Konflikt: auf dem Server geändert (beide Fassungen)") {
             HostScenario(prepare = { conflictList.value = listOf(modifiedDemo(11)) }, start = { _, flow -> flow.open() })

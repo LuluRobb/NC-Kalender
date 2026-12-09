@@ -33,10 +33,6 @@ data class DrawerCalendar(
     val hasColorOverride: Boolean,
     /** FR-04: a subscription; the row says "Abonnement" instead of "nur lesen". */
     val subscription: Boolean = false,
-    /** ER-08: the bell is shown (shared and group calendars only). */
-    val canNotify: Boolean = false,
-    /** ER-08: change notifications are on for this calendar (this device only, default off). */
-    val notifyChanges: Boolean = false,
 )
 
 class DrawerGroup(val kind: DrawerGroupKind, val calendars: List<DrawerCalendar>)
@@ -78,8 +74,6 @@ private fun CalendarInfo.toRow() = DrawerCalendar(
     subscription = kind == CalendarKind.SUBSCRIPTION,
     hidden = hidden,
     hasColorOverride = colorOverride != null,
-    canNotify = kind == CalendarKind.SHARED,
-    notifyChanges = notifyChanges,
 )
 
 private fun AccountView.toHead(): DrawerAccount {
@@ -103,7 +97,8 @@ fun serverWithoutScheme(server: String): String =
 
 /**
  * State holder of the drawer (9.1, KA-01 to KA-03, KA-07). It reads account and calendars from the platform and
- * forwards the two device-local changes: show or hide (KA-02) and colour (KA-03). Hidden calendars are still synced.
+ * forwards the device-local change show or hide (KA-02). Hidden calendars are still synced. The colour and the
+ * change notifications are set in the calendar settings.
  * The scope must outlive the screen.
  */
 class DrawerModel(private val platform: AppPlatform, scope: CoroutineScope) {
@@ -113,16 +108,4 @@ class DrawerModel(private val platform: AppPlatform, scope: CoroutineScope) {
 
     /** The switch of a row: [visible] true shows the calendar in the views (KA-02). */
     fun setVisible(id: CalendarId, visible: Boolean) = platform.setCalendarHidden(id, !visible)
-
-    /** The bell of a shared or group calendar (ER-08): [enabled] true switches the change notifications on. */
-    fun setNotify(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
-
-    /** True if the system lets the app show notifications; the bell then needs no permission flow (ER-07, ER-08). */
-    fun notificationsAllowed(): Boolean = platform.permissions.value.notificationsAllowed
-
-    /** A colour of the colour sheet (KA-03); applies on this device only. */
-    fun setColor(id: CalendarId, color: Int) = platform.setCalendarColor(id, color)
-
-    /** Removes the colour of this device again: the colour of the server (or the palette) counts. */
-    fun resetColor(id: CalendarId) = platform.setCalendarColor(id, null)
 }
