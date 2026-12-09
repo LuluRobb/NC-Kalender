@@ -11,6 +11,8 @@ import de.lulurobb.nckalender.remote.okValue
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import okio.Buffer
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -381,6 +383,47 @@ class DavSyncTest {
         TestServer().use { server ->
             server.enqueue(200, "x")
             assertNull(davClient(server).get(standup.href).okValue()!!.etag)
+        }
+    }
+
+    @Test
+    fun `GET asks for identity encoding so that the etag header is the real one`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, standupText, "ETag" to standup.etag)
+            val fetched = davClient(server).get(standup.href).okValue()!!
+            assertEquals("identity", server.takeRequest().headers["Accept-Encoding"])
+            assertEquals(standup.etag, fetched.etag)
+        }
+    }
+
+    @Test
+    fun `GET still takes a gzip answer from a server that ignores identity`() = runBlocking {
+        TestServer().use { server ->
+            val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(standupText.toByteArray(Charsets.UTF_8)) } }
+            server.enqueue(
+                MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").addHeader("ETag", standup.etag)
+                    .body(Buffer().write(packed.toByteArray())).build(),
+            )
+            val fetched = davClient(server).get(standup.href).okValue()!!
+            assertContentEquals(standupText.toByteArray(Charsets.UTF_8), fetched.ics)
+            assertEquals(standup.etag, fetched.etag)
+        }
+    }
+
+    @Test
+    fun `GET refuses an encoding it cannot read`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, "x", "Content-Encoding" to "zstd")
+            assertEquals(failed(ProtocolIssue.ENCODING), davClient(server).get(standup.href))
+        }
+    }
+
+    @Test
+    fun `a suffixed etag header stays unusable and no second request is made`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, standupText, "ETag" to "\"0123456789abcdef0123456789abcdef-zstd\"")
+            assertNull(davClient(server).get(standup.href).okValue()!!.etag)
+            assertEquals(1, server.requestCount)
         }
     }
 

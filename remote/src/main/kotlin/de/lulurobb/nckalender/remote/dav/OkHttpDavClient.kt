@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.xmlpull.v1.XmlPullParserException
+import java.util.zip.GZIPInputStream
 
 /** Carries a [RemoteFailure] out of a parser callback or a helper. No message, no stack trace, no content (SE-02). */
 internal class DavAbort(val failure: RemoteFailure) : RuntimeException(null, null, false, false)
@@ -317,19 +318,35 @@ internal class OkHttpDavClient(
 
     // ---- GET ----
 
+    /**
+     * One object through GET. The request asks for `Accept-Encoding: identity`: a reverse proxy that compresses the answer
+     * also puts a suffix on the ETag header (`"abc-gzip"`), which [EtagRules.usableHeader] rightly refuses and which the
+     * server would answer with 412. Uncompressed, the header carries the real ETag. An explicit Accept-Encoding switches
+     * off OkHttp's own decompression, so a server that compresses anyway is handled here (gzip) or refused (anything else).
+     *
+     * No PROPFIND fallback for an unusable header: the ETag of a second request is not the ETag of the bytes read here
+     * (an edit in between would pair new ETag and old content and hide the change for good). Null makes the caller reload.
+     */
     override suspend fun get(href: String): DavResult<FetchedObject?> = guarded {
         val normalized = canon(href)
         val request = Request.Builder().url(urlOf(normalized)).get().header("Accept", "text/calendar")
+            .header("Accept-Encoding", "identity")
             .header(DavClient.WEBCAL_CACHING_HEADER, "On").build()
         client.perform(request) { response ->
+            val encoding = response.header("Content-Encoding")?.trim()?.lowercase()
             when {
                 response.code == 404 -> DavResult.Ok(null)
                 response.code != 200 -> DavResult.Failed(
                     if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response),
                 )
                 response.body.contentLength() > DavClient.MAX_OBJECT_BYTES -> failed(ProtocolIssue.TOO_LARGE)
+                encoding != null && encoding != "identity" && encoding != "gzip" -> failed(ProtocolIssue.ENCODING)
                 else -> {
-                    val body = response.peekBody(DavClient.MAX_OBJECT_BYTES + 1).bytes()
+                    val body = if (encoding == "gzip") {
+                        GZIPInputStream(response.body.byteStream()).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
+                    } else {
+                        response.peekBody(DavClient.MAX_OBJECT_BYTES + 1).bytes()
+                    }
                     if (body.size > DavClient.MAX_OBJECT_BYTES) {
                         failed(ProtocolIssue.TOO_LARGE)
                     } else {
