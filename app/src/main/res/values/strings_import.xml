@@ -48,7 +48,8 @@
     <string name="import_problem_session_gone">Der Import ist nicht mehr offen. Öffne die Datei bitte noch einmal.</string>
 
     <!-- Result that stays on the screen -->
-    <string name="import_notice_nothing">Es wurde nichts importiert. Wähle einen anderen Kalender oder öffne die Datei noch einmal.</string>
+    <string name="import_notice_nothing">Es wurde nichts importiert. Tippe noch einmal auf Importieren, wähle einen anderen Kalender oder öffne die Datei erneut.</string>
+    <string name="import_notice_failed">Das hat nicht geklappt. Bitte versuche es noch einmal.</string>
 
     <!-- Calls from other apps (IM-01, IM-03, 10.1) -->
     <string name="external_need_account">Melde dich zuerst in NC Kalender an. Danach kannst du den Termin oder die Datei noch einmal an die App übergeben.</string>

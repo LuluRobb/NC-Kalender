@@ -105,4 +105,14 @@ class ImportFilesTest {
     private companion object {
         val Charset1252: java.nio.charset.Charset = java.nio.charset.Charset.forName("windows-1252")
     }
+
+    @Test
+    fun `a runtime exception of a foreign stream gives UNREADABLE`() {
+        val stream = object : InputStream() {
+            override fun read(): Int = throw IllegalStateException("provider died")
+            override fun read(b: ByteArray): Int = throw IllegalStateException("provider died")
+        }
+        val source = ImportFiles.read(stream, "a.ics")
+        assertEquals(de.lulurobb.nckalender.model.importing.ImportProblem.UNREADABLE, source.problem)
+    }
 }

@@ -43,10 +43,12 @@ data class AppUiState(
      * ("Anmeldung abgelehnt") stays the way back in; until the next re-login starts, [route] shows the main view.
      */
     val reloginDismissed: Boolean = false,
+    /** The controller of a call from another app: its screens show over a running re-login (see [computeRoute]). */
+    val screensOverRelogin: Boolean = false,
 ) {
     /** The screen to show now. */
     val route: AppRoute
-        get() = computeRoute(account, setup, firstRunPermissionsOpen, stack, tab, settingsPage, reloginDismissed)
+        get() = computeRoute(account, setup, firstRunPermissionsOpen, stack, tab, settingsPage, reloginDismissed, screensOverRelogin)
 
     /** What system back does now (AN-18). */
     val back: BackAction
@@ -108,9 +110,11 @@ class AppController(
     private val time: TimeSource = TimeSource(),
     val messages: AppMessages = AppMessages(),
     restored: RestoredNavigation? = null,
+    screensOverRelogin: Boolean = false,
 ) {
     private val mutableState = MutableStateFlow(
         AppUiState(
+            screensOverRelogin = screensOverRelogin,
             account = platform.account.value,
             setup = platform.setup.value,
             tab = restored?.tab ?: MainTab.CALENDAR,
@@ -224,7 +228,8 @@ class AppController(
     fun openLicense(id: String) = push(InAppScreen.LicenseDetail(id))
 
     private fun push(screen: InAppScreen) {
-        if (mutableState.value.route is AppRoute.Setup) return
+        val current = mutableState.value
+        if (current.route is AppRoute.Setup && !(current.screensOverRelogin && current.account != null)) return
         endSelection()
         mutate { copy(stack = stack + screen, drawerOpen = false, formDirty = formDirty && screen !is InAppScreen.Form) }
     }

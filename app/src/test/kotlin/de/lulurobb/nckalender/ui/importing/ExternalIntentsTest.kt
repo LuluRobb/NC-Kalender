@@ -29,7 +29,7 @@ class ExternalIntentsTest {
 
     @Test
     fun `an ics name with a generic or missing type is a file, with another type it is not`() {
-        val named = "file:///storage/emulated/0/Download/Termin.ICS"
+        val named = "content://com.example.files/Download/Termin.ICS"
         assertEquals(ExternalRequest.ImportFile(named), parse(ExternalIntents.ACTION_VIEW, null, data = named))
         assertEquals(ExternalRequest.ImportFile(named), parse(ExternalIntents.ACTION_VIEW, "application/octet-stream", data = named))
         assertEquals(ExternalRequest.ImportFile("$named?x=1#y"), parse(ExternalIntents.ACTION_VIEW, null, data = "$named?x=1#y"))
@@ -38,7 +38,33 @@ class ExternalIntentsTest {
     }
 
     @Test
-    fun `only content and file addresses are read as files`() {
+    fun `a file address is refused, even with a calendar type`() {
+        val local = "file:///storage/emulated/0/Download/Termin.ics"
+        assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = local))
+        assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, null, data = local))
+        assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_SEND, "text/calendar", stream = local))
+        assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = "FILE:///data/data/x/databases/a.ics"))
+    }
+
+    @Test
+    fun `the manifest has no file scheme and no octet-stream filter without a host`() {
+        val manifest = java.io.File(de.lulurobb.nckalender.RepoFiles.root, "app/src/main/AndroidManifest.xml").readText()
+        assertEquals(false, manifest.contains("android:scheme=\"file\""))
+        assertEquals(true, manifest.contains("android:taskAffinity=\"\""))
+        val filter = manifest.split("<intent-filter>").single { "application/octet-stream" in it }.substringBefore("</intent-filter>")
+        assertEquals(true, filter.contains("android:host=\"*\""))
+    }
+
+    @Test
+    fun `a missing type with a name that is not ics is refused, a given generic type with ics is taken`() {
+        assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, null, data = "content://x/document/42"))
+        assertEquals(ExternalRequest.ImportFile("content://x/a.ics"), parse(ExternalIntents.ACTION_VIEW, "*/*", data = "content://x/a.ics"))
+        // the activity fills a missing type from the provider: text/calendar is then enough without a name
+        assertEquals(ExternalRequest.ImportFile("content://x/document/42"), parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = "content://x/document/42"))
+    }
+
+    @Test
+    fun `only content addresses are read as files`() {
         assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = "https://example.org/a.ics"))
         assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = "http://example.org/a.ics"))
         assertEquals(ExternalRequest.Unsupported, parse(ExternalIntents.ACTION_VIEW, "text/calendar", data = "data:text/calendar;base64,AAAA"))

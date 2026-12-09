@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.model.importing.ImportProblem
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.importing.ImportTarget
 import de.lulurobb.nckalender.state.AppMessages
+import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.ImportSource
 import de.lulurobb.nckalender.ui.common.UiMessage
@@ -20,6 +21,7 @@ import de.lulurobb.nckalender.ui.form.SHARED
 import de.lulurobb.nckalender.ui.form.TEST_CALENDARS
 import de.lulurobb.nckalender.ui.form.TIMED_EVENT
 import de.lulurobb.nckalender.ui.form.testPlatform
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -96,9 +98,17 @@ class ImportModelTest {
 
     @Test
     fun `only calendars that take events are offered as chips (IM-02)`() = withModel { env ->
-        // writable and with events: own, shared and the hidden one (like the form); not the read-only, subscription and tasks calendars
-        assertEquals(listOf(OWN, SHARED, HIDDEN), env.model.state.value.calendars.map { it.id })
+        // writable and with events: own and shared; not the hidden (as in the form), read-only, subscription and tasks calendars
+        assertEquals(listOf(OWN, SHARED), env.model.state.value.calendars.map { it.id })
         assertEquals("Persönlich", env.model.state.value.calendars.first().name)
+    }
+
+    @Test
+    fun `a hidden calendar is not chosen as the default either`() = withModel(
+        configure = { baseFields = fieldsFor(HIDDEN) },
+    ) { env ->
+        assertEquals(OWN, env.model.state.value.calendarId)
+        assertEquals(OWN, env.platform.importPreviews.single().third)
     }
 
     @Test
@@ -179,6 +189,153 @@ class ImportModelTest {
         env.model.commit()
         assertEquals(2, env.platform.committedImports.size)
         assertEquals(UiMessage.Imported(1, 0), env.messages.message.value)
+    }
+
+    @Test
+    fun `after a commit that wrote nothing the retry uses a new session for the same text (IM-02)`() = withModel(
+        configure = { importResult = ImportResult(0, 0) },
+    ) { env ->
+        env.platform.importPreview = preview(listOf(item(0, "Zugfahrt")), session = 9)
+        env.model.commit()
+        assertEquals(2, env.platform.importPreviews.size)
+        assertEquals(source.text, env.platform.importPreviews.last().first)
+        assertEquals(OWN, env.platform.importPreviews.last().third)
+        assertEquals(listOf(4L), env.platform.cancelledImports)
+        env.platform.importResult = ImportResult(1, 0)
+        env.model.commit()
+        assertEquals(listOf(4L to OWN, 9L to OWN), env.platform.committedImports)
+    }
+
+    @Test
+    fun `the first calendar list is awaited before the chip is chosen (IM-02)`() = withModel(
+        configure = { calendars.value = emptyList() },
+    ) { env ->
+        assertTrue(env.model.state.value.loading)
+        assertTrue(env.platform.importPreviews.isEmpty())
+        env.platform.calendars.value = TEST_CALENDARS
+        assertFalse(env.model.state.value.loading)
+        assertEquals(OWN, env.model.state.value.calendarId)
+        assertEquals(OWN, env.platform.importPreviews.single().third)
+    }
+
+    @Test
+    fun `calendars that never come end the wait after a timeout and the screen says so`() = withModel(
+        configure = { calendars.value = emptyList() },
+    ) { env ->
+        testScheduler.advanceTimeBy(3_001)
+        testScheduler.runCurrent()
+        val state = env.model.state.value
+        assertFalse(state.loading)
+        assertFalse(state.hasCalendars)
+        assertNull(state.calendarId)
+    }
+
+    // ---- a platform that throws ----
+
+    private class Throwing(
+        private val inner: FakeAppPlatform,
+        var failFields: Boolean = false,
+        var failPreview: Boolean = false,
+        var failRetarget: Boolean = false,
+        var failCommit: Boolean = false,
+        var failCancel: Boolean = false,
+    ) : AppPlatform by inner {
+        override suspend fun newEventFields(start: LocalDateTime?, end: LocalDateTime?, allDay: Boolean): EventFields {
+            if (failFields) throw IllegalStateException("fields")
+            return inner.newEventFields(start, end, allDay)
+        }
+
+        override suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview {
+            if (failPreview) throw IllegalStateException("preview")
+            return inner.previewImport(text, fileName, calendarId)
+        }
+
+        override suspend fun retargetImport(sessionId: Long, calendarId: CalendarId): ImportPreview {
+            if (failRetarget) throw IllegalStateException("retarget")
+            return inner.retargetImport(sessionId, calendarId)
+        }
+
+        override suspend fun commitImport(sessionId: Long, calendarId: CalendarId): ImportResult {
+            if (failCommit) throw IllegalStateException("commit")
+            return inner.commitImport(sessionId, calendarId)
+        }
+
+        override suspend fun cancelImport(sessionId: Long) {
+            if (failCancel) throw IllegalStateException("cancel")
+            inner.cancelImport(sessionId)
+        }
+    }
+
+    private fun withThrowing(
+        failFields: Boolean = false,
+        failPreview: Boolean = false,
+        block: suspend TestScope.(Throwing, FakeAppPlatform, ImportModel, AppMessages) -> Unit,
+    ) = runTest(UnconfinedTestDispatcher()) {
+        val fake = testPlatform().apply {
+            importPreview = preview(listOf(item(0, "Zugfahrt")))
+            importResult = ImportResult(created = 1, updated = 0)
+        }
+        val platform = Throwing(fake, failFields = failFields, failPreview = failPreview)
+        val messages = AppMessages()
+        block(platform, fake, ImportModel(platform, backgroundScope, messages, source), messages)
+    }
+
+    @Test
+    fun `a failing default calendar lookup still opens the preview with the first calendar`() = withThrowing(failFields = true) { _, fake, model, _ ->
+        assertFalse(model.state.value.loading)
+        assertNull(model.state.value.problem)
+        assertEquals(OWN, model.state.value.calendarId)
+        assertEquals(1, fake.importPreviews.size)
+    }
+
+    @Test
+    fun `a failing preview shows the unreadable problem and offers no import`() = withThrowing(failPreview = true) { _, _, model, _ ->
+        assertFalse(model.state.value.loading)
+        assertEquals(ImportProblem.UNREADABLE, model.state.value.problem)
+        assertFalse(model.state.value.canImport)
+        model.discard()
+    }
+
+    @Test
+    fun `a failing chip change goes back to the old chip with a notice and the busy flag is off`() = withThrowing { platform, _, model, _ ->
+        platform.failRetarget = true
+        model.selectCalendar(SHARED)
+        val state = model.state.value
+        assertEquals(OWN, state.calendarId)
+        assertFalse(state.retargeting)
+        assertEquals(ImportNotice.FAILED, state.notice)
+        assertTrue(state.canImport)
+    }
+
+    @Test
+    fun `a failing import resets the busy flag, shows a notice and can be tried again`() = withThrowing { platform, fake, model, messages ->
+        platform.failCommit = true
+        model.commit()
+        assertFalse(model.state.value.committing)
+        assertEquals(ImportNotice.FAILED, model.state.value.notice)
+        assertNull(messages.message.value)
+        assertTrue(model.state.value.canImport)
+
+        platform.failCommit = false
+        model.commit()
+        assertEquals(1, fake.committedImports.size)
+        assertEquals(UiMessage.Imported(1, 0), messages.message.value)
+    }
+
+    @Test
+    fun `a failing cancel on leaving the screen does not throw`() = withThrowing { platform, _, model, _ ->
+        platform.failCancel = true
+        model.discard()
+    }
+
+    @Test
+    fun `a failing re-preview after a commit that wrote nothing keeps the hint`() = withThrowing { platform, fake, model, _ ->
+        fake.importResult = ImportResult(0, 0)
+        platform.failPreview = true
+        model.commit()
+        assertEquals(ImportNotice.NOTHING_IMPORTED, model.state.value.notice)
+        assertFalse(model.state.value.committing)
+        assertTrue(model.state.value.canImport)
     }
 
     @Test

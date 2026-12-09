@@ -14,6 +14,12 @@ import de.lulurobb.nckalender.platform.notify.OpenOccurrenceRequest
 import de.lulurobb.nckalender.platform.startup.StartupState
 import de.lulurobb.nckalender.state.RejectedEvent
 import de.lulurobb.nckalender.state.ScopePurpose
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.transform
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -54,6 +60,22 @@ fun openOccurrenceRef(action: String?, get: (String) -> Any?): OccurrenceRef? {
     return OccurrenceRef(ObjectId(request.objectId), request.recurrenceKey)
 }
 
+/**
+ * Reports the progress of reading [this] stream into two flags (the account signal of `AppPlatform.accountLoaded`):
+ * [loaded] becomes true after the first value was handed on (so the collector holds the value when the flag is seen), [failed]
+ * becomes true when the stream throws or ends without any value. Cancellation sets nothing.
+ */
+fun <T> Flow<T>.signalLoaded(loaded: MutableStateFlow<Boolean>, failed: MutableStateFlow<Boolean>): Flow<T> =
+    transform { value ->
+        emit(value)
+        loaded.value = true
+    }.catch { e ->
+        if (e is CancellationException) throw e
+        failed.value = true
+    }.onCompletion { cause ->
+        if (cause == null && !loaded.value) failed.value = true
+    }
+
 /** What the activity shows for a start-up state (7.11, AP-26). */
 enum class StartupScreen {
     /** The database is not open yet: only the window background, no setup screen flashes up. */
@@ -74,12 +96,23 @@ enum class StartupScreen {
 
 /**
  * The screen for [state]. [startFailed] is true when the last `NcPlatform.start()` threw: the platform then falls back to
- * `NotStarted`, which without the flag would look like a start that has not begun yet.
+ * `NotStarted`, which without the flag would look like a start that has not begun yet. At `Running` the app shows only once
+ * the account is read ([accountLoaded]): until then the loading screen stays, so the server entry never flashes for a logged-in
+ * user; [accountFailed] (the account stream broke) shows the start-failed screen instead of the setup.
  */
-fun startupScreen(state: StartupState, startFailed: Boolean = false): StartupScreen = when (state) {
+fun startupScreen(
+    state: StartupState,
+    startFailed: Boolean = false,
+    accountLoaded: Boolean = true,
+    accountFailed: Boolean = false,
+): StartupScreen = when (state) {
     StartupState.NotStarted -> if (startFailed) StartupScreen.START_FAILED else StartupScreen.LOADING
     StartupState.Starting -> StartupScreen.LOADING
-    StartupState.Running -> StartupScreen.APP
+    StartupState.Running -> when {
+        accountFailed -> StartupScreen.START_FAILED
+        !accountLoaded -> StartupScreen.LOADING
+        else -> StartupScreen.APP
+    }
     StartupState.TeardownIncomplete -> StartupScreen.TEARDOWN_INCOMPLETE
     StartupState.Restarting -> StartupScreen.NOTHING
 }

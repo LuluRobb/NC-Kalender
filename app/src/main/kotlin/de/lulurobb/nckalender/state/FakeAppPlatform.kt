@@ -63,6 +63,8 @@ import java.time.LocalDateTime
 class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform {
 
     override val account = MutableStateFlow<AccountView?>(null)
+    override val accountLoaded = MutableStateFlow(true)
+    override val accountFailed = MutableStateFlow(false)
     override val setup = MutableStateFlow<SetupView>(SetupView.Done)
     override val settings = MutableStateFlow(AppSettings())
     override val calendars = MutableStateFlow<List<CalendarInfo>>(emptyList())

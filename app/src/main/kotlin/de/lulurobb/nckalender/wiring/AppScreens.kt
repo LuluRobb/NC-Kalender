@@ -36,9 +36,11 @@ import kotlinx.coroutines.launch
  * - **Undo** of the snackbar tells the calendar model ([CalendarModel.onChangeUndone]).
  * - **Conflicts (SY-08).** The sync hint "Konflikt" and "Lösen" in the detail view open the same [conflicts] dialog.
  * - **Notification tap (ER-04).** [openOccurrence] opens the detail as soon as the main view is there (a cold start shows
- *   nothing but the window until the account is loaded; the request waits for it).
+ *   nothing but the window until the database is open and [AppPlatform.accountLoaded] is true; the request waits for it
+ *   and is dropped at a logout).
  * - **Lifecycle (9.2).** [onStarted], [onResumed] and [onStopped] are called by the activity; a stop for a configuration
- *   change does not count, so a selection is not saved or dropped by a rotation.
+ *   change does not count, and neither does the start and resume of the recreated activity after it, so a selection is not
+ *   saved or dropped by a rotation and no sync or reminder run is triggered by it.
  */
 class AppScreens(
     val controller: AppController,
@@ -86,6 +88,13 @@ class AppScreens(
     /** True between `ON_STOP` (not a configuration change) and the next `ON_START`. */
     private var stopped = false
 
+    /** A stop for a configuration change happened: the next `ON_START` and `ON_RESUME` belong to the recreated activity and do not count. */
+    private var skipStart = false
+    private var skipResume = false
+
+    /** An account was seen, so a null account afterwards is a logout. */
+    private var hadAccount = false
+
     init {
         controller.onChangeUndone = calendar::onChangeUndone
         scope.launch {
@@ -100,7 +109,16 @@ class AppScreens(
             }
         }
         scope.launch {
-            controller.state.collect { tryOpenPending() }
+            controller.state.collect { state ->
+                if (state.account != null) {
+                    hadAccount = true
+                } else if (hadAccount) {
+                    // Logout: a tap on a reminder of the old account must not open anything for the next one.
+                    hadAccount = false
+                    pendingOpen = null
+                }
+                tryOpenPending()
+            }
         }
     }
 
@@ -135,6 +153,10 @@ class AppScreens(
 
     /** `ON_START`. After a real stop a kept series change asks its question now (9.2, 14.1 Nr. 5). */
     fun onStarted() {
+        if (skipStart) {
+            skipStart = false
+            return
+        }
         platform.onAppStarted()
         if (stopped) {
             stopped = false
@@ -144,6 +166,10 @@ class AppScreens(
 
     /** `ON_RESUME`: reminders, permissions and the clock (8.5, ER-07, AN-13). */
     fun onResumed() {
+        if (skipResume) {
+            skipResume = false
+            return
+        }
         platform.onAppResumed()
         platform.refreshPermissions()
         calendar.refreshClock()
@@ -151,7 +177,11 @@ class AppScreens(
 
     /** `ON_STOP`; [changingConfigurations] true for a rotation, which is no background (9.2). */
     fun onStopped(changingConfigurations: Boolean) {
-        if (changingConfigurations) return
+        if (changingConfigurations) {
+            skipStart = true
+            skipResume = true
+            return
+        }
         stopped = true
         platform.onAppStopped()
         calendar.onAppStopped()

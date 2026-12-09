@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.importing
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -217,12 +218,13 @@ private fun Content(state: ImportUiState, texts: ImportTexts, today: LocalDate, 
             }
         }
     }
-    if (state.notice == ImportNotice.NOTHING_IMPORTED) {
-        NcNotice(
-            stringResource(R.string.import_notice_nothing),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            warning = true,
-        )
+    val notice = when (state.notice) {
+        ImportNotice.NOTHING_IMPORTED -> R.string.import_notice_nothing
+        ImportNotice.FAILED -> R.string.import_notice_failed
+        null -> null
+    }
+    if (notice != null) {
+        NcNotice(stringResource(notice), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, warning = true)
     }
 }
 
@@ -239,7 +241,8 @@ private fun summaryText(state: ImportUiState): String {
 
 /**
  * Collects the [ImportModel] and draws the [ImportScreen] (9.1: Route between Model and Screen). A finished import closes the screen
- * through [screens]; the close cross and back leave without importing (the session is dropped when the screen leaves the stack).
+ * through [screens] (only while this screen is still the top one); the close cross and back leave without importing (the session is
+ * dropped when the screen leaves the stack), but both do nothing while the import runs.
  */
 @Composable
 fun ImportRoute(
@@ -257,12 +260,19 @@ fun ImportRoute(
     LaunchedEffect(model) {
         model.effects.collect { effect ->
             when (effect) {
-                ImportEffect.Done -> currentScreens.close()
+                ImportEffect.Done -> currentScreens.closeIfOnTop(route.source)
             }
         }
     }
+    val currentState by rememberUpdatedState(state)
+    // Registered after the one of the app root, so it wins: no back while the import writes.
+    BackHandler(enabled = state.committing) {}
     val actions = remember(model) {
-        ImportActions(onClose = { currentScreens.close() }, onImport = model::commit, onCalendar = model::selectCalendar)
+        ImportActions(
+            onClose = { if (!currentState.committing) currentScreens.close() },
+            onImport = model::commit,
+            onCalendar = model::selectCalendar,
+        )
     }
     ImportScreen(state, texts, today(), actions, modifier)
 }

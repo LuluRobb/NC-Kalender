@@ -57,7 +57,9 @@ import kotlinx.coroutines.withContext
  * - **Start-up.** Everything that needs the database waits until `NcPlatform.startupState` is `Running` (the database is
  *   open, 7.11): state flows start with a neutral value (no account, the server entry, no calendars, an idle sync) and
  *   follow the services from then on; queries ([occurrences], [eventDetail], ...) start then; actions wait for it. The
- *   activity shows nothing but the window background until then, so the neutral values are never seen.
+ *   activity shows nothing but the window background until the database is open and [accountLoaded] is true (the first real
+ *   account value is in [account]), so the neutral values are never seen; a failing account stream sets [accountFailed] and
+ *   the activity shows the start-failed screen instead of the server entry.
  * - **Setup flow.** Started once when the database is open, only without an account or for a re-login that was running
  *   before the process died ([shouldStartSetupFlow]); a rejected account waits for the tap on the sync hint.
  * - **Threads.** Suspend calls run on the IO dispatcher (the services switch themselves as well); settings are written one
@@ -116,7 +118,15 @@ class NcPlatformAdapter(
 
     // ---- state ----
 
-    override val account: StateFlow<AccountView?> = stateAfterStart(null) { nc.accounts.observe() }
+    private val accountLoadedFlag = MutableStateFlow(false)
+    private val accountFailedFlag = MutableStateFlow(false)
+
+    override val account: StateFlow<AccountView?> =
+        stateAfterStart(null) { nc.accounts.observe().signalLoaded(accountLoadedFlag, accountFailedFlag) }
+
+    override val accountLoaded: StateFlow<Boolean> = accountLoadedFlag.asStateFlow()
+
+    override val accountFailed: StateFlow<Boolean> = accountFailedFlag.asStateFlow()
 
     override val setup: StateFlow<SetupView> =
         stateAfterStart(SetupView.EnterServer("", null, false)) { nc.setupFlow.view }

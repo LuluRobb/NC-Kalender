@@ -25,7 +25,7 @@ fun ChangeResult.toMessage(kind: ChangeKind, calendarHidden: Boolean = false): U
 }
 
 /** The message after an import (IM-02 to IM-04). */
-fun ImportResult.toMessage(): UiMessage = UiMessage.Imported(created, updated)
+fun ImportResult.toMessage(): UiMessage = UiMessage.Imported(created, updated, olderSkipped)
 
 /** The snackbar for a one-time sync note (SY-07). Shown once, then `markNoticeShown`. */
 fun Notice.toMessage(): UiMessage = UiMessage.SyncNotice(this)

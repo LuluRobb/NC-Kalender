@@ -80,8 +80,8 @@ sealed interface UiMessage {
     /** A change was refused (read only calendar, event gone, end before start, scope not allowed). */
     data class ChangeRejected(val reason: ChangeRejection) : UiMessage
 
-    /** The result of an import (IM-02 to IM-04). */
-    data class Imported(val created: Int, val updated: Int) : UiMessage
+    /** The result of an import (IM-02 to IM-04); [olderSkipped] events were not applied because the stored copy is newer (IM-04). */
+    data class Imported(val created: Int, val updated: Int, val olderSkipped: Int = 0) : UiMessage
 
     /** A one-time note of the sync (SY-07, 14.1 Nr. 4). */
     data class SyncNotice(val notice: Notice) : UiMessage
@@ -134,7 +134,7 @@ fun UiMessage.text(): String = when (this) {
             ChangeRejection.SCOPE_NOT_ALLOWED -> R.string.msg_rejected_scope
         },
     )
-    is UiMessage.Imported -> importedText(created, updated)
+    is UiMessage.Imported -> importedText(created, updated, olderSkipped)
     is UiMessage.SyncNotice -> noticeText(notice)
     is UiMessage.ConflictResolved -> stringResource(conflictMessageRes(kind, choice))
     UiMessage.Synced -> stringResource(R.string.msg_synced)
@@ -145,10 +145,11 @@ fun UiMessage.text(): String = when (this) {
 }
 
 @Composable
-private fun importedText(created: Int, updated: Int): String {
+private fun importedText(created: Int, updated: Int, olderSkipped: Int): String {
     val parts = buildList {
         if (created > 0) add(pluralStringResource(R.plurals.msg_imported_created, created, created))
         if (updated > 0) add(pluralStringResource(R.plurals.msg_imported_updated, updated, updated))
+        if (olderSkipped > 0) add(pluralStringResource(R.plurals.msg_imported_older_skipped, olderSkipped, olderSkipped))
     }
     return if (parts.isEmpty()) stringResource(R.string.msg_import_nothing) else parts.joinToString(", ")
 }

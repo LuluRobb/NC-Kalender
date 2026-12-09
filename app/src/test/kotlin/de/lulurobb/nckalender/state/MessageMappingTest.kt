@@ -66,6 +66,7 @@ class MessageMappingTest {
     @Test
     fun `an import result and a notice become messages`() {
         assertEquals(UiMessage.Imported(2, 1), ImportResult(created = 2, updated = 1).toMessage())
+        assertEquals(UiMessage.Imported(0, 1, olderSkipped = 3), ImportResult(created = 0, updated = 1, olderSkipped = 3).toMessage())
         val notice = Notice(
             id = 1, kind = NoticeKind.CALENDAR_GONE, calendarName = "Familie", eventTitle = null, count = 0,
             createdAt = TEST_NOW, snackbarShown = false, acknowledged = false,

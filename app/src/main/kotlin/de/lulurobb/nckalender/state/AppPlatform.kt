@@ -25,9 +25,13 @@ import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.model.system.PermissionState
 import de.lulurobb.nckalender.model.update.UpdateState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Instant
 import java.time.LocalDateTime
+
+private val ALWAYS_LOADED: StateFlow<Boolean> = MutableStateFlow(true)
+private val NEVER_FAILED: StateFlow<Boolean> = MutableStateFlow(false)
 
 /**
  * The interface between the UI and the logic layers (9.1). It uses only types of `:model` and Kotlin/Java
@@ -38,6 +42,17 @@ import java.time.LocalDateTime
  */
 interface AppPlatform {
     val account: StateFlow<AccountView?>
+
+    /**
+     * True once [account] holds the real value (the account row was read after the database opened); until then [account] is
+     * null only as a neutral start value. The UI keeps its loading screen until this is true, so a logged-in user never sees
+     * the server entry for a moment (7.11). Additive: a platform without a loading phase keeps the default (always true).
+     */
+    val accountLoaded: StateFlow<Boolean> get() = ALWAYS_LOADED
+
+    /** True when reading the account failed for good (the stream ended with an error): the UI shows the start-failed screen. Default false. */
+    val accountFailed: StateFlow<Boolean> get() = NEVER_FAILED
+
     val setup: StateFlow<SetupView>
     val settings: StateFlow<AppSettings>
     val calendars: StateFlow<List<CalendarInfo>>

@@ -2,10 +2,12 @@ package de.lulurobb.nckalender.ui.importing
 
 import android.content.ContentResolver
 import android.net.Uri
+import de.lulurobb.nckalender.model.importing.ImportProblem
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.ImportSource
 import de.lulurobb.nckalender.state.InAppScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +55,16 @@ class ImportScreens(
      * drawer. A file that cannot be read opens the screen with its problem.
      */
     fun openFile(resolver: ContentResolver, uri: Uri) {
-        scope.launch { open(ImportFileReader(resolver).read(uri)) }
+        scope.launch { open(readOrProblem(resolver, uri)) }
+    }
+
+    /** The file at [uri], or a source with the problem when anything unexpected goes wrong (never throws except for cancellation). */
+    internal suspend fun readOrProblem(resolver: ContentResolver, uri: Uri): ImportSource = try {
+        ImportFileReader(resolver).read(uri)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        ImportSource("", null, ImportProblem.UNREADABLE)
     }
 
     /** The model of [source]; created with its first use. */
@@ -69,6 +80,12 @@ class ImportScreens(
         )
         entries += Entry(source, model, job)
         return model
+    }
+
+    /** Closes the import screen of [source] after an import, but only while it is the top screen (a screen opened on top meanwhile stays). */
+    fun closeIfOnTop(source: ImportSource) {
+        val top = controller.state.value.stack.lastOrNull()
+        if (top is InAppScreen.Import && top.source === source) close()
     }
 
     /** Closes the import screen without importing, or after it (the model drops the session when the screen leaves the stack). */

@@ -157,4 +157,35 @@ class AppScreensTest {
             assertTrue(state.calendarMode !is CalendarMode.Day)
             assertEquals(state.calendarMode, screens.calendar.state.value.mode)
         }
+
+    @Test
+    fun `the start and resume of the recreated activity after a rotation do not count`() = withScreens { screens, platform ->
+        screens.onStarted()
+        screens.onResumed()
+        screens.onStopped(changingConfigurations = true)
+        screens.onStarted()
+        screens.onResumed()
+        assertEquals(1, platform.appStarts)
+        assertEquals(1, platform.appResumes)
+
+        screens.onStopped(changingConfigurations = false)
+        screens.onStarted()
+        screens.onResumed()
+        assertEquals(2, platform.appStarts)
+        assertEquals(2, platform.appResumes)
+    }
+
+    @Test
+    fun `a waiting notification tap is dropped at a logout`() = withScreens { screens, platform ->
+        // a re-login step is on screen, so the tap waits
+        platform.setup.value = SetupView.CheckingServer
+        screens.openOccurrence(TEST_REF)
+        platform.account.value = null
+        platform.setup.value = SetupView.EnterServer("", null, false)
+
+        platform.account.value = TEST_ACCOUNT
+        platform.setup.value = SetupView.Done
+
+        assertTrue(screens.controller.state.value.stack.isEmpty())
+    }
 }

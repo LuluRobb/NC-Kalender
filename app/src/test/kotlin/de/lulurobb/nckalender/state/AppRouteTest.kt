@@ -125,4 +125,17 @@ class AppRouteTest {
             route(account = false, setup = SetupView.EnterServer("", null, relogin = false), reloginDismissed = true),
         )
     }
+
+    @Test
+    fun `a screen of a call from another app shows over a running re-login`() {
+        val screen = InAppScreen.Licenses
+        val args = { over: Boolean, account: Boolean, stack: List<InAppScreen> ->
+            computeRoute(if (account) TEST_ACCOUNT else null, SetupView.CheckingServer, false, stack, MainTab.CALENDAR, null, false, over)
+        }
+        assertEquals(AppRoute.Licenses, args(true, true, listOf(screen)))
+        // not for the normal app, not without an account, not without a screen
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), args(false, true, listOf(screen)))
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), args(true, false, listOf(screen)))
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), args(true, true, emptyList()))
+    }
 }

@@ -12,6 +12,7 @@ import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.ImportSource
 import de.lulurobb.nckalender.state.toMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -20,10 +21,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A calendar chip of the import screen (IM-02): only calendars that take new events. */
 data class ImportCalendar(val id: CalendarId, val name: String, val color: Int)
@@ -44,6 +47,9 @@ data class ImportItemView(
 enum class ImportNotice {
     /** The commit wrote nothing (the session was gone or the calendar takes no new event). The screen stays open. */
     NOTHING_IMPORTED,
+
+    /** A call of the platform failed unexpectedly (a chip change or the import); the screen stays and the action may be tried again. */
+    FAILED,
 }
 
 /**
@@ -85,7 +91,9 @@ sealed interface ImportEffect {
  * State holder of the import screen (IM-02 to IM-04, 10.1, no ViewModel). Loading: the calendar of TE-15 is chosen if it takes events,
  * else the first one, then `previewImport` runs once. A chip change calls `retargetImport` (the last tap wins); "Importieren" calls
  * `commitImport` once (a second tap while it runs, or after it, does nothing); [discard] drops the session when the screen is left
- * without importing. All calls come from the main thread.
+ * without importing. All calls come from the main thread. An unexpected exception of a platform call never leaves the model: it becomes
+ * the problem [ImportProblem.UNREADABLE] (loading) or the notice [ImportNotice.FAILED] (chip change, import) and the busy flags are reset.
+ * Hidden calendars are not offered (as in the form, IM-02).
  *
  * [cleanupScope] runs the `cancelImport` call: it must outlive [scope], which ends together with the screen.
  */
@@ -132,12 +140,30 @@ class ImportModel(
             core.update { it.copy(loading = false, problem = problem) }
             return
         }
-        val choices = writable(platform.calendars.value)
-        val preferred = platform.newEventFields(null, null, false).calendarId
+        // The calendars may not be loaded yet: wait for the first list, so the preview, the chip and the commit use the same calendar.
+        var calendars = platform.calendars.value
+        if (calendars.isEmpty()) {
+            calendars = withTimeoutOrNull(CALENDAR_WAIT_MILLIS) { platform.calendars.first { it.isNotEmpty() } } ?: emptyList()
+        }
+        val choices = writable(calendars)
+        val preferred = attempt { platform.newEventFields(null, null, false).calendarId }
         val selected = (choices.firstOrNull { it.id == preferred } ?: choices.firstOrNull())?.id
-        val preview = platform.previewImport(source.text, source.fileName, selected)
+        val preview = attempt { platform.previewImport(source.text, source.fileName, selected) }
+        if (preview == null) {
+            core.update { Core(loading = false, problem = ImportProblem.UNREADABLE, fileName = it.fileName, calendarId = selected) }
+            return
+        }
         sessionId = preview.sessionId
         apply(preview, selected)
+    }
+
+    /** [block], or null when it throws anything but a cancellation. */
+    private suspend fun <T : Any> attempt(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun apply(preview: ImportPreview, selected: CalendarId?) {
@@ -162,12 +188,18 @@ class ImportModel(
         val current = core.value
         if (current.loading || current.problem != null || current.committing || id == current.calendarId) return
         if (writable(platform.calendars.value).none { it.id == id }) return
+        val previous = current.calendarId
         core.update { it.copy(calendarId = id, retargeting = true, notice = null) }
         retargetJob?.cancel()
         retargetJob = scope.launch {
-            val preview = platform.retargetImport(sessionId, id)
+            val preview = attempt { platform.retargetImport(sessionId, id) }
             if (core.value.calendarId != id) return@launch
-            apply(preview, id)
+            if (preview == null) {
+                // The targets of the session are still the old ones: go back to the old chip.
+                core.update { it.copy(calendarId = previous, retargeting = false, notice = ImportNotice.FAILED) }
+            } else {
+                apply(preview, id)
+            }
         }
     }
 
@@ -178,10 +210,23 @@ class ImportModel(
         commitStarted = true
         core.update { it.copy(committing = true, notice = null) }
         scope.launch {
-            val result = platform.commitImport(sessionId, calendar)
-            if (result.created == 0 && result.updated == 0 && result.olderSkipped == 0) {
-                // The core writes nothing for a lost session or a calendar that takes no new event; the session stays open.
+            val result = attempt { platform.commitImport(sessionId, calendar) }
+            if (result == null) {
                 commitStarted = false
+                core.update { it.copy(committing = false, notice = ImportNotice.FAILED) }
+                return@launch
+            }
+            if (result.created == 0 && result.updated == 0 && result.olderSkipped == 0) {
+                // The core writes nothing for a lost session or a calendar that takes no new event; the screen stays open. A new
+                // session for the same text makes the next tap work even when the old one is gone.
+                commitStarted = false
+                val old = sessionId
+                val fresh = attempt { platform.previewImport(source.text, source.fileName, calendar) }
+                if (fresh != null && fresh.problem == null) {
+                    sessionId = fresh.sessionId
+                    apply(fresh, calendar)
+                    if (old != 0L && old != fresh.sessionId) cancelQuietly(old)
+                }
                 core.update { it.copy(committing = false, notice = ImportNotice.NOTHING_IMPORTED) }
                 return@launch
             }
@@ -196,7 +241,11 @@ class ImportModel(
         if (committed || discarded) return
         discarded = true
         val id = sessionId
-        if (id != 0L) cleanupScope.launch { platform.cancelImport(id) }
+        if (id != 0L) cancelQuietly(id)
+    }
+
+    private fun cancelQuietly(id: Long) {
+        cleanupScope.launch { attempt { platform.cancelImport(id) } }
     }
 
     private fun build(c: Core, calendars: List<CalendarInfo>): ImportUiState {
@@ -232,7 +281,10 @@ class ImportModel(
     }
 
     private fun writable(calendars: List<CalendarInfo>): List<ImportCalendar> = calendars
-        .filter { it.rights.canCreate && (it.components.isEmpty() || ComponentType.VEVENT in it.components) }
+        .filter { it.rights.canCreate && !it.hidden && (it.components.isEmpty() || ComponentType.VEVENT in it.components) }
         .sortedBy { it.order }
         .map { ImportCalendar(it.id, it.displayName, it.color) }
 }
+
+/** How long the load waits for the first calendar list when the calendars are not loaded yet (IM-02). */
+private const val CALENDAR_WAIT_MILLIS = 3_000L

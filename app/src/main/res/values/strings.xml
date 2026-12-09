@@ -57,6 +57,10 @@
         <item quantity="one">%d Termin aktualisiert</item>
         <item quantity="other">%d Termine aktualisiert</item>
     </plurals>
+    <plurals name="msg_imported_older_skipped">
+        <item quantity="one">%d ältere Fassung übersprungen</item>
+        <item quantity="other">%d ältere Fassungen übersprungen</item>
+    </plurals>
     <string name="msg_notice_calendar_gone">Den Kalender \"%1$s\" gibt es auf dem Server nicht mehr.</string>
     <plurals name="msg_notice_write_revoked">
         <item quantity="one">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderung wurde verworfen.</item>

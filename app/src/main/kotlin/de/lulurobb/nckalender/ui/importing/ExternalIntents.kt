@@ -27,7 +27,7 @@ sealed interface ExternalRequest {
 
 /**
  * Reads an intent from another app (IM-01, IM-03, 10.1). Pure: no Android class, so the rules are tested on the JVM. The intent comes from
- * another app, so nothing is trusted: only `content` and `file` addresses are read as files, only the known actions and types count.
+ * another app, so nothing is trusted: only `content` addresses are read as files (a `file` address is refused: since Android 7 a foreign app cannot hand one over, and it would let another app make us read our private files), only the known actions and types count.
  *
  * - `ACTION_VIEW` with data: a file if the type is a calendar type, or the path ends in `.ics` and the type is missing or generic
  * - `ACTION_SEND` with `EXTRA_STREAM`: the same rule for the stream address
@@ -67,10 +67,7 @@ object ExternalIntents {
         return if (calendarType || (icsName && (type == null || type in GENERIC_TYPES))) ExternalRequest.ImportFile(uri) else ExternalRequest.Unsupported
     }
 
-    private fun isFileAddress(uri: String): Boolean {
-        val scheme = uri.substringBefore(':', "").lowercase(Locale.ROOT)
-        return scheme == "content" || scheme == "file"
-    }
+    private fun isFileAddress(uri: String): Boolean = uri.substringBefore(':', "").lowercase(Locale.ROOT) == "content"
 
     /** The path part of an address without query and fragment. */
     private fun pathOf(uri: String): String = uri.substringBefore('#').substringBefore('?')

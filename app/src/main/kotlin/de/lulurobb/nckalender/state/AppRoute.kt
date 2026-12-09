@@ -100,6 +100,9 @@ sealed interface InAppScreen {
  * 4. the main view with [tab] and [settingsPage]
  *
  * [settingsPage] only counts on the settings tab.
+ *
+ * [screensOverRelogin] (a call from another app, 10.1): with an account and a screen on the [stack], rule 1 does not apply, so the
+ * screen shows even while a re-login runs; the local changes are kept and uploaded after the login.
  */
 fun computeRoute(
     account: AccountView?,
@@ -109,7 +112,10 @@ fun computeRoute(
     tab: MainTab,
     settingsPage: SettingsPage?,
     reloginDismissed: Boolean = false,
+    screensOverRelogin: Boolean = false,
 ): AppRoute {
+    val overRelogin = screensOverRelogin && account != null && stack.isNotEmpty()
+    if (overRelogin) return stack.last().toRoute()
     when (setup) {
         is SetupView.EnterServer -> {
             val active = account == null || (setup.relogin && !reloginDismissed)

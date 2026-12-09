@@ -135,4 +135,40 @@ class AdapterMappingTest {
         assertFalse(EMPTY_SYNC_OVERVIEW.authInvalid)
         assertFalse(EMPTY_SYNC_OVERVIEW.offline)
     }
+
+    @Test
+    fun `the app shows only when the account is read, and a broken account stream shows the error screen`() {
+        assertEquals(StartupScreen.LOADING, startupScreen(StartupState.Running, accountLoaded = false))
+        assertEquals(StartupScreen.APP, startupScreen(StartupState.Running, accountLoaded = true))
+        assertEquals(StartupScreen.START_FAILED, startupScreen(StartupState.Running, accountLoaded = false, accountFailed = true))
+        // the account signal does not change the other states
+        assertEquals(StartupScreen.LOADING, startupScreen(StartupState.Starting, accountLoaded = true))
+        assertEquals(StartupScreen.TEARDOWN_INCOMPLETE, startupScreen(StartupState.TeardownIncomplete, accountLoaded = false))
+    }
+
+    @Test
+    fun `the account signal is set after the first value, a null account counts as loaded`() = kotlinx.coroutines.test.runTest {
+        val loaded = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val failed = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val seenWhenLoaded = mutableListOf<Boolean>()
+        kotlinx.coroutines.flow.flowOf<String?>(null).signalLoaded(loaded, failed).collect { seenWhenLoaded += loaded.value }
+        // the value was handed on before the flag changed
+        assertEquals(listOf(false), seenWhenLoaded)
+        assertTrue(loaded.value)
+        assertFalse(failed.value)
+    }
+
+    @Test
+    fun `a failing or empty account stream sets the failed signal and never the loaded one`() = kotlinx.coroutines.test.runTest {
+        for (source in listOf(
+            kotlinx.coroutines.flow.flow<String?> { throw IllegalStateException("db") },
+            kotlinx.coroutines.flow.emptyFlow<String?>(),
+        )) {
+            val loaded = kotlinx.coroutines.flow.MutableStateFlow(false)
+            val failed = kotlinx.coroutines.flow.MutableStateFlow(false)
+            source.signalLoaded(loaded, failed).collect { }
+            assertFalse(loaded.value)
+            assertTrue(failed.value)
+        }
+    }
 }

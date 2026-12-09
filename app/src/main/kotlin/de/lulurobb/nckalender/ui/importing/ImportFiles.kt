@@ -74,7 +74,8 @@ object ImportFiles {
             }
         } catch (_: IOException) {
             ImportSource("", fileName, ImportProblem.UNREADABLE)
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
+            // SecurityException, IllegalStateException and the like from a foreign provider.
             ImportSource("", fileName, ImportProblem.UNREADABLE)
         }
     }
@@ -84,7 +85,7 @@ object ImportFiles {
 
 /**
  * Reads a picked or shared file through the content resolver (IM-01, IM-05), off the main thread. Never throws: a file that cannot
- * be opened or read gives a source with [ImportProblem.UNREADABLE].
+ * be opened or read (also a [RuntimeException] of a foreign provider) gives a source with [ImportProblem.UNREADABLE].
  */
 class ImportFileReader(private val resolver: ContentResolver) {
 
@@ -94,7 +95,7 @@ class ImportFileReader(private val resolver: ContentResolver) {
             resolver.openInputStream(uri)
         } catch (_: java.io.FileNotFoundException) {
             null
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
             null
         }
         ImportFiles.read(stream, name)

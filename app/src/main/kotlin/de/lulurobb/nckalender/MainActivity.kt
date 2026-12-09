@@ -39,6 +39,7 @@ import androidx.lifecycle.ViewModelProvider
 import de.lulurobb.nckalender.model.settings.ThemeMode
 import de.lulurobb.nckalender.platform.NcPlatform
 import de.lulurobb.nckalender.platform.system.CustomTabsLauncher
+import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.AppViewModel
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.rememberBarMaterial
@@ -69,13 +70,15 @@ import kotlinx.coroutines.launch
  * - **Start-up (7.11).** Until the database is open only the window background shows; a logout or wipe that could not be
  *   finished shows "Erneut versuchen" ([NcPlatform.retryTeardown]); a start-up that threw (the local data could not be
  *   opened) shows an error with "Erneut versuchen" ([NcApplication.startPlatform]); while the process restarts nothing is
- *   drawn.
+ *   drawn. The app shows once the account is read too ([AppPlatform.accountLoaded]), so a logged-in user never sees the
+ *   server entry; a failing account stream shows the error screen. All of it is [StartupGate], shared with
+ *   `ExternalEventActivity`.
  * - **State.** One [AppViewModel] holds the controller and all screen models (rotation keeps them).
  * - **Lifecycle (9.2).** `ON_START` asks for a sync if one is due (7.9) and lets a kept series change ask its question;
  *   `ON_RESUME` delivers due reminders, reads the permissions and the clock again (8.5, ER-07, AN-13); `ON_STOP` (not for a
  *   rotation) ends a selection by the background rule.
  * - **Notification tap (ER-04).** `OPEN_OCCURRENCE` in [onCreate] (not again after a rotation) and [onNewIntent] opens
- *   the detail of that occurrence.
+ *   the detail of that occurrence (not for an intent restored from the recent apps list).
  * - **Login browser (KO-02).** The setup screens open the login page in a Custom Tab ([LocalLoginBrowser]).
  * - **Import (IM-05).** The drawer entry opens the system file picker (`text/calendar`, any file as fallback); the picked
  *   file goes to [onImportPicked] and the import screen.
@@ -127,25 +130,10 @@ class MainActivity : ComponentActivity() {
                 accentTones = accent,
                 barMaterial = rememberBarMaterial(),
             ) {
-                val startup by platform.startupState.collectAsState()
-                val startFailed by app.startFailed.collectAsState()
-                when (startupScreen(startup, startFailed)) {
-                    StartupScreen.APP -> CompositionLocalProvider(LocalLoginBrowser provides loginBrowser) {
+                StartupGate(platform, app, app.appPlatform) {
+                    CompositionLocalProvider(LocalLoginBrowser provides loginBrowser) {
                         AppContent(viewModel.screens, onImportFile = ::openFilePicker)
                     }
-                    StartupScreen.TEARDOWN_INCOMPLETE -> StartProblemScreen(
-                        title = stringResource(R.string.start_teardown_title),
-                        text = stringResource(R.string.start_teardown_text),
-                        retry = stringResource(R.string.start_teardown_retry),
-                        onRetry = { platform.retryTeardown() },
-                    )
-                    StartupScreen.START_FAILED -> StartProblemScreen(
-                        title = null,
-                        text = stringResource(R.string.start_failed_text),
-                        retry = stringResource(R.string.start_failed_retry),
-                        onRetry = { app.startPlatform() },
-                    )
-                    StartupScreen.LOADING, StartupScreen.NOTHING -> Box(Modifier.fillMaxSize().background(NcTheme.colors.bg))
                 }
             }
         }
@@ -157,10 +145,16 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /**
+     * `OPEN_OCCURRENCE` opens the detail of an occurrence (ER-04). The action is harmless even for a foreign sender (it opens only our own
+     * UI and reads two extras), but an intent that comes back from the recent apps list is not a new tap on a notification: it is
+     * ignored. The extras come from outside and may be unreadable (`BadParcelableException`): then nothing opens.
+     */
     @Suppress("DEPRECATION")
     private fun handleIntent(intent: Intent?) {
-        val extras = intent?.extras
-        val ref = openOccurrenceRef(intent?.action) { key -> extras?.get(key) } ?: return
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val extras = runCatching { intent.extras }.getOrNull()
+        val ref = openOccurrenceRef(intent.action) { key -> runCatching { extras?.get(key) }.getOrNull() } ?: return
         viewModel.screens.openOccurrence(ref)
     }
 
@@ -191,12 +185,41 @@ class MainActivity : ComponentActivity() {
 
     /** The file the user picked for the import (IM-05): read in the background, then the import screen opens (IM-01). */
     private fun onImportPicked(uri: Uri) {
-        viewModel.screens.imports.openFile(contentResolver, uri)
+        viewModel.screens.imports.openFile(applicationContext.contentResolver, uri)
     }
 
     private companion object {
         const val CALENDAR_MIME_TYPE = "text/calendar"
         const val ANY_MIME_TYPE = "*/*"
+    }
+}
+
+/**
+ * The screen for the start-up state (7.11) around [content]: [content] shows when the database is open and the account is read,
+ * the window background while the start runs, the problem screens for a half finished teardown or a failed start. Shared by the
+ * activities of the app, so a call from another app waits for the same state as the app.
+ */
+@Composable
+internal fun StartupGate(nc: NcPlatform, app: NcApplication, appPlatform: AppPlatform, content: @Composable () -> Unit) {
+    val startup by nc.startupState.collectAsState()
+    val startFailed by app.startFailed.collectAsState()
+    val accountLoaded by appPlatform.accountLoaded.collectAsState()
+    val accountFailed by appPlatform.accountFailed.collectAsState()
+    when (startupScreen(startup, startFailed, accountLoaded, accountFailed)) {
+        StartupScreen.APP -> content()
+        StartupScreen.TEARDOWN_INCOMPLETE -> StartProblemScreen(
+            title = stringResource(R.string.start_teardown_title),
+            text = stringResource(R.string.start_teardown_text),
+            retry = stringResource(R.string.start_teardown_retry),
+            onRetry = { nc.retryTeardown() },
+        )
+        StartupScreen.START_FAILED -> StartProblemScreen(
+            title = null,
+            text = stringResource(R.string.start_failed_text),
+            retry = stringResource(R.string.start_failed_retry),
+            onRetry = { app.startPlatform() },
+        )
+        StartupScreen.LOADING, StartupScreen.NOTHING -> Box(Modifier.fillMaxSize().background(NcTheme.colors.bg))
     }
 }
 
