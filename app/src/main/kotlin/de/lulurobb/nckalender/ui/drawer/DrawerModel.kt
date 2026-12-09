@@ -20,7 +20,7 @@ enum class DrawerGroupKind { OWN, SHARED, SUBSCRIPTIONS }
 /** The account head of the drawer: initials for the avatar, the name and the server without scheme. */
 data class DrawerAccount(val initials: String, val name: String, val server: String)
 
-/** One calendar row (KA-01 to KA-03). [hasColorOverride] is true when the colour was changed on this device. */
+/** One calendar row (KA-01 to KA-03). */
 data class DrawerCalendar(
     val id: CalendarId,
     val name: String,
@@ -30,7 +30,6 @@ data class DrawerCalendar(
     val readOnly: Boolean,
     /** KA-02, this device only. */
     val hidden: Boolean,
-    val hasColorOverride: Boolean,
     /** FR-04: a subscription; the row says "Abonnement" instead of "nur lesen". */
     val subscription: Boolean = false,
 )
@@ -73,7 +72,6 @@ private fun CalendarInfo.toRow() = DrawerCalendar(
     readOnly = rights.readOnly,
     subscription = kind == CalendarKind.SUBSCRIPTION,
     hidden = hidden,
-    hasColorOverride = colorOverride != null,
 )
 
 private fun AccountView.toHead(): DrawerAccount {

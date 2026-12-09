@@ -7,6 +7,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,11 +97,26 @@ class DrawerRowInstrumentedTest {
     }
 
     @Test
-    fun theSwitchTogglesTheRowToo() {
+    fun tappingTheRowTwiceShowsTheCalendarAgain() {
         show()
-        rule.onNodeWithContentDescription(context.getString(R.string.drawer_visible_cd, name)).performClick()
+        val row = rule.onNodeWithContentDescription(context.getString(R.string.drawer_visible_cd, name))
+        row.performClick()
+        row.performClick()
         rule.waitForIdle()
-        assertEquals(true, isHidden())
+        assertEquals(false, isHidden())
+        row.assertIsOn()
+    }
+
+    @Test
+    fun theNameIsReadOnceAndTheEditIconIsANodeOfItsOwn() {
+        show()
+        // The merged tree has the toggle node ("<name> anzeigen") and the pencil node, and no node with the plain name text.
+        rule.onAllNodesWithContentDescription(context.getString(R.string.drawer_visible_cd, name)).assertCountEquals(1)
+        rule.onAllNodesWithText(name).assertCountEquals(0)
+        val edit = rule.onNodeWithContentDescription(context.getString(R.string.drawer_open_settings_cd, name))
+        edit.assertHasClickAction()
+        // A button of its own: it carries no switch state of the row.
+        edit.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
     }
 
     @Test

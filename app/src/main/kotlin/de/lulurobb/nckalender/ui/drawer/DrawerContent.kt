@@ -117,7 +117,14 @@ private fun DrawerCalendarRow(
 ) {
     val colors = NcTheme.colors
     val settingsDescription = stringResource(R.string.drawer_open_settings_cd, calendar.name)
-    val switchDescription = stringResource(R.string.drawer_visible_cd, calendar.name)
+    val hint = when {
+        calendar.subscription -> stringResource(R.string.drawer_subscription)
+        calendar.readOnly -> stringResource(R.string.drawer_read_only)
+        else -> null
+    }
+    // One announcement for the toggle: "<name> anzeigen" plus the hint, then the state (switch role). The texts of the row
+    // are hidden from the screen reader so the name is not read twice.
+    val switchDescription = stringResource(R.string.drawer_visible_cd, calendar.name).let { if (hint != null) "$it, $hint" else it }
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -133,16 +140,12 @@ private fun DrawerCalendarRow(
             // Decoration: the colour is changed in the calendar settings only.
             NcColorDot(Color(calendar.color), Modifier.clearAndSetSemantics {})
             Column(
-                Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp).clearAndSetSemantics {},
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // "Abonnement" and "nur lesen" in the one helper style (12 regular, `label-2`, DESIGN 5.6).
-                if (calendar.subscription) {
-                    Text(stringResource(R.string.drawer_subscription), style = NcTheme.type.note, color = colors.label2)
-                } else if (calendar.readOnly) {
-                    Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.note, color = colors.label2)
-                }
+                if (hint != null) Text(hint, style = NcTheme.type.note, color = colors.label2)
             }
             NcIconButton(icon = NcIcons.Edit, contentDescription = settingsDescription, onClick = onOpenSettings)
             // Display only: the row toggles.
