@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -99,7 +100,8 @@ fun NcDialog(
         LaunchedEffect(window, dim) {
             snapshotFlow { enter.value }.collect { window?.setDimAmount(dim * it) }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // imePadding: with the keyboard open the dialog keeps its bottom padding above it (the content scrolls meanwhile).
+        BoxWithConstraints(Modifier.fillMaxWidth().imePadding(), contentAlignment = Alignment.Center) {
             val margin = if (wide) NcTheme.dimens.dialogWideMargin else NcTheme.dimens.dialogMargin
             val maxHeight: Dp = this.maxHeight * 0.86f
             Column(
