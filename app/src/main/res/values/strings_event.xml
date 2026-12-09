@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the event detail, the series scope question, the event form, the reminder sheet and the recurrence screen (AP-23a, AP-23b). German only (DA-03), informal address. -->
+<resources>
+    <!-- Names of days and months (dates in the detail, the form and the recurrence screen) -->
+    <string-array name="event_weekdays_short">
+        <item>Mo.</item>
+        <item>Di.</item>
+        <item>Mi.</item>
+        <item>Do.</item>
+        <item>Fr.</item>
+        <item>Sa.</item>
+        <item>So.</item>
+    </string-array>
+    <string-array name="event_weekdays_circle">
+        <item>Mo</item>
+        <item>Di</item>
+        <item>Mi</item>
+        <item>Do</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>So</item>
+    </string-array>
+    <string-array name="event_weekdays_long">
+        <item>Montag</item>
+        <item>Dienstag</item>
+        <item>Mittwoch</item>
+        <item>Donnerstag</item>
+        <item>Freitag</item>
+        <item>Samstag</item>
+        <item>Sonntag</item>
+    </string-array>
+    <string-array name="event_months_short">
+        <item>Jan.</item>
+        <item>Feb.</item>
+        <item>März</item>
+        <item>Apr.</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>Aug.</item>
+        <item>Sept.</item>
+        <item>Okt.</item>
+        <item>Nov.</item>
+        <item>Dez.</item>
+    </string-array>
+    <string-array name="event_months_long">
+        <item>Januar</item>
+        <item>Februar</item>
+        <item>März</item>
+        <item>April</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>August</item>
+        <item>September</item>
+        <item>Oktober</item>
+        <item>November</item>
+        <item>Dezember</item>
+    </string-array>
+    <!-- Weekday in the n-th week of a month, in the dative: "am zweiten Dienstag". Index 0..4 = 1st..5th, 5 = last. -->
+    <string-array name="event_ordinals">
+        <item>ersten</item>
+        <item>zweiten</item>
+        <item>dritten</item>
+        <item>vierten</item>
+        <item>fünften</item>
+        <item>letzten</item>
+    </string-array>
+
+    <!-- Date formats: %1 weekday, %2 day, %3 month, %4 year -->
+    <string name="event_date_short">%1$s, %2$d. %3$s</string>
+    <string name="event_date_short_year">%1$s, %2$d. %3$s %4$d</string>
+    <string name="event_date_long">%1$s, %2$d. %3$s %4$d</string>
+    <string name="event_date_numeric">%1$d. %2$s %3$d</string>
+    <string name="event_untitled">(Ohne Titel)</string>
+    <string name="event_not_found">Termin nicht gefunden.</string>
+
+    <!-- Event detail (TE-08, TE-14, SY-08, 9.9) -->
+    <string name="detail_notice_read_only">Dieser Kalender ist nur lesbar. Bearbeiten und Löschen sind hier nicht möglich.</string>
+    <string name="detail_notice_invitation">Einladung - nur lesbar. Bearbeiten und Löschen sind bei Einladungen nicht möglich.</string>
+    <string name="detail_notice_conflict">Konflikt mit der Server-Version.</string>
+    <string name="detail_notice_conflict_action">Lösen</string>
+    <string name="detail_notice_rejected">Nicht hochgeladen - der Server hat die Änderung abgelehnt.</string>
+    <string name="detail_notice_rejected_action">Sync-Details</string>
+    <string name="detail_time_all_day">Ganztägig</string>
+    <plurals name="detail_time_all_day_days">
+        <item quantity="one">Ganztägig, %d Tag</item>
+        <item quantity="other">Ganztägig, %d Tage</item>
+    </plurals>
+    <string name="detail_time_all_day_range">%1$s bis %2$s</string>
+    <string name="detail_time_range">%1$s - %2$s</string>
+    <string name="detail_time_start">%1$s, %2$s</string>
+    <string name="detail_time_end">bis %1$s, %2$s</string>
+    <string name="detail_calendar_own">Eigener Kalender</string>
+    <string name="detail_calendar_shared">Mit dir geteilt</string>
+    <string name="detail_calendar_group">Gruppenkalender</string>
+    <string name="detail_calendar_subscription">Abonnement</string>
+    <string name="detail_calendar_read_only_suffix">%1$s - nur lesen</string>
+    <string name="detail_calendar_unknown">Kalender nicht verfügbar</string>
+    <string name="detail_recurrence_custom_note">Regel aus einer anderen App</string>
+    <string name="detail_section_reminders">Erinnerungen</string>
+    <string name="detail_section_description">Beschreibung</string>
+    <string name="detail_reminders_none">Keine Erinnerung</string>
+    <string name="detail_delete">Termin löschen</string>
+    <string name="detail_map_open">Karte öffnen</string>
+    <string name="detail_map_missing">Keine Karten-App gefunden.</string>
+
+    <!-- Series scope question (WH-05) and delete confirmation (TE-11) -->
+    <string name="scope_title_edit">Was soll geändert werden?</string>
+    <string name="scope_title_delete">Was soll gelöscht werden?</string>
+    <string name="scope_this">Nur dieser Termin</string>
+    <string name="scope_following">Dieser und alle folgenden</string>
+    <string name="scope_all">Alle Termine</string>
+    <string name="scope_cancel">Abbrechen</string>
+    <string name="delete_title">Termin löschen?</string>
+    <string name="delete_text">\"%1$s\" wird gelöscht.</string>
+    <string name="delete_confirm">Löschen</string>
+    <string name="delete_cancel">Abbrechen</string>
+
+    <!-- Event form (TE-01 to TE-03, TE-07, TE-16, 5.9) -->
+    <string name="form_title_new">Neuer Termin</string>
+    <string name="form_title_edit">Termin bearbeiten</string>
+    <string name="form_save">Speichern</string>
+    <string name="form_field_title">Titel</string>
+    <string name="form_calendar">Kalender</string>
+    <string name="form_calendar_locked">Bei einem einzelnen Serientermin nicht änderbar</string>
+    <string name="form_calendar_none">Kein beschreibbarer Kalender vorhanden.</string>
+    <string name="form_all_day">Ganztägig</string>
+    <string name="form_start">Beginn</string>
+    <string name="form_end">Ende</string>
+    <string name="form_pill_date">%1$s, Datum: %2$s</string>
+    <string name="form_pill_time">%1$s, Uhrzeit: %2$s</string>
+    <string name="form_error_end_before_start">Das Ende liegt vor dem Beginn.</string>
+    <string name="form_recurrence">Wiederholung</string>
+    <string name="form_recurrence_custom">Benutzerdefiniert</string>
+    <string name="form_recurrence_custom_note">Diese Regel stammt aus einer anderen App und bleibt unverändert, bis du eine neue Wiederholung festlegst.</string>
+    <string name="form_recurrence_locked">Bei \"Nur dieser Termin\" lässt sich die Wiederholung nicht ändern.</string>
+    <string name="form_recurrence_removes">Geänderte Einzeltermine dieser Serie gehen dabei verloren.</string>
+    <string name="form_reminders">Erinnerungen</string>
+    <string name="form_reminder_add">Erinnerung</string>
+    <string name="form_reminder_remove">Erinnerung entfernen</string>
+    <string name="form_reminder_shared_note">In geteilten und Gruppenkalendern werden Erinnerungen mit dem Termin gespeichert und können für alle Nutzer des Kalenders gelten.</string>
+    <string name="form_location">Ort</string>
+    <string name="form_description">Beschreibung</string>
+    <string name="form_map_open">Karte öffnen</string>
+    <string name="form_picker_ok">OK</string>
+    <string name="form_picker_cancel">Abbrechen</string>
+
+    <!-- Reminder texts (ER-01, ES-05, ES-06) and the sheet "+ Erinnerung" -->
+    <string name="rem_at_start">Zu Beginn</string>
+    <plurals name="rem_minutes_before">
+        <item quantity="one">%d Minute vorher</item>
+        <item quantity="other">%d Minuten vorher</item>
+    </plurals>
+    <plurals name="rem_hours_before">
+        <item quantity="one">%d Stunde vorher</item>
+        <item quantity="other">%d Stunden vorher</item>
+    </plurals>
+    <plurals name="rem_days_before">
+        <item quantity="one">%d Tag vorher</item>
+        <item quantity="other">%d Tage vorher</item>
+    </plurals>
+    <plurals name="rem_weeks_before">
+        <item quantity="one">%d Woche vorher</item>
+        <item quantity="other">%d Wochen vorher</item>
+    </plurals>
+    <string name="rem_all_day_same">Am selben Tag um %1$s</string>
+    <string name="rem_all_day_previous">Am Vortag um %1$s</string>
+    <plurals name="rem_all_day_days_before">
+        <item quantity="one">%1$d Tag vorher um %2$s</item>
+        <item quantity="other">%1$d Tage vorher um %2$s</item>
+    </plurals>
+    <plurals name="rem_all_day_weeks_before">
+        <item quantity="one">%1$d Woche vorher um %2$s</item>
+        <item quantity="other">%1$d Wochen vorher um %2$s</item>
+    </plurals>
+    <string name="rem_clock_hour">%1$d Uhr</string>
+    <string name="rem_clock_minute">%1$d:%2$02d Uhr</string>
+    <string name="rem_absolute">Am %1$s um %2$s</string>
+    <string name="rem_custom">Benutzerdefinierte Erinnerung</string>
+    <string name="rem_sheet_title">Erinnerung hinzufügen</string>
+    <string name="rem_sheet_all_added">Alle Vorgaben sind schon eingetragen.</string>
+
+    <!-- Recurrence screen (WH-01 to WH-04, WH-07, 5.10) -->
+    <string name="rec_title">Wiederholung</string>
+    <string name="rec_done">Fertig</string>
+    <string name="rec_section_repeat">Wiederholen</string>
+    <string name="rec_never">Nie</string>
+    <string name="rec_daily">Täglich</string>
+    <string name="rec_weekly">Wöchentlich</string>
+    <string name="rec_monthly">Monatlich</string>
+    <string name="rec_yearly">Jährlich</string>
+    <string name="rec_section_interval">Intervall</string>
+    <string name="rec_every">Alle</string>
+    <plurals name="rec_unit_day">
+        <item quantity="one">Tag</item>
+        <item quantity="other">Tage</item>
+    </plurals>
+    <plurals name="rec_unit_week">
+        <item quantity="one">Woche</item>
+        <item quantity="other">Wochen</item>
+    </plurals>
+    <plurals name="rec_unit_month">
+        <item quantity="one">Monat</item>
+        <item quantity="other">Monate</item>
+    </plurals>
+    <plurals name="rec_unit_year">
+        <item quantity="one">Jahr</item>
+        <item quantity="other">Jahre</item>
+    </plurals>
+    <string name="rec_monthly_date">Am %1$d. des Monats</string>
+    <string name="rec_monthly_nth">Am %1$s %2$s</string>
+    <string name="rec_yearly_note">Jedes Jahr am %1$d. %2$s.</string>
+    <string name="rec_section_end">Ende</string>
+    <string name="rec_end_never">Nie</string>
+    <string name="rec_end_on">Am</string>
+    <string name="rec_end_after">Nach</string>
+    <plurals name="rec_end_count_unit">
+        <item quantity="one">Termin</item>
+        <item quantity="other">Terminen</item>
+    </plurals>
+    <string name="rec_stepper_less">Weniger</string>
+    <string name="rec_stepper_more">Mehr</string>
+    <string name="rec_stepper_value">%1$d</string>
+    <string name="rec_custom_text">Der Termin wiederholt sich nach einer Regel, die diese App nicht darstellen kann. Sie bleibt unverändert, bis du oben eine neue Wiederholung wählst.</string>
+    <string name="rec_sum_none">Keine Wiederholung</string>
+    <string name="rec_sum_custom">Benutzerdefiniert</string>
+    <string name="rec_sum_daily">Täglich</string>
+    <string name="rec_sum_daily_n">Alle %1$d Tage</string>
+    <string name="rec_sum_weekly">Jede Woche am %1$s</string>
+    <string name="rec_sum_weekly_n">Alle %1$d Wochen am %2$s</string>
+    <string name="rec_sum_monthly">Jeden Monat am %1$s</string>
+    <string name="rec_sum_monthly_n">Alle %1$d Monate am %2$s</string>
+    <string name="rec_sum_yearly">Jedes Jahr am %1$s</string>
+    <string name="rec_sum_yearly_n">Alle %1$d Jahre am %2$s</string>
+    <string name="rec_sum_yearly_date">%1$d. %2$s</string>
+    <string name="rec_sum_monthly_date">%1$d.</string>
+    <string name="rec_sum_monthly_nth">%1$s %2$s</string>
+    <string name="rec_sum_list_and">%1$s und %2$s</string>
+    <string name="rec_sum_list_comma">%1$s, %2$s</string>
+    <string name="rec_sum_until">%1$s, bis %2$s</string>
+    <string name="rec_sum_count">%1$s, %2$d-mal</string>
+</resources>

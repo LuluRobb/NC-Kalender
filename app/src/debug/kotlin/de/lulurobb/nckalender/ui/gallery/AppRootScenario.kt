@@ -49,6 +49,8 @@ import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
+import de.lulurobb.nckalender.ui.detail.EventRoute
+import de.lulurobb.nckalender.ui.detail.EventScreens
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -68,17 +70,17 @@ internal fun AppRootScenario() {
         }
         AppController(platform, scope)
     }
+    val events = remember { EventScreens(controller, scope) }
     AppRoot(controller, drawerContent = { DrawerDemoContent(onItem = controller::closeDrawer) }) { route ->
-        DemoScreen(route, controller)
+        DemoScreen(route, controller, events)
     }
 }
 
 @Composable
-private fun DemoScreen(route: AppRoute, controller: AppController) {
+private fun DemoScreen(route: AppRoute, controller: AppController, events: EventScreens) {
     when (route) {
         is AppRoute.Main -> MainDemo(route, controller)
-        is AppRoute.Detail -> DetailDemo(route, controller)
-        is AppRoute.Form -> FormDemo(controller)
+        is AppRoute.Detail, is AppRoute.Form, AppRoute.Recurrence -> EventRoute(route, events)
         else -> SimpleDemo(route.toString(), controller)
     }
 }

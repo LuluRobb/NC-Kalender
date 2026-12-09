@@ -1,0 +1,353 @@
+package de.lulurobb.nckalender.ui.form
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.event.Frequency
+import de.lulurobb.nckalender.model.event.RecurrenceEnd
+import de.lulurobb.nckalender.ui.components.NavAction
+import de.lulurobb.nckalender.ui.components.NcButton
+import de.lulurobb.nckalender.ui.components.NcChoiceChip
+import de.lulurobb.nckalender.ui.components.NcGroup
+import de.lulurobb.nckalender.ui.components.NcNotice
+import de.lulurobb.nckalender.ui.components.NcPill
+import de.lulurobb.nckalender.ui.components.NcRadio
+import de.lulurobb.nckalender.ui.components.NcRowDivider
+import de.lulurobb.nckalender.ui.components.NcSectionHeader
+import de.lulurobb.nckalender.ui.components.NcTopBar
+import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
+import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.theme.NcShapes
+import de.lulurobb.nckalender.ui.theme.NcTheme
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/** The actions of the recurrence screen; every one defaults to nothing (the gallery shows it without a model). */
+class RecurrenceActions(
+    val onBack: () -> Unit = {},
+    val onFrequency: (Frequency?) -> Unit = {},
+    val onIntervalStep: (Int) -> Unit = {},
+    val onWeekday: (DayOfWeek) -> Unit = {},
+    val onMonthly: (MonthlyOption) -> Unit = {},
+    val onEndKind: (EndKind) -> Unit = {},
+    val onUntil: (LocalDate) -> Unit = {},
+    val onCountStep: (Int) -> Unit = {},
+)
+
+/** What the recurrence screen needs besides the state: the date the options derive from and the offered monthly rows. */
+class RecurrenceView(
+    val state: RecurrenceState,
+    val start: LocalDate,
+    val monthlyOptions: List<MonthlyOption>,
+    val selectedMonthly: MonthlyOption,
+    val endKind: EndKind,
+)
+
+/**
+ * The recurrence screen (WH-01 to WH-04, WH-07, DESIGN 5.10): an edit screen with the back arrow, "Wiederholung" and
+ * "Fertig". "Wiederholen" with the choice chips Nie, Täglich, Wöchentlich, Monatlich, Jährlich; "Intervall" with the
+ * stepper; for weekly rules seven weekday circles (40); for monthly rules radio rows by date, by the n-th weekday or by
+ * the last one; for yearly rules a note; "Ende" with the radio rows Nie, Am [Datum], Nach [-] 10 [+] Terminen; the summary
+ * last. A custom rule shows a notice and no chip is selected (WH-07).
+ */
+@Composable
+fun RecurrenceScreen(
+    view: RecurrenceView,
+    texts: EventTexts,
+    actions: RecurrenceActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NcTheme.colors
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(modifier.fillMaxSize().background(colors.bg)) {
+        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
+            RecurrenceContent(view, texts, actions)
+            Spacer(Modifier.height(bottomInset + 32.dp))
+        }
+        NcTopBar(
+            title = stringResource(R.string.rec_title),
+            modifier = Modifier.align(Alignment.TopCenter),
+            titleAlign = TopBarTitleAlign.Start,
+            navigation = NavAction(NcIcons.Back, stringResource(R.string.cd_back), actions.onBack),
+            actions = { NcButton(stringResource(R.string.rec_done), actions.onBack, horizontalPadding = 20.dp) },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecurrenceContent(view: RecurrenceView, texts: EventTexts, actions: RecurrenceActions) {
+    val state = view.state
+    val frequency = state.frequency
+
+    if (state.isCustom) {
+        NcNotice(stringResource(R.string.rec_custom_text), Modifier.padding(top = 8.dp))
+    }
+    NcSectionHeader(stringResource(R.string.rec_section_repeat))
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf<Pair<Frequency?, Int>>(
+            null to R.string.rec_never,
+            Frequency.DAILY to R.string.rec_daily,
+            Frequency.WEEKLY to R.string.rec_weekly,
+            Frequency.MONTHLY to R.string.rec_monthly,
+            Frequency.YEARLY to R.string.rec_yearly,
+        ).forEach { (option, label) ->
+            NcChoiceChip(
+                text = stringResource(label),
+                selected = frequency == option && !(option == null && state.isCustom),
+                onClick = { actions.onFrequency(option) },
+            )
+        }
+    }
+    if (frequency == null) {
+        SummaryBox(texts.recurrence.summary(state, view.start))
+        return
+    }
+
+    NcSectionHeader(stringResource(R.string.rec_section_interval))
+    NcGroup {
+        Row(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = NcTheme.dimens.listRow).padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.rec_every), style = NcTheme.type.body, color = NcTheme.colors.label)
+            Stepper(
+                value = state.interval,
+                canDecrease = state.interval > RecurrenceModel.MIN_INTERVAL,
+                canIncrease = state.interval < RecurrenceModel.MAX_INTERVAL,
+                onStep = actions.onIntervalStep,
+            )
+            Text(
+                pluralStringResource(unitPlural(frequency), state.interval),
+                style = NcTheme.type.body,
+                color = NcTheme.colors.label,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    when (frequency) {
+        Frequency.WEEKLY -> WeekdayCircles(state.weekdays, texts, actions.onWeekday)
+        Frequency.MONTHLY -> MonthlyRows(view, texts, actions.onMonthly)
+        Frequency.YEARLY -> NcNotice(
+            stringResource(R.string.rec_yearly_note, view.start.dayOfMonth, texts.dates.monthLong(view.start.monthValue)),
+            Modifier.padding(top = 8.dp),
+        )
+        Frequency.DAILY -> Unit
+    }
+
+    NcSectionHeader(stringResource(R.string.rec_section_end))
+    EndRows(view, texts, actions)
+    SummaryBox(texts.recurrence.summary(state, view.start))
+}
+
+private fun unitPlural(frequency: Frequency): Int = when (frequency) {
+    Frequency.DAILY -> R.plurals.rec_unit_day
+    Frequency.WEEKLY -> R.plurals.rec_unit_week
+    Frequency.MONTHLY -> R.plurals.rec_unit_month
+    Frequency.YEARLY -> R.plurals.rec_unit_year
+}
+
+/** The seven weekday circles of a weekly rule (WH-02): 40 dp, selected `accent-fill`; Monday first. */
+@Composable
+private fun WeekdayCircles(selected: Set<DayOfWeek>, texts: EventTexts, onToggle: (DayOfWeek) -> Unit) {
+    val colors = NcTheme.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        DayOfWeek.entries.forEach { day ->
+            val on = day in selected
+            val name = texts.dates.weekdayLong(day)
+            Box(
+                Modifier
+                    .size(width = 46.dp, height = 48.dp)
+                    .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle(day) })
+                    .semantics { contentDescription = name },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(NcShapes.circle)
+                        .background(if (on) colors.accentFill else colors.fill2)
+                        .ncFocusRing(NcShapes.circle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        texts.dates.weekdayCircle(day),
+                        style = NcTheme.type.button,
+                        color = if (on) colors.onAccent else colors.label,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The radio rows of a monthly rule (WH-03): by date, by the n-th weekday (up to the 4th), by the last weekday. */
+@Composable
+private fun MonthlyRows(view: RecurrenceView, texts: EventTexts, onSelect: (MonthlyOption) -> Unit) {
+    NcGroup(Modifier.padding(top = 8.dp)) {
+        view.monthlyOptions.forEachIndexed { index, option ->
+            if (index > 0) NcRowDivider(startInset = 16.dp)
+            val weekday = texts.dates.weekdayLong(view.start.dayOfWeek)
+            val title = when (option) {
+                MonthlyOption.DATE -> stringResource(R.string.rec_monthly_date, view.start.dayOfMonth)
+                MonthlyOption.NTH -> stringResource(R.string.rec_monthly_nth, texts.recurrence.ordinal(RecurrenceModel.nthOfMonth(view.start)), weekday)
+                MonthlyOption.LAST -> stringResource(R.string.rec_monthly_nth, texts.recurrence.ordinal(RecurrenceModel.LAST), weekday)
+            }
+            RadioOptionRow(selected = view.selectedMonthly == option, title = title, onSelect = { onSelect(option) })
+        }
+    }
+}
+
+/** The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". */
+@Composable
+private fun EndRows(view: RecurrenceView, texts: EventTexts, actions: RecurrenceActions) {
+    var pickingDate by remember { mutableStateOf(false) }
+    val end = view.state.end
+    NcGroup {
+        RadioOptionRow(view.endKind == EndKind.NEVER, stringResource(R.string.rec_end_never), { actions.onEndKind(EndKind.NEVER) })
+        NcRowDivider(startInset = 16.dp)
+        RadioOptionRow(view.endKind == EndKind.UNTIL, stringResource(R.string.rec_end_on), { actions.onEndKind(EndKind.UNTIL) }) {
+            if (end is RecurrenceEnd.Until) NcPill(texts.dates.numericDate(end.date), { pickingDate = true })
+        }
+        NcRowDivider(startInset = 16.dp)
+        RadioOptionRow(view.endKind == EndKind.COUNT, stringResource(R.string.rec_end_after), { actions.onEndKind(EndKind.COUNT) }) {
+            if (end is RecurrenceEnd.Count) {
+                Stepper(
+                    value = end.n,
+                    canDecrease = end.n > RecurrenceModel.MIN_COUNT,
+                    canIncrease = end.n < RecurrenceModel.MAX_COUNT,
+                    onStep = actions.onCountStep,
+                )
+                Text(pluralStringResource(R.plurals.rec_end_count_unit, end.n), style = NcTheme.type.body, color = NcTheme.colors.label)
+            }
+        }
+    }
+    if (pickingDate && end is RecurrenceEnd.Until) {
+        NcDatePickerDialog(end.date, { pickingDate = false }, actions.onUntil, minimum = view.start)
+    }
+}
+
+/**
+ * A radio row of this screen (dummy `ropt`): the radio and the [title] are one `selectable` (the radio button for screen
+ * readers), the [controls] to the right (a date pill, a stepper) are separate targets.
+ */
+@Composable
+private fun RadioOptionRow(
+    selected: Boolean,
+    title: String,
+    onSelect: () -> Unit,
+    controls: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = NcTheme.dimens.listRow).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .defaultMinSize(minHeight = NcTheme.dimens.touchTarget)
+                .clip(NcShapes.chip)
+                .ncFocusRing(NcShapes.chip)
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NcRadio(selected)
+            Text(title, style = NcTheme.type.body, color = NcTheme.colors.label)
+        }
+        controls()
+    }
+}
+
+/** The stepper "- 2 +" of the interval and the count: a `fill-2` capsule with two 48 wide buttons and the value (DESIGN 5.10). */
+@Composable
+private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onStep: (Int) -> Unit) {
+    val colors = NcTheme.colors
+    val less = stringResource(R.string.rec_stepper_less)
+    val more = stringResource(R.string.rec_stepper_more)
+    Row(
+        Modifier.clip(NcShapes.capsule).background(colors.fill2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepButton("-", less, canDecrease) { onStep(-1) }
+        Text(
+            stringResource(R.string.rec_stepper_value, value),
+            style = NcTheme.type.bodyStrong,
+            color = colors.label,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.defaultMinSize(minWidth = 28.dp).semantics { contentDescription = value.toString() },
+        )
+        StepButton("+", more, canIncrease) { onStep(1) }
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 48.dp)
+            .clip(NcShapes.circle)
+            .ncFocusRing(NcShapes.circle)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            symbol,
+            style = NcTheme.type.titleSmall,
+            color = if (enabled) NcTheme.colors.label else NcTheme.colors.label3,
+        )
+    }
+}
+
+/** The summary of the rule (DESIGN 5.10): a group with the sentence. */
+@Composable
+private fun SummaryBox(text: String) {
+    NcGroup(Modifier.padding(top = 16.dp)) {
+        Text(text, style = NcTheme.type.body, color = NcTheme.colors.label, modifier = Modifier.fillMaxWidth().padding(16.dp))
+    }
+}
