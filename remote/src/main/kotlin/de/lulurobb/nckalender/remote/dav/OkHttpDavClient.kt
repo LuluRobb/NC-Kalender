@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.xmlpull.v1.XmlPullParserException
+import java.io.ByteArrayInputStream
 import java.io.EOFException
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
@@ -347,10 +348,16 @@ internal class OkHttpDavClient(
                 encoding != null && encoding != "identity" && !gzip -> failed(ProtocolIssue.ENCODING)
                 else -> {
                     val body = if (gzip) {
-                        // An empty, corrupt or truncated body is a document problem, not a connection problem: an IOException
-                        // that escapes here would be classified as offline and abort every run.
+                        // Network first: the compressed bytes are read on their own, so an IOException (a dropped connection, a
+                        // timeout) keeps its normal classification and is never taken for a format problem.
+                        val packed = response.body.byteStream().readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt())
+                        if (packed.size > DavClient.MAX_OBJECT_BYTES) {
+                            return@perform failed(ProtocolIssue.TOO_LARGE)
+                        }
+                        // Then the format, from memory: an empty, corrupt or truncated body is a document problem of this
+                        // object, not a connection problem (an IOException would be classified as offline for every run).
                         try {
-                            GZIPInputStream(response.body.byteStream()).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
+                            GZIPInputStream(ByteArrayInputStream(packed)).use { it.readNBytes((DavClient.MAX_OBJECT_BYTES + 1).toInt()) }
                         } catch (_: ZipException) {
                             null
                         } catch (_: EOFException) {

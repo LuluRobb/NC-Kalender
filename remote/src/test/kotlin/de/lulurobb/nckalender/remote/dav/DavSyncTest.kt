@@ -10,8 +10,14 @@ import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.remote.okValue
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.ForwardingSource
+import okio.buffer
 import okio.Buffer
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -453,6 +459,46 @@ class DavSyncTest {
                 server.enqueue(gzipResponse(bad))
                 assertEquals(failed(ProtocolIssue.ENCODING), davClient(server).get(standup.href))
             }
+        }
+    }
+
+    /** Incompressible bytes, so that the packed body is long and a cut-off falls inside it. */
+    private fun longGzipResponse() = gzipResponse(gzipBytes(java.util.Random(7).let { random -> ByteArray(20_000).also { random.nextBytes(it) } }))
+
+    @Test
+    fun `GET of a gzip body whose connection ends mid-body with an EOFException is a network failure, not an encoding problem`() = runBlocking {
+        // Okio throws an EOFException when the connection ends inside the body: the same exception the gzip decoder uses.
+        val dropping = Interceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val real = response.body.source()
+            val cut = object : ForwardingSource(real) {
+                var seen = 0L
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (seen >= 1_000) throw EOFException("connection ended")
+                    val n = super.read(sink, minOf(byteCount, 1_000 - seen))
+                    if (n > 0) seen += n
+                    return n
+                }
+            }
+            response.newBuilder().body(cut.buffer().asResponseBody(response.body.contentType(), -1)).build()
+        }
+        TestServer(tls = false).use { server ->
+            server.enqueue(longGzipResponse())
+            val client = OkHttpDavClient(OkHttpClient.Builder().addInterceptor(dropping).build(), server.url("/"), kxmlParsers)
+            assertEquals(DavResult.Failed(RemoteFailure.Unreachable), client.get(standup.href))
+        }
+    }
+
+    @Test
+    fun `GET of a gzip body cut off by the connection keeps OkHttp's own classification, not an encoding problem`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(
+                MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body(Buffer().write(gzipBytes(ByteArray(20_000) { (it * 31).toByte() })))
+                    .onResponseBody(mockwebserver3.SocketEffect.CloseSocket()).build(),
+            )
+            val result = davClient(server).get(standup.href)
+            assertTrue(result is DavResult.Failed, "got $result")
+            assertTrue(result != failed(ProtocolIssue.ENCODING), "got $result")
         }
     }
 
