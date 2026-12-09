@@ -9,20 +9,30 @@ import de.lulurobb.nckalender.core.account.LocalDataWiper
 import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.account.RemoteApiAccountRemote
 import de.lulurobb.nckalender.core.calendar.CalendarRepository
+import de.lulurobb.nckalender.core.reminder.AlarmScheduler
 import de.lulurobb.nckalender.core.reminder.NoOpReminderRefresher
+import de.lulurobb.nckalender.core.reminder.ReminderNotifier
 import de.lulurobb.nckalender.core.reminder.PermissionReader
 import de.lulurobb.nckalender.core.settings.SettingsStore
 import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.ObjectWriteListener
 import de.lulurobb.nckalender.core.sync.ConnectivityMonitor
+import de.lulurobb.nckalender.core.sync.SyncScheduler
 import de.lulurobb.nckalender.core.time.SystemTimeSource
 import de.lulurobb.nckalender.core.time.TimeSource
+import de.lulurobb.nckalender.core.update.ApkInstaller
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
+import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
 import de.lulurobb.nckalender.platform.db.ClosableSqlDriver
 import de.lulurobb.nckalender.platform.db.requireNoPendingTeardown
+import de.lulurobb.nckalender.platform.hooks.NoOpPlatformHooks
+import de.lulurobb.nckalender.platform.hooks.PlatformHooks
+import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
 import de.lulurobb.nckalender.platform.keystore.KeystoreCredentialStore
 import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
+import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
+import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
 import de.lulurobb.nckalender.platform.system.AndroidConnectivityMonitor
 import de.lulurobb.nckalender.platform.system.AndroidPermissionReader
@@ -33,6 +43,7 @@ import de.lulurobb.nckalender.platform.system.PlatformUserAgent
 import de.lulurobb.nckalender.platform.system.SystemAccent
 import de.lulurobb.nckalender.platform.system.SystemAccentColors
 import de.lulurobb.nckalender.platform.wipe.AndroidLocalDataWiper
+import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.store.createDatabase
@@ -45,7 +56,8 @@ import java.io.File
  *
  * Built today (AP-17): the database with the Android driver, `LocalStore`, account and calendar repositories, the
  * settings store, the credential and pending-login stores, connectivity, permissions, the Custom Tabs launcher, the
- * remote clients and the wipe and database-closer ports.
+ * remote clients and the wipe and database-closer ports. AP-18 adds the alarm scheduler, the reminder notifier, the
+ * WorkManager sync scheduler and the APK installer, and the `hooks` seam that the workers and receivers call.
  *
  * Nothing here opens the database or touches the network at construction. The database is opened on first use of
  * [store], and that open path refuses (throws) while `AppSettings.teardownPending` is set, so a half finished logout
@@ -90,13 +102,35 @@ class NcPlatform private constructor(
     val connectivity: ConnectivityMonitor by lazy { AndroidConnectivityMonitor(appContext) }
 
     /** Notification and exact-alarm permissions (ER-07). */
-    val permissions: PermissionReader = AndroidPermissionReader(appContext)
+    val permissions: PermissionReader = AndroidPermissionReader(appContext, NotificationContract.CHANNEL_REMINDERS)
 
     /** Opens the login page of Login Flow v2 (KO-02). */
     val customTabs: CustomTabsLauncher = CustomTabsLauncher()
 
     /** The system accent colour (DA-01), or null when the system gives none. Read on demand. */
     fun systemAccent(): SystemAccentColors? = SystemAccent.read(appContext)
+
+    // ---- background, alarms, notifications, installer (AP-18); all created on first use ----
+
+    /**
+     * The seam of workers and receivers to the core services (sync coordinator, reminder service).
+     * LATER (AP-21): replace [NoOpPlatformHooks] by the binding to `SyncCoordinator.runUntilIdle`,
+     * `ReminderService.deliverDueAndSchedule` and the reschedule steps, and remove it from [STAND_INS]. Until then no
+     * background sync runs and no reminder is delivered.
+     */
+    internal val hooks: PlatformHooks = NoOpPlatformHooks
+
+    /** The one exact alarm of the next reminder (ER-03, 8.3). */
+    val alarmScheduler: AlarmScheduler by lazy { AndroidAlarmScheduler(appContext) }
+
+    /** Reminder notifications in the channel "Erinnerungen" (ER-03, ER-04, 8.4). Creates the channel on first use. */
+    val reminderNotifier: ReminderNotifier by lazy { AndroidReminderNotifier(appContext, time) }
+
+    /** Periodic and one-time background sync on WorkManager (SY-05, SY-06, 7.9). */
+    val syncScheduler: SyncScheduler by lazy { WorkManagerSyncScheduler(appContext) }
+
+    /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
+    val apkInstaller: ApkInstaller by lazy { PackageInstallerApkInstaller(appContext) }
 
     // ---- database and wiping ----
 
@@ -160,11 +194,13 @@ class NcPlatform private constructor(
     // - SettingsService(settingsStore, syncScheduler) and AccountTeardown(syncControl, syncScheduler, alarms, notifier,
     //   credentialStore, pendingLoginStore, databaseCloser, localDataWiper, settingsService, accountRemote):
     //   first, they need no database. Then completePendingTeardown() as described above.
+    // - Bind `hooks` (see its comment) to the coordinator and the reminder service; use `syncScheduler`, `alarmScheduler`,
+    //   `reminderNotifier` and `apkInstaller` above as the ports of AccountTeardown, SettingsService, ReminderService
+    //   and UpdateService (no stand-in is needed for them any more).
     // - OccurrenceMaterializer and ReminderRefresher/ReminderService (AP-12 part 2, AP-16): replace the stand-ins above
     //   (see STAND_INS) and set WIRING_COMPLETE to true.
-    // - SyncEngine, SyncCoordinator and the SyncControl seam (AP-10 to AP-13), WorkManagerSyncScheduler (AP-18).
+    // - SyncEngine, SyncCoordinator and the SyncControl seam (AP-10 to AP-13).
     // - AccountService, LogoutService, SetupFlow.
-    // - AndroidAlarmScheduler, AndroidReminderNotifier (AP-18); pass its channel id to AndroidPermissionReader.
     // - EventService (AP-15) and UpdateService with PackageInstallerApkInstaller (AP-16, AP-18).
 
     companion object {
@@ -175,7 +211,7 @@ class NcPlatform private constructor(
         internal const val WIRING_COMPLETE = false
 
         /** The stand-ins of the current wiring, by name; they must all appear in this file's source. */
-        internal val STAND_INS: List<String> = listOf("ObjectWriteListener.None", "NoOpReminderRefresher")
+        internal val STAND_INS: List<String> = listOf("ObjectWriteListener.None", "NoOpReminderRefresher", "NoOpPlatformHooks")
 
         @Volatile
         private var instance: NcPlatform? = null

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- User-visible texts of :platform, German, prefix platform_ (9.5). AP-17 has no user-visible text of its own;
-     the notification channel and the reminder texts arrive with AP-18. -->
+<!-- User-visible texts of :platform, German, prefix platform_ (9.5). -->
 <resources>
+    <!-- Notification channel of the reminders (8.4) -->
+    <string name="platform_channel_reminders_name">Erinnerungen</string>
+    <string name="platform_channel_reminders_description">Erinnerungen an Termine</string>
+
+    <!-- Reminder notification (8.4) -->
+    <string name="platform_reminder_public_title">Termin-Erinnerung</string>
+    <string name="platform_reminder_untitled">(Ohne Titel)</string>
+    <string name="platform_reminder_today">Heute</string>
+    <string name="platform_reminder_tomorrow">Morgen</string>
+    <string name="platform_reminder_date_pattern" translatable="false">EEE, d. MMM</string>
+    <string name="platform_reminder_time_pattern" translatable="false">HH:mm</string>
+    <string name="platform_reminder_all_day_single">%1$s, ganztägig</string>
+    <string name="platform_reminder_all_day_range">%1$s - %2$s, ganztägig</string>
 </resources>

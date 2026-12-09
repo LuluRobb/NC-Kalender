@@ -5,6 +5,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -193,6 +194,8 @@ internal class EncryptedFile(
         const val GCM_TAG_BYTES = KeySpecs.GCM_TAG_BITS / 8
         const val MAX_FILE_BYTES = 64 * 1024
         const val TEMP_SUFFIX = ".tmp"
+        private const val MOVE_ATTEMPTS = 5
+        private const val MOVE_RETRY_MILLIS = 20L
 
         /** Deletes [target] if it exists and checks that it is gone. */
         fun deleteFile(target: File) {
@@ -214,16 +217,32 @@ internal class EncryptedFile(
                     out.flush()
                     out.fd.sync()
                 }
-                try {
-                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }
+                move(temp, target)
             } catch (e: Exception) {
                 temp.delete()
                 throw e
             }
             syncDirectory(directory)
+        }
+
+        /**
+         * Renames [temp] over [target]. Where another process may briefly hold the target open (a virus scanner on a
+         * desktop JVM; not on Android) the rename is tried a few times.
+         */
+        private fun move(temp: File, target: File) {
+            for (attempt in 1..MOVE_ATTEMPTS) {
+                try {
+                    try {
+                        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                    return
+                } catch (e: AccessDeniedException) {
+                    if (attempt == MOVE_ATTEMPTS) throw e
+                    Thread.sleep(MOVE_RETRY_MILLIS)
+                }
+            }
         }
 
         private fun syncDirectory(directory: File?) {
