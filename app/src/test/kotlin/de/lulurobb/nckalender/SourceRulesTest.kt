@@ -14,7 +14,9 @@ import kotlin.test.assertTrue
  *   (IPv4 in private ranges or with a port, IPv6) and no host names of private networks (.lan, .local,
  *   .internal, .home, .fritz.box).
  * - Scanned: all modules (sources, test data, module build files), the root build files, the version
- *   catalog, tools/ and .github/. Not scanned: build output, the wrapper properties.
+ *   catalog, tools/ and .github/. Not scanned: build output, the wrapper properties, and the local recordings of
+ *   the live check suite ([SourceRules.ignoredDirectories]): they are gitignored, never part of the repository, and
+ *   by nature hold the real server's answers. A test makes sure every skipped folder stays in .gitignore.
  *
  * In test sources (src/test, src/androidTest) the loopback address 127.0.0.1 and localhost are allowed, and
  * the allowed hosts (example.org and subdomains, *.invalid, github.com, api.github.com) are allowed with any scheme, so negative test
@@ -37,7 +39,7 @@ class SourceRulesTest {
         val dirs = RepoFiles.modules + listOf(File(root, "tools"), File(root, ".github"))
         dirs.filter { it.isDirectory }.forEach { dir ->
             dir.walkTopDown()
-                .onEnter { it.name !in SourceRules.skippedDirectories }
+                .onEnter { it.name !in SourceRules.skippedDirectories && relative(it) !in SourceRules.ignoredDirectories }
                 .filter { it.isFile }
                 .forEach { files += it }
         }
@@ -62,6 +64,15 @@ class SourceRulesTest {
             assertTrue(expected in scanned, "$expected is not scanned")
         }
         assertTrue(SourceRules.exemptFiles.all { File(root, it).isFile }, "an exempt path does not exist (typo?)")
+    }
+
+    @Test
+    fun `skipped local folders are gitignored and so never committed`() {
+        val ignore = File(root, ".gitignore").readLines().map { it.trim() }
+        for (dir in SourceRules.ignoredDirectories) {
+            assertTrue("$dir/" in ignore || "/$dir/" in ignore, "$dir is skipped by the scan but not listed in .gitignore")
+            assertTrue(scannedFiles().none { relative(it).startsWith("$dir/") }, "$dir is scanned")
+        }
     }
 
     @Test
@@ -329,6 +340,9 @@ internal object SourceRules {
 
     /** Folders that never hold sources. */
     val skippedDirectories = setOf("build", ".gradle", ".kotlin", ".idea", ".cxx")
+
+    /** Local, gitignored folders (relative to the root) that are not scanned: the recordings of the live check suite. */
+    val ignoredDirectories = setOf("servercheck/recorded")
 
     /** Fully exempt, exact paths: this file (it names the forbidden patterns) and the license texts (they hold addresses). */
     val exemptFiles = setOf(
