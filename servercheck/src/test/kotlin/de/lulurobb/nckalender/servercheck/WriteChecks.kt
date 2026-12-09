@@ -451,6 +451,60 @@ class WriteChecks {
         shareeColour("rw", copy, 0x7733AA)
     }
 
+    /**
+     * Colour on the copy of a GROUP share (read only, the most restrictive case): the group is found with the app's principal
+     * search, user2 (a member) sets a colour on its copy, reads it back, the owner colour stays, then the property is removed
+     * (best effort) and the share is taken away again. Every sub-check is a result line, none fails the step.
+     */
+    private fun Facts.groupColourProbe() {
+        var group: String? = null
+        colourProbe("b13 Gruppe finden") {
+            val term = Env.config!!.shareGroup ?: "Testgruppe"
+            val hits = runBlocking { s1().dav.searchPrincipals(term) }.need("principal-property-search (Gruppe)")
+            val found = hits.firstOrNull { it.type == PrincipalType.GROUP } ?: throw ServerCheckError("keine Gruppe gefunden (${hits.size} Treffer)")
+            group = found.principal
+            "Gruppe gefunden"
+        }
+        val principal = group ?: return
+        shareStage = "grp"
+        try {
+            var copy: RemoteCalendar? = null
+            colourProbe("b13 Gruppe teilt nur lesen, Mitglied sieht Kopie") {
+                runBlocking { s1().dav.updateShares(calHref, listOf(ShareSet(principal, false)), emptyList()) }.need("Freigabe an Gruppe")
+                copy = sharedCopy() ?: throw ServerCheckError("Kopie fehlt in der Liste von user2")
+                "Kopie sichtbar, Rechte ${if (copy!!.rights.canCreate || copy!!.rights.canModify) "schreibbar" else "nur lesen"}"
+            }
+            val shared = copy ?: return
+            colourProbe("b13 Gruppe Mitglied setzt Farbe") {
+                runBlocking { s2().dav.updateCalendar(shared.href, null, 0x55AACC) }.need("PROPPATCH Farbe (Gruppenkopie)")
+                "PROPPATCH ok"
+            }
+            colourProbe("b13 Gruppe Mitglied liest Farbe zurueck") {
+                val back = sharedCopy()?.colorRgb?.and(0xFFFFFF)
+                expect(back == 0x55AACC, "gelesen ${hex(back)} statt #55AACC")
+                "Rueckgabe ${hex(back)}"
+            }
+            colourProbe("b13 Gruppe Besitzerfarbe unveraendert") {
+                val owner = ownCalendar().colorRgb?.and(0xFFFFFF)
+                expect(owner == 0xFF8800, "Besitzer ${hex(owner)} statt #FF8800")
+                "Besitzer ${hex(owner)}"
+            }
+            colourProbe("b13 Gruppe Mitglied entfernt Farbe (roh, remove)") {
+                val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propertyupdate xmlns:d=\"DAV:\" xmlns:ic=\"http://apple.com/ns/ical/\">" +
+                    "<d:remove><d:prop><ic:calendar-color/></d:prop></d:remove></d:propertyupdate>"
+                val a = s2().raw.call("PROPPATCH", shared.href, body)
+                val back = sharedCopy()?.colorRgb?.and(0xFFFFFF)
+                "HTTP ${a.status}, Farbe danach ${hex(back)}"
+            }
+        } finally {
+            colourProbe("b13 Gruppenfreigabe entfernt") {
+                runBlocking { s1().dav.updateShares(calHref, emptyList(), listOf(principal)) }.need("Gruppenfreigabe entfernen")
+                expect(sharedCopy() == null, "Kopie bei user2 noch sichtbar")
+                "Kopie verschwunden"
+            }
+        }
+    }
+
     @Test
     @Order(13)
     fun `b13 unshare`() = step("b13", "Freigabe entfernen") {
@@ -473,6 +527,7 @@ class WriteChecks {
         expect(list.none { isUser2(it.first) }, "user2 steht noch in oc:invite")
         expect(sharedCopy() == null, "user2 sieht den Kalender noch")
         add("user2 entfernt, Kalender fuer user2 verschwunden")
+        groupColourProbe()
         // FR-01: an unknown user is skipped silently (200), only the re-read of oc:invite shows it.
         val ghost = "principal:principals/users/nck-check-unknown-$stamp"
         runBlocking { s1().dav.updateShares(calHref, listOf(ShareSet(ghost, false)), emptyList()) }.need("Freigabe an unbekannten Nutzer")

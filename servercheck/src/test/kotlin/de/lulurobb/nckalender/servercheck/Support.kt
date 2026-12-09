@@ -49,6 +49,8 @@ class Config(
     val allowWrite: Boolean,
     val subscriptionUrl: String?,
     val allowScheduling: Boolean = false,
+    /** Optional search term of a group both test users belong to (key shareGroup); the group colour probe looks for "Testgruppe" without it. */
+    val shareGroup: String? = null,
 ) {
     override fun toString(): String = "Config(redacted)"
 
@@ -78,6 +80,7 @@ class Config(
                 allowWrite = get("allowWrite")?.equals("true", ignoreCase = true) == true,
                 subscriptionUrl = sub,
                 allowScheduling = get("allowScheduling")?.equals("true", ignoreCase = true) == true,
+                shareGroup = get("shareGroup"),
             )
             return config to null
         }
