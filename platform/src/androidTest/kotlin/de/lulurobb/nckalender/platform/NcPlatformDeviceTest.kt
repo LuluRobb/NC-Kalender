@@ -9,8 +9,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The facade on a real device (13.3 AP-17). It opens the real `nckalender.db` of the app under test (empty when no
- * account exists) and reads the real settings file; it writes nothing and never closes the database. The closing and
+ * The facade on a real device (13.3 AP-17). It runs in the library test APK (its own package, not an app), so the
+ * `nckalender.db` and the settings file it opens belong to that test package and no installed app is touched; it never
+ * closes the database. The closing and
  * the wipe are tested in `DatabaseDeviceTest` with test-only names, because a closed `NcPlatform` stays closed.
  */
 @RunWith(AndroidJUnit4::class)

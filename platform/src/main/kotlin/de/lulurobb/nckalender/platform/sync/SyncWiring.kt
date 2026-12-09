@@ -11,14 +11,25 @@ import de.lulurobb.nckalender.model.sync.SyncTrigger
 /**
  * The sync coordinator, the account service and the account teardown refer to each other (the coordinator runs the engine,
  * the engine calls the account service, the teardown stops the coordinator). The wiring breaks the cycle with this proxy:
- * it asks [target] only when a method is called, never while the objects are built.
+ * it asks [target] only when a method is called, never while the objects are built. While the coordinator does not exist
+ * yet ([initialised] false) every method does nothing: no run can exist, and asking would open the database, which must not
+ * happen while a teardown is pending. A coordinator that is created later starts unblocked.
  */
-internal class LazySyncControl(private val target: () -> SyncControl) : SyncControl {
-    override suspend fun stopAndBlock() = target().stopAndBlock()
+internal class LazySyncControl(
+    private val initialised: () -> Boolean,
+    private val target: () -> SyncControl,
+) : SyncControl {
+    override suspend fun stopAndBlock() {
+        if (initialised()) target().stopAndBlock()
+    }
 
-    override fun block() = target().block()
+    override fun block() {
+        if (initialised()) target().block()
+    }
 
-    override fun unblock() = target().unblock()
+    override fun unblock() {
+        if (initialised()) target().unblock()
+    }
 }
 
 /**

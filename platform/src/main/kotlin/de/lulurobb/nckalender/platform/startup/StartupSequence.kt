@@ -33,10 +33,13 @@ sealed interface StartupState {
  * 2. [completePendingTeardown], before any database is opened. `STILL_INCOMPLETE` ends the sequence with
  *    [StartupState.TeardownIncomplete]: nothing else runs, the database is never opened.
  * 3. [openDatabase]; then [onReady] gets [StartupState.Running], so the app can show data at once.
- * 4. [refreshReminders] (`ReminderService.refreshAndSchedule`), [applySyncInterval], [recheckRemoteWipe] while the account
+ * 4. [refreshReminders] (`ReminderService.refreshAndSchedule`), [applySyncInterval] (only when an account exists, the
+ *    wiring decides), [recheckRemoteWipe] while the account
  *    is invalid: after `WIPED` or `WIPE_INCOMPLETE` the process is restarted ([restart]) and the sequence ends with
  *    [StartupState.Restarting].
- * 5. [requestSync] (`APP_START`), [checkForUpdate] (throttled to 24 hours by the update service).
+ * 5. [checkForUpdate] (throttled to 24 hours by the update service). The sync of the app start is not here: spec 7.9 wants
+ *    it only if the last attempt is older than 5 minutes or changes are waiting, and the app asks for it with
+ *    `NcPlatform.onAppForeground()` from `MainActivity.onStart`.
  *
  * A failing step of 4 and 5 does not stop the following ones (the first three of them are repaired by the next start or
  * trigger); cancellation passes through. A failing step 2 or 3 is thrown: the app cannot run without them.
@@ -46,9 +49,8 @@ internal class StartupSequence(
     private val completePendingTeardown: suspend () -> PendingTeardownResult,
     private val openDatabase: suspend () -> Unit,
     private val refreshReminders: suspend () -> Unit,
-    private val applySyncInterval: () -> Unit,
+    private val applySyncInterval: suspend () -> Unit,
     private val recheckRemoteWipe: suspend () -> AuthRejectionOutcome,
-    private val requestSync: () -> Unit,
     private val checkForUpdate: suspend () -> Unit,
     private val restart: () -> Unit,
 ) {
@@ -74,7 +76,6 @@ internal class StartupSequence(
             restart()
             return StartupState.Restarting
         }
-        quietly { requestSync() }
         quietly { checkForUpdate() }
         return StartupState.Running
     }

@@ -9,8 +9,8 @@ import de.lulurobb.nckalender.platform.work.RescheduleScheduling
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receiver of the one reminder alarm (ER-03, 8.4). Not exported: only the pending intent of [AndroidAlarmScheduler]
@@ -24,15 +24,14 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_ALARM) return
         val pending = goAsync()
         val app = context.applicationContext
+        // The delivery is its own job. The receiver ends after the budget whatever the job does (a stuck call must not
+        // keep the broadcast open), and then hands the same work to WorkManager.
+        val delivery = scope.async { NcPlatform.get(app).hooks.onReminderAlarm() }
         scope.launch {
             try {
-                val finished = withTimeoutOrNull(BUDGET_MILLIS) {
-                    NcPlatform.get(app).hooks.onReminderAlarm()
-                    true
+                if (!AlarmDelivery.finishedInBudget(delivery, BUDGET_MILLIS)) {
+                    RescheduleScheduling.enqueue(app, RescheduleReason.ALARM_HANDOFF)
                 }
-                if (finished == null) RescheduleScheduling.enqueue(app, RescheduleReason.ALARM_HANDOFF)
-            } catch (_: Exception) {
-                RescheduleScheduling.enqueue(app, RescheduleReason.ALARM_HANDOFF)
             } finally {
                 pending.finish()
             }

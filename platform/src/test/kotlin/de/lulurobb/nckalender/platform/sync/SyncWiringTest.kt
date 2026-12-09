@@ -66,7 +66,7 @@ class SyncWiringTest {
                 calls += "unblock"
             }
         }
-        val proxy = LazySyncControl { asked++; target }
+        val proxy = LazySyncControl(initialised = { true }) { asked++; target }
         assertEquals(0, asked)
 
         proxy.block()
@@ -134,5 +134,20 @@ class SyncWiringTest {
     @Test
     fun `a stored value of the wrong type reads as none`() {
         assertNull(PrefsSyncVersionStore(FakeKeyValueStore(mapOf(PrefsSyncVersionStore.KEY_LAST_SEEN to 5))).lastSeen())
+    }
+
+    @Test
+    fun `m3 the sync control proxy does nothing while the coordinator does not exist`() = runTest {
+        var asked = 0
+        val proxy = LazySyncControl(initialised = { false }) {
+            asked++
+            error("must not be asked")
+        }
+
+        proxy.block()
+        proxy.unblock()
+        proxy.stopAndBlock()
+
+        assertEquals(0, asked)
     }
 }

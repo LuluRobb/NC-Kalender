@@ -1,6 +1,8 @@
 package de.lulurobb.nckalender.platform
 
+import android.app.Application
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.AccountRepository
 import de.lulurobb.nckalender.core.account.AccountService
@@ -49,6 +51,7 @@ import de.lulurobb.nckalender.ical.event.SeriesEditor
 import de.lulurobb.nckalender.ical.importing.IcsImportSplitter
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
+import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
@@ -64,6 +67,8 @@ import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
+import de.lulurobb.nckalender.platform.startup.ForegroundSync
+import de.lulurobb.nckalender.platform.startup.StartController
 import de.lulurobb.nckalender.platform.startup.StartupSequence
 import de.lulurobb.nckalender.platform.startup.StartupState
 import de.lulurobb.nckalender.platform.sync.CoordinatedSyncScheduler
@@ -85,18 +90,20 @@ import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.store.createDatabase
 import de.lulurobb.nckalender.store.db.NcDatabase
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import android.os.SystemClock
@@ -125,7 +132,12 @@ import android.os.SystemClock
  * 4. `reminderService.refreshAndSchedule()`, `settingsService.applySyncInterval()`, and `accountService.recheckRemoteWipe()`
  *    (does something only while the account is invalid). After `WIPED` or `WIPE_INCOMPLETE` the process is restarted
  *    ([restartProcess]) and the state is `Restarting`.
- * 5. `coordinator.request(APP_START)` and `updateService.checkOnStart()` (throttled to once in 24 hours).
+ * 5. `updateService.checkOnStart()` (throttled to once in 24 hours). The sync of the app start is [onAppForeground]
+ *    (`MainActivity.onStart`): only if the last attempt is older than 5 minutes or changes wait (spec 7.9). Step 4 sets
+ *    the sync interval only if an account exists; it is set again when an account appears.
+ *
+ * **Processes.** The restart process `:restart` runs `Application.onCreate` too: `init` and `start` belong to the main
+ * process only ([isMainProcess]); `start` does nothing elsewhere.
  *
  * **Restart.** After a logout ([logoutAndRestart]), a remote wipe found by a sync run (the auth handler of the engine
  * restarts after a short delay) and a wipe found at start, the database is closed for good and the process is restarted
@@ -260,7 +272,7 @@ class NcPlatform private constructor(
      */
     val syncScheduler: SyncScheduler by lazy { CoordinatedSyncScheduler(workScheduler) { trigger -> coordinator.request(trigger) } }
 
-    private val syncControl = LazySyncControl { coordinator }
+    private val syncControl = LazySyncControl(initialised = { coordinatorLazy.isInitialized() }) { coordinator }
 
     /** The sync engine of one account (7.5). */
     private val engine: SyncEngine by lazy {
@@ -280,7 +292,9 @@ class NcPlatform private constructor(
     }
 
     /** Runs the engine one run at a time, never loses a request; also the `SyncControl` of the account code (7.9, 7.10). */
-    val coordinator: SyncCoordinator by lazy { SyncCoordinator(engine, store, connectivity, time, appScope) }
+    val coordinator: SyncCoordinator get() = coordinatorLazy.value
+
+    private val coordinatorLazy = lazy { SyncCoordinator(engine, store, connectivity, time, appScope) }
 
     /** The open conflicts and their resolution (SY-08, 7.7). */
     val conflictService: ConflictService by lazy { ConflictService(store, reader, reminderService, syncScheduler, time) }
@@ -370,6 +384,28 @@ class NcPlatform private constructor(
         ImportService(store, IcsImportSplitter(resolver), chooser, reminderService, syncScheduler::requestSoon, time)
     }
 
+    // ---- small accessors of the app adapter (wiring AP-21) ----
+
+    /** The one-time snackbar of the notice [id] was shown (SY-07); it stays in the sync details until acknowledged. */
+    suspend fun markNoticeShown(id: Long) {
+        withContext(store.ioDispatcher) { store.database.noticeQueries.markNoticeSnackbarShown(id) }
+    }
+
+    /** "OK" on the notice [id] in the sync details (SY-07, SY-10): it leaves the list. */
+    suspend fun acknowledgeNotice(id: Long) {
+        withContext(store.ioDispatcher) { store.database.noticeQueries.acknowledgeNotice(id) }
+    }
+
+    /**
+     * The recurrence key of the earliest materialized occurrence of [objectId], null when it has none in the window. The
+     * sync details use it to read the detail of a rejected series (its master has no key of its own).
+     */
+    suspend fun firstOccurrenceKey(objectId: ObjectId): String? =
+        withContext(store.ioDispatcher) {
+            // Ordered by start: the first row is the earliest occurrence.
+            store.database.occurrenceQueries.selectOccurrencesOfObject(objectId.value).executeAsList().firstOrNull()?.recurrence_key
+        }
+
     /** The update check, download and installation (UP-01 to UP-05). */
     val updateService: UpdateService by lazy {
         UpdateService(
@@ -402,7 +438,6 @@ class NcPlatform private constructor(
     // ---- start-up and restart ----
 
     private val state = MutableStateFlow<StartupState>(StartupState.NotStarted)
-    private val startMutex = Mutex()
 
     /** Where the start-up is. The app shows data for `Running`, a "try again" screen for `TeardownIncomplete`. */
     val startupState: StateFlow<StartupState> = state.asStateFlow()
@@ -412,42 +447,80 @@ class NcPlatform private constructor(
         completePendingTeardown = { accountTeardown.completePendingTeardown() },
         openDatabase = { withContext(Dispatchers.IO) { store.database } },
         refreshReminders = { withContext(Dispatchers.IO) { reminderService.refreshAndSchedule() } },
-        applySyncInterval = { settingsService.applySyncInterval() },
+        applySyncInterval = { applySyncIntervalIfAccount() },
         recheckRemoteWipe = { accountService.recheckRemoteWipe() },
-        requestSync = { coordinator.request(SyncTrigger.APP_START) },
         checkForUpdate = { updateService.checkOnStart() },
         restart = { restartProcess() },
     )
 
-    /**
-     * Runs the start-up (see the class comment) and returns as soon as the app can act on it: `Running` (database open),
-     * `TeardownIncomplete` or `Restarting`. The remaining steps go on in the application scope. Safe to call twice (the
-     * second call returns the current state); after `TeardownIncomplete` it runs again, see [retryTeardown].
-     */
-    suspend fun start(): StartupState {
-        startMutex.withLock {
-            val current = state.value
-            if (current != StartupState.NotStarted && current != StartupState.TeardownIncomplete) return current
-            state.value = StartupState.Starting
-            val ready = CompletableDeferred<StartupState>()
-            appScope.launch {
-                try {
-                    val end = sequence.run { reached ->
-                        state.value = reached
-                        ready.complete(reached)
-                    }
-                    state.value = end
-                } catch (e: Exception) {
-                    state.value = StartupState.NotStarted
-                    ready.completeExceptionally(e)
-                }
+    private val starter = StartController(
+        scope = appScope,
+        state = state,
+        sequence = { onReady ->
+            sequence.run { reached ->
+                if (reached == StartupState.Running) watchAccountForSyncInterval()
+                onReady(reached)
             }
-            return ready.await()
+        },
+        allowed = { isMainProcess(appContext) },
+    )
+
+    /** The background interval is set only while an account exists (SY-06); there is nothing to sync without one. */
+    private suspend fun applySyncIntervalIfAccount() {
+        if (accounts.account() != null) settingsService.applySyncInterval()
+    }
+
+    private var accountWatch: Job? = null
+
+    /** Sets the interval when an account appears (setup or re-login completed); logout cancels the work in the teardown. */
+    private fun watchAccountForSyncInterval() {
+        if (accountWatch != null) return
+        accountWatch = appScope.launch {
+            try {
+                accounts.observe().map { it != null }.distinctUntilChanged().collect { exists ->
+                    if (exists) settingsService.applySyncInterval()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The database went away (logout): nothing to watch any more.
+            }
         }
     }
 
+    /**
+     * Runs the start-up (see the class comment) and returns as soon as the app can act on it: `Running` (database open),
+     * `TeardownIncomplete` or `Restarting`. The remaining steps go on in the application scope. A second call while the
+     * start runs awaits the same run; it never returns `Starting`. Cancelling the caller does not stop the start. After
+     * `TeardownIncomplete` a call runs the start-up again, see [retryTeardown]. Outside the main process it does nothing.
+     */
+    suspend fun start(): StartupState = starter.start()
+
     /** The "try again" of the screen for `TeardownIncomplete`: runs the start-up again, which finishes the pending teardown first. */
     suspend fun retryTeardown(): StartupState = start()
+
+    /**
+     * Call from `MainActivity.onStart`: requests a sync with trigger `APP_START` only if the last attempt is older than
+     * 5 minutes or changes are waiting (spec 7.9). Does nothing before the start-up reached `Running`, without an account,
+     * or after the database was closed. Returns at once; the decision runs in the application scope.
+     */
+    fun onAppForeground() {
+        if (state.value != StartupState.Running) return
+        appScope.launch {
+            try {
+                if (isDatabaseClosed() || accounts.account() == null) return@launch
+                val overview = coordinator.overview.first()
+                val lastAttempt = listOfNotNull(coordinator.lastReport.value?.finishedAt, overview.lastSuccessAt).maxOrNull()
+                if (ForegroundSync.shouldRequest(time.now(), lastAttempt, overview.pendingCount)) {
+                    coordinator.request(SyncTrigger.APP_START)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The next foreground tries again.
+            }
+        }
+    }
 
     /**
      * Logs out (KO-06) and restarts the process. A logout whose last steps failed still restarts: the marker stays and the
@@ -483,16 +556,38 @@ class NcPlatform private constructor(
         @Volatile
         private var instance: NcPlatform? = null
 
+        /** True when [processName] is the main process of [packageName] (the process name of the main process is the package name). */
+        internal fun isMainProcessName(processName: String?, packageName: String): Boolean = processName == packageName
+
+        /**
+         * True in the main process of the app. The process `:restart` (see `ProcessRestart`) runs `Application.onCreate` as
+         * well; `NcApplication.onCreate` must return early when this is false, and [start] does nothing there.
+         */
+        fun isMainProcess(context: Context): Boolean =
+            isMainProcessName(Application.getProcessName(), context.applicationContext.packageName)
+
         /**
          * Creates the facade on first use and returns the same instance afterwards. [updateRepo] is `owner/repo` of the
-         * update check (`BuildConfig.UPDATE_REPO`), null or blank = no update check; it is only used by the first call.
+         * update check (`BuildConfig.UPDATE_REPO`), null or blank = no update check; it is only used by the first call. Call
+         * it only in the main process ([isMainProcess]). In another process the object is cheap and starts nothing
+         * (nothing runs until [start], which refuses there).
          */
         fun init(context: Context, updateRepo: String? = null): NcPlatform =
             instance ?: synchronized(this) {
                 instance ?: NcPlatform(context.applicationContext, updateRepo).also { instance = it }
             }
 
-        /** Returns the facade; creates it without an update repository if [init] has not run yet. `Application.onCreate` runs [init] first. */
-        fun get(context: Context): NcPlatform = init(context)
+        /**
+         * Returns the facade. `Application.onCreate` must have run [init] first. If not, a debuggable build fails loudly
+         * (the update repository and the whole start-up would be missing); a release build creates it without an update
+         * repository. Safe in every process: it never starts anything.
+         */
+        fun get(context: Context): NcPlatform {
+            instance?.let { return it }
+            val app = context.applicationContext
+            val debuggable = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            check(!debuggable || !isMainProcess(app)) { "NcPlatform.init must run in Application.onCreate before get" }
+            return init(app)
+        }
     }
 }

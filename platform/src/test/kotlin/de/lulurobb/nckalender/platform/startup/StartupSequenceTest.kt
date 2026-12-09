@@ -24,20 +24,19 @@ class StartupSequenceTest {
         completePendingTeardown = { calls += "teardown"; teardown },
         openDatabase = open,
         refreshReminders = refresh,
-        applySyncInterval = interval,
+        applySyncInterval = { interval() },
         recheckRemoteWipe = { calls += "recheck"; recheck() },
-        requestSync = { calls += "sync" },
         checkForUpdate = update,
         restart = { calls += "restart" },
     )
 
     @Test
-    fun `the documented order - cleanup, teardown, open, ready, reminders, interval, recheck, sync, update`() = runTest {
+    fun `the documented order - cleanup, teardown, open, ready, reminders, interval, recheck, update`() = runTest {
         val ready = mutableListOf<StartupState>()
 
         val end = sequence().run { calls += "ready"; ready += it }
 
-        assertEquals(listOf("cleanup", "teardown", "open", "ready", "refresh", "interval", "recheck", "sync", "update"), calls)
+        assertEquals(listOf("cleanup", "teardown", "open", "ready", "refresh", "interval", "recheck", "update"), calls)
         assertEquals(listOf<StartupState>(StartupState.Running), ready)
         assertEquals(StartupState.Running, end)
     }
@@ -74,13 +73,13 @@ class StartupSequenceTest {
     }
 
     @Test
-    fun `other outcomes of the wipe check go on with sync and update`() = runTest {
+    fun `other outcomes of the wipe check go on with the update check`() = runTest {
         for (outcome in listOf(AuthRejectionOutcome.NO_ACCOUNT, AuthRejectionOutcome.MARKED_INVALID, AuthRejectionOutcome.TRY_LATER)) {
             calls.clear()
 
             assertEquals(StartupState.Running, sequence(recheck = { outcome }).run { })
 
-            assertEquals(listOf("sync", "update"), calls.takeLast(2))
+            assertEquals("update", calls.last())
         }
     }
 
@@ -94,7 +93,7 @@ class StartupSequenceTest {
         ).run { }
 
         assertEquals(StartupState.Running, end)
-        assertEquals(listOf("cleanup", "teardown", "open", "recheck", "sync"), calls)
+        assertEquals(listOf("cleanup", "teardown", "open", "recheck"), calls)
     }
 
     @Test

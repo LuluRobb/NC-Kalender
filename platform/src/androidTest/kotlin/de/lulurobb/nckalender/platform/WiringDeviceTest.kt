@@ -22,9 +22,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The wiring on a real device or emulator. It uses the real `NcPlatform` of the app
- * under test, so it opens the real database and runs the start-up (reminder refresh, interval, sync request, update
- * check). Run it against a build without an account you want to keep; it never logs out and never closes the database.
+ * The wiring on a real device or emulator. It runs in the library test APK
+ * (its own package, not the app), so `NcPlatform`, its database and its preferences belong to that test package and no data
+ * of an installed app is touched. It opens that database and runs the start-up (reminder refresh, interval, update check);
+ * it never logs out and never closes the database.
  */
 @RunWith(AndroidJUnit4::class)
 class WiringDeviceTest {

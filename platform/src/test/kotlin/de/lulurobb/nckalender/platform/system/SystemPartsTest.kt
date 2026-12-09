@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.platform.system
 
 import com.ibm.icu.util.TimeZone
 import de.lulurobb.nckalender.remote.http.UserAgent
+import de.lulurobb.nckalender.platform.NcPlatform
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -122,5 +123,25 @@ class SystemPartsTest {
     fun `B1 the app restarts through the restart activity in the foreground and is killed in the background`() {
         assertEquals(ProcessRestart.Plan.RESTART_ACTIVITY, ProcessRestart.plan(appInForeground = true))
         assertEquals(ProcessRestart.Plan.KILL_ONLY, ProcessRestart.plan(appInForeground = false))
+    }
+
+    @Test
+    fun `M2 only the foreground importance restarts through the activity, and a fallback kill is always posted`() {
+        assertTrue(ProcessRestart.isForeground(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND))
+        for (importance in listOf(
+            android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE,
+            android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
+            android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
+        )) {
+            assertFalse(ProcessRestart.isForeground(importance), "importance $importance")
+        }
+        assertTrue(ProcessRestart.FALLBACK_KILL_MILLIS in 1_000..3_000)
+    }
+
+    @Test
+    fun `M1 the main process is the one named like the package`() {
+        assertTrue(NcPlatform.isMainProcessName("de.example.app", "de.example.app"))
+        assertFalse(NcPlatform.isMainProcessName("de.example.app:restart", "de.example.app"))
+        assertFalse(NcPlatform.isMainProcessName(null, "de.example.app"))
     }
 }
