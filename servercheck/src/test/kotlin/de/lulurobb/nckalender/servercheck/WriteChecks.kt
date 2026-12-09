@@ -172,7 +172,7 @@ class WriteChecks {
     @Order(3)
     fun `b3 put new event`() = step("b3", "PUT neuer Termin (If-None-Match *)") {
         begin(); needCalendar()
-        val event = builder.build(singleFields("nck-check Termin", tomorrowTen()), now, zone)
+        val event = builder.build(singleFields("$slug Termin", tomorrowTen()), now, zone)
         eventHref = calHref + event.fileName
         eventIcs = event.text
         val a = s1().raw.call("PUT", eventHref, eventIcs, mapOf("If-None-Match" to "*"), Raw.ICS)
@@ -207,7 +207,7 @@ class WriteChecks {
         val parsed = reader.parse(IcsParser.parse(stored), zone) ?: throw ServerCheckError("Termin nicht lesbar")
         val spec = reader.occurrence(parsed, "", zone) ?: throw ServerCheckError("Termin ohne Vorkommen")
         val c = reader.content(parsed, spec.source, spec.time, zone, emptyList())
-        val fields = EventFields("nck-check Termin geaendert", c.time, CalendarId(1), c.description, c.location, c.reminders, RecurrenceChoice.Unchanged)
+        val fields = EventFields("$slug Termin geaendert", c.time, CalendarId(1), c.description, c.location, c.reminders, RecurrenceChoice.Unchanged)
         val changed = editor.apply(stored, "", fields, SeriesScope.ALL, now, zone, emptyList()) as? EditResult.Changed
             ?: throw ServerCheckError("EventEditor lieferte keine Aenderung")
         val outcome = runBlocking { s1().dav.put(eventHref, changed.text, Precondition.IfMatch(eventEtag), false) }.need("put")
@@ -273,7 +273,7 @@ class WriteChecks {
         begin(); needCalendar()
         val start = tomorrowTen()
         val weekday = start.atZone(zone).dayOfWeek
-        val fields = singleFields("nck-check Serie", start).copy(
+        val fields = singleFields("$slug Serie", start).copy(
             reminders = listOf(ReminderSpec.BeforeStart(15), ReminderSpec.BeforeStart(1440)),
             recurrence = RecurrenceChoice.Set(RecurrenceSpec(Frequency.WEEKLY, 1, setOf(weekday), end = RecurrenceEnd.Count(4))),
         )
@@ -293,7 +293,7 @@ class WriteChecks {
         expect(occurrences.size == 4, "erwartet 4 Termine, gefunden ${occurrences.size}")
         val spec = occurrences[1]
         val content = reader.content(parsed, spec.source, spec.time, zone, emptyList())
-        val edit = EventFields("nck-check Serie Ausnahme", content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged)
+        val edit = EventFields("$slug Serie Ausnahme", content.time, CalendarId(1), content.description, content.location, content.reminders, RecurrenceChoice.Unchanged)
         val result = editor.apply(firstText, spec.recurrenceKey, edit, SeriesScope.THIS, now, zone, emptyList())
         val changed = result as? EditResult.Changed ?: throw ServerCheckError("EventEditor: $result")
         val put = runBlocking { s1().dav.put(recurringHref, changed.text, Precondition.IfMatch(etagOf(recurringHref, first)), false) }.need("put Ausnahme")
@@ -405,7 +405,7 @@ class WriteChecks {
         val copy = sharedCopy() ?: throw ServerCheckError("Kalender fehlt in der Liste von user2")
         expect(copy.rights.canCreate && copy.rights.canModify, "user2 ohne Schreibrechte: ${copy.rights}")
         // Practical proof: user2 writes an event into the shared calendar, user1 sees it.
-        val event = builder.build(singleFields("nck-check von User Two", tomorrowTen().plus(2, ChronoUnit.HOURS)), now, zone)
+        val event = builder.build(singleFields("$slug von User Two", tomorrowTen().plus(2, ChronoUnit.HOURS)), now, zone)
         val out = runBlocking { s2().dav.put(copy.href + event.fileName, event.text, Precondition.CreateOnly, false) }.need("PUT durch user2")
         expect(out is PutOutcome.Stored, "PUT durch user2: $out")
         val seen = runBlocking { s1().dav.get(calHref + event.fileName) }.need("get durch user1")
@@ -484,7 +484,7 @@ class WriteChecks {
                 }
                 is DavResult.Failed -> failures += r.failure.toString()
             }
-            if (events > 0) break
+            if (events > 0 || attempt == 6) break
             Thread.sleep(5000)
         }
         expect(reads > 0, "sync-collection auf dem Abo nie erfolgreich: $failures")
@@ -531,7 +531,7 @@ class WriteChecks {
         val ics = listOf(
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NC Kalender servercheck//DE", "BEGIN:VEVENT", "UID:$uid",
             "DTSTAMP:${fmt.format(now)}", "DTSTART:${fmt.format(start)}", "DTEND:${fmt.format(start.plus(1, ChronoUnit.HOURS))}",
-            "SUMMARY:nck-check Einladung", "ORGANIZER;CN=User One:$a1",
+            "SUMMARY:$slug Einladung", "ORGANIZER;CN=User One:$a1",
             "ATTENDEE;CN=User Two;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;ROLE=REQ-PARTICIPANT:$a2", "END:VEVENT", "END:VCALENDAR", "",
         ).joinToString("\r\n")
         val href = calHref + "$uid.ics"
@@ -594,7 +594,7 @@ class WriteChecks {
             if (r.status == 404) skip("Activity-App nicht vorhanden oder abgeschaltet (HTTP 404)")
             if (r.status == 200) {
                 // Tolerant: the suite's own entries anywhere among the last 20, not necessarily the newest one.
-                entries = splitEntries(r.body).take(20).filter { it.contains("nck-check") }
+                entries = splitEntries(r.body).take(20).filter { it.contains(slug) }
                 if (entries.isNotEmpty()) break
             } else {
                 expect(r.status == 204 || r.status == 304, "HTTP ${r.status}")
@@ -609,7 +609,7 @@ class WriteChecks {
         // `_self` and no calendar uri. The rich parameters are numbered (event, event1, ..., calendar, calendar1, ...).
         // The app's own parser (ActivityEntry) is what ER-08 and ER-09 use, so check what it makes of the real answer.
         val parsed = runBlocking { s1().dav.calendarActivity(20) }.need("calendarActivity (App-Parser)")
-        val own = parsed.filter { e -> e.eventName?.contains("nck-check") == true || e.calendarNames.any { it.contains(slug) } }
+        val own = parsed.filter { e -> e.eventName?.contains(slug) == true || e.calendarNames.any { it.contains(slug) } }
         expect(own.isNotEmpty(), "der App-Parser findet unter ${parsed.size} Eintraegen keinen des Testkalenders (roh: ${entries.size})")
         add("App-Parser: ${parsed.size} Eintraege, davon eigene des Testkalenders: ${own.size}")
         val ids = setOf(s1().userId, s2().userId)
