@@ -37,6 +37,14 @@ interface ReminderNotifier {
     /** Shows the notification for [reminder]. Showing the same reminder again replaces its notification. */
     fun show(reminder: DueReminder)
 
+    /**
+     * Shows one summary notification for [count] further reminders that are not shown one by one (a delivery run shows at
+     * most [ReminderService.MAX_INDIVIDUAL] reminders individually, for example after a long time with the phone off). The
+     * text is "N weitere Erinnerungen"; it has no content of events and no tap target. The default does nothing, so existing
+     * implementations keep working (they then show only the individual ones). Replacing an earlier summary is fine.
+     */
+    fun showSummary(count: Int) = Unit
+
     /** Removes all reminder notifications (logout, 8.9). */
     fun cancelAll()
 }

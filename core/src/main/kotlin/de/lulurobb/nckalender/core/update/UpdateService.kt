@@ -48,9 +48,20 @@ import java.time.Instant
  *
  * One operation runs at a time: a call during a running operation returns the current state at once.
  *
+ * **Robustness.** No exception leaves the state at [UpdateState.Checking], [UpdateState.Downloading] or
+ * [UpdateState.Installing]: a failing check is [UpdateFailure.OFFLINE], a failing downloader [UpdateFailure.DOWNLOAD], a
+ * failing installer [UpdateFailure.INSTALL_FAILED]. The APK is not deleted while the installer may still read it (after
+ * [InstallResult.Started], after a cancellation or an exception during the installation); [cleanUp] removes it at the next
+ * start. The download address must be https.
+ *
+ * **Available version survives a restart.** The result "newer version" is kept in [availableStore] and restored as
+ * [UpdateState.Available] if it is still newer than the installed version; [update] then checks once more before it downloads.
+ *
  * @param repo `owner/repo`, null or blank = not configured.
- * @param installedVersion `BuildConfig.VERSION_NAME`; a suffix such as `-debug` is ignored.
+ * @param installedVersion `BuildConfig.VERSION_NAME`; a build type suffix such as `-debug` is ignored, a pre-release suffix
+ * (`-beta1`) makes it lower than the final release of the same number ([AppVersion.parseInstalled]).
  * @param updateDirectory `cacheDir/updates`, created on demand.
+ * @param availableStore where the version of an available update is kept (`DatabaseAvailableUpdateStore` in the wiring).
  */
 class UpdateService(
     repo: String?,
@@ -61,6 +72,7 @@ class UpdateService(
     private val settings: SettingsService,
     private val time: TimeSource,
     private val updateDirectory: File,
+    private val availableStore: AvailableUpdateStore = InMemoryAvailableUpdateStore(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val repository: String? = repo?.trim()?.takeIf { it.isNotEmpty() }
@@ -77,8 +89,27 @@ class UpdateService(
     @Volatile
     private var pending: LatestRelease? = null
 
-    private fun initialState(): UpdateState =
-        if (repository == null) UpdateState.NotConfigured else UpdateState.Idle(settings.settings.value.lastUpdateCheckAt?.let(Instant::ofEpochMilli))
+    private fun initialState(): UpdateState {
+        if (repository == null) return UpdateState.NotConfigured
+        val stored = try {
+            availableStore.load()
+        } catch (_: Exception) {
+            null
+        }
+        val storedVersion = stored?.let { AppVersion.parseTag(it.version) }
+        if (stored != null && storedVersion != null && storedVersion > installed) return UpdateState.Available(stored.version, stored.sizeBytes)
+        if (stored != null) persist { availableStore.clear() }
+        return UpdateState.Idle(settings.settings.value.lastUpdateCheckAt?.let(Instant::ofEpochMilli))
+    }
+
+    /** The stored hint is a convenience: a failing store must not break the check. */
+    private inline fun persist(action: () -> Unit) {
+        try {
+            action()
+        } catch (_: Exception) {
+            // ignored on purpose, see above
+        }
+    }
 
     // ---- check ----
 
@@ -108,13 +139,18 @@ class UpdateService(
     private suspend fun runCheck(repo: String): UpdateState {
         val before = mutableState.value
         mutableState.value = UpdateState.Checking
-        val result = try {
-            releases.latest(repo)
+        return try {
+            check(repo)
         } catch (e: CancellationException) {
             mutableState.value = before
             throw e
+        } catch (_: Exception) {
+            setState(UpdateState.Failed(UpdateFailure.OFFLINE))
         }
-        val release = when (result) {
+    }
+
+    private suspend fun check(repo: String): UpdateState {
+        val release = when (val result = releases.latest(repo)) {
             is DavResult.Failed -> return setState(UpdateState.Failed(UpdateFailure.OFFLINE))
             is DavResult.Ok -> result.value
         }
@@ -122,10 +158,21 @@ class UpdateService(
         settings.setLastUpdateCheckAt(checkedAt.toEpochMilli())
         pending = null
         val version = release?.let { AppVersion.parseTag(it.tagName) }
-        if (release == null || version == null) return setState(UpdateState.Failed(UpdateFailure.NO_RELEASE))
-        if (version <= installed) return setState(UpdateState.UpToDate(checkedAt))
-        val asset = release.apkAsset ?: return setState(UpdateState.Failed(UpdateFailure.NO_APK))
+        if (release == null || version == null) {
+            persist { availableStore.clear() }
+            return setState(UpdateState.Failed(UpdateFailure.NO_RELEASE))
+        }
+        if (version <= installed) {
+            persist { availableStore.clear() }
+            return setState(UpdateState.UpToDate(checkedAt))
+        }
+        val asset = release.apkAsset
+        if (asset == null) {
+            persist { availableStore.clear() }
+            return setState(UpdateState.Failed(UpdateFailure.NO_APK))
+        }
         pending = release
+        persist { availableStore.save(StoredUpdate(version.toString(), asset.sizeBytes)) }
         return setState(UpdateState.Available(version.toString(), asset.sizeBytes))
     }
 
@@ -154,9 +201,13 @@ class UpdateService(
     }
 
     private suspend fun downloadAndInstall(asset: ReleaseAsset, version: String): UpdateState {
-        if (asset.sizeBytes > MAX_APK_BYTES) return setState(UpdateState.Failed(UpdateFailure.DOWNLOAD))
+        if (asset.sizeBytes > MAX_APK_BYTES || !asset.downloadUrl.startsWith("https://", ignoreCase = true)) {
+            return setState(UpdateState.Failed(UpdateFailure.DOWNLOAD))
+        }
         val target = File(updateDirectory, APK_NAME)
-        var started = false
+        // True from the moment the installer may read the file until it has reported a failure: the file then stays.
+        var keepFile = false
+        var installing = false
         try {
             val prepared = withContext(ioDispatcher) { updateDirectory.mkdirs() || updateDirectory.isDirectory }
             if (!prepared) return setState(UpdateState.Failed(UpdateFailure.DOWNLOAD))
@@ -169,25 +220,37 @@ class UpdateService(
             val size = withContext(ioDispatcher) { target.length() }
             if (size != asset.sizeBytes) return setState(UpdateState.Failed(UpdateFailure.DOWNLOAD))
             mutableState.value = UpdateState.Installing(version)
+            keepFile = true
+            installing = true
             return when (val outcome = installer.install(target)) {
-                InstallResult.Started -> {
-                    started = true
-                    mutableState.value
+                InstallResult.Started -> mutableState.value
+                is InstallResult.Failed -> {
+                    keepFile = false
+                    setState(UpdateState.Failed(outcome.reason))
                 }
-                is InstallResult.Failed -> setState(UpdateState.Failed(outcome.reason))
             }
         } catch (e: CancellationException) {
             mutableState.value = UpdateState.Available(version, asset.sizeBytes)
             throw e
+        } catch (_: Exception) {
+            return setState(UpdateState.Failed(if (installing) UpdateFailure.INSTALL_FAILED else UpdateFailure.DOWNLOAD))
         } finally {
-            // After a started installation the system may still read the file; it is removed at the next start by cleanUp().
-            if (!started) withContext(NonCancellable + ioDispatcher) { target.delete() }
+            // After a started or interrupted installation the system may still read the file: cleanUp() removes it at the next start.
+            if (!keepFile) withContext(NonCancellable + ioDispatcher) { target.delete() }
         }
     }
 
-    /** Deletes what an earlier download left in [updateDirectory]. Call it at app start, after a successful update the file is of no use. */
+    /**
+     * Deletes what an earlier download left in [updateDirectory]. Call it at app start. Does nothing while an update runs
+     * (the file may be in use).
+     */
     suspend fun cleanUp() {
-        withContext(ioDispatcher) { File(updateDirectory, APK_NAME).delete() }
+        if (!busy.tryLock()) return
+        try {
+            withContext(ioDispatcher) { File(updateDirectory, APK_NAME).delete() }
+        } finally {
+            busy.unlock()
+        }
     }
 
     private fun setState(value: UpdateState): UpdateState {

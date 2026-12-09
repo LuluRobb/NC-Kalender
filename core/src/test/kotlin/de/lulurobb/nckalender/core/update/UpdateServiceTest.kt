@@ -45,10 +45,12 @@ class UpdateServiceTest {
     private class FakeReleasesApi : GitHubReleasesApi {
         var result: DavResult<LatestRelease?> = DavResult.Ok(null)
         var gate: CompletableDeferred<Unit>? = null
+        var failure: Exception? = null
         val repos = mutableListOf<String>()
 
         override suspend fun latest(repo: String): DavResult<LatestRelease?> {
             repos += repo
+            failure?.let { throw it }
             gate?.await()
             return result
         }
@@ -58,12 +60,14 @@ class UpdateServiceTest {
         var result: DownloadResult = DownloadResult.Done
         var writtenBytes: Long = bytes
         var gate: CompletableDeferred<Unit>? = null
+        var failure: Exception? = null
         val urls = mutableListOf<String>()
         val targets = mutableListOf<File>()
 
         override suspend fun download(url: String, expectedBytes: Long, target: File, onProgress: (Float) -> Unit): DownloadResult {
             urls += url
             targets += target
+            failure?.let { throw it }
             onProgress(0.5f)
             target.writeBytes(ByteArray(writtenBytes.toInt()))
             gate?.await()
@@ -77,10 +81,14 @@ class UpdateServiceTest {
         var result: InstallResult = InstallResult.Started
         val installed = mutableListOf<File>()
         var fileExistedAtInstall = false
+        var gate: CompletableDeferred<Unit>? = null
+        var failure: Exception? = null
 
         override suspend fun install(apk: File): InstallResult {
             installed += apk
             fileExistedAtInstall = apk.isFile
+            failure?.let { throw it }
+            gate?.await()
             return result
         }
 
@@ -98,6 +106,7 @@ class UpdateServiceTest {
     private val installer = FakeInstaller()
     private val clock = MutableClock(t0)
     private val settings = SettingsService(InMemorySettingsStore(), NoSyncScheduler)
+    private val store = InMemoryAvailableUpdateStore()
     private val directory: File = Files.createTempDirectory("nck-update").toFile().resolve("updates")
 
     @AfterTest
@@ -106,7 +115,7 @@ class UpdateServiceTest {
     }
 
     private fun service(repository: String? = repo, installedVersion: String = "0.1.0") =
-        UpdateService(repository, installedVersion, api, downloader, installer, settings, clock, directory, ioDispatcher = Dispatchers.Unconfined)
+        UpdateService(repository, installedVersion, api, downloader, installer, settings, clock, directory, store, ioDispatcher = Dispatchers.Unconfined)
 
     private fun asset(name: String = "nc-kalender-0.2.0.apk", size: Long = apkBytes) =
         ReleaseAsset(name, size, "https://github.com/example-owner/example-repo/releases/download/v0.2.0/$name")
@@ -377,5 +386,93 @@ class UpdateServiceTest {
     fun `an unreadable installed version is refused at construction`() {
         val failure = runCatching { service(installedVersion = "debug") }.exceptionOrNull()
         assertIs<IllegalArgumentException>(failure)
+    }
+
+    // ---- review ----
+
+    @Test
+    fun `UP-02 the available version survives a restart within the throttle, and goes when it is no longer newer`() = runTest {
+        answer(release("v0.2.0"))
+        service().checkNow()
+        assertEquals(UpdateState.Available("0.2.0", apkBytes), service().state.value, "a new process, no request")
+        assertEquals(1, api.repos.size)
+
+        assertEquals(UpdateState.Idle(t0), service(installedVersion = "0.2.0").state.value, "the app was updated meanwhile")
+        assertNull(store.load(), "and the stale hint is removed")
+
+        answer(release("v0.2.0"))
+        service().checkNow()
+        answer(release("v0.2.0", listOf(asset("a.apk"), asset("b.apk"))))
+        service().checkNow()
+        assertNull(store.load(), "NO_APK is not available")
+    }
+
+    @Test
+    fun `UP-02 update after a restart checks once more before it downloads`() = runTest {
+        answer(release("v0.2.0"))
+        service().checkNow()
+        val restarted = service()
+        assertEquals(1, api.repos.size)
+        assertEquals(UpdateState.Installing("0.2.0"), restarted.update())
+        assertEquals(2, api.repos.size)
+    }
+
+    @Test
+    fun `an exception of the client never leaves the state at Checking`() = runTest {
+        api.failure = IllegalStateException("client broke")
+        val service = service()
+        assertEquals(UpdateState.Failed(UpdateFailure.OFFLINE), service.checkNow())
+        assertEquals(UpdateState.Failed(UpdateFailure.OFFLINE), service.state.value)
+        api.failure = null
+        answer(release("v0.2.0"))
+        assertIs<UpdateState.Available>(service.checkNow(), "and the lock is free again")
+    }
+
+    @Test
+    fun `an installed pre-release is updated to the final release of the same number`() = runTest {
+        answer(release("v0.2.0"))
+        assertIs<UpdateState.Available>(service(installedVersion = "0.2.0-beta1").checkNow())
+        assertEquals(UpdateState.UpToDate(t0), service(installedVersion = "0.2.0-debug").checkNow())
+    }
+
+    @Test
+    fun `UP-02 a download address that is not https is refused before the port is called`() = runTest {
+        answer(release("v0.2.0", listOf(ReleaseAsset("a.apk", apkBytes, "http://github.com/x/y/a.apk"))))
+        val service = service()
+        service.checkNow()
+        assertEquals(UpdateState.Failed(UpdateFailure.DOWNLOAD), service.update())
+        assertTrue(downloader.urls.isEmpty())
+    }
+
+    @Test
+    fun `UP-05 a downloader or installer that throws ends in Failed, and only the download failure removes the file`() = runTest {
+        val service = availableService()
+        downloader.failure = IllegalStateException("disk")
+        assertEquals(UpdateState.Failed(UpdateFailure.DOWNLOAD), service.update())
+        assertFalse(File(directory, "update.apk").exists())
+
+        downloader.failure = null
+        installer.failure = IllegalStateException("installer")
+        assertEquals(UpdateState.Failed(UpdateFailure.INSTALL_FAILED), service.update())
+        assertTrue(File(directory, "update.apk").exists(), "the installer may still read it: cleanUp() removes it at the next start")
+        installer.failure = null
+        service.cleanUp()
+        assertFalse(File(directory, "update.apk").exists())
+    }
+
+    @Test
+    fun `the file stays when the installation is cancelled, and cleanUp leaves it alone while an update runs`() = runTest {
+        val service = availableService()
+        installer.gate = CompletableDeferred()
+        val job = launch { service.update() }
+        runCurrent()
+        assertEquals(UpdateState.Installing("0.2.0"), service.state.value)
+        service.cleanUp()
+        assertTrue(File(directory, "update.apk").exists(), "an update is running")
+        job.cancelAndJoin()
+        assertTrue(File(directory, "update.apk").exists(), "the installer may still read it")
+        assertEquals(UpdateState.Available("0.2.0", apkBytes), service.state.value)
+        service.cleanUp()
+        assertFalse(File(directory, "update.apk").exists())
     }
 }

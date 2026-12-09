@@ -7,8 +7,12 @@ import de.lulurobb.nckalender.model.ObjectId
  * they are planned. The real implementation (AP-16) rebuilds the reminder rows of the objects and calls
  * `deliverDueAndSchedule(now)`.
  *
- * The calls are cheap and may come from inside a database transaction: implementations must not block on
- * the network and must not start a nested long transaction of their own.
+ * **Contract (AP-16 review):** callers call it only **after** their transaction has committed, never from inside one:
+ * the implementation delivers notifications and sets the system alarm, which cannot be rolled back, and it may wait for a
+ * lock that another thread holds while it writes to the database. The rows themselves are written inside the write
+ * transaction by the planner, which the wiring always chains as the `ObjectWriteListener` of the `LocalStore`
+ * (`chainListeners(materializer, planner)`); these calls only deliver what is due and move the alarm (and repair what a
+ * missing listener or a crash left undone). Implementations must not block on the network.
  */
 interface ReminderRefresher {
     /** The raw text or the state (tombstone) of these objects changed. */

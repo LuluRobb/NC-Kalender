@@ -5,19 +5,20 @@ package de.lulurobb.nckalender.core.update
  *
  * Versions compare numerically part by part, missing parts count as 0 (`1.2` equals `1.2.0`, `1.10.0` is newer than `1.9.0`).
  */
-class AppVersion private constructor(private val parts: List<Int>) : Comparable<AppVersion> {
+class AppVersion private constructor(private val parts: List<Int>, private val preRelease: Boolean = false) : Comparable<AppVersion> {
 
+    /** Numbers first; with the same numbers a pre-release (`1.2.0-beta1`) is lower than the final release `1.2.0`. */
     override fun compareTo(other: AppVersion): Int {
         for (i in 0 until maxOf(parts.size, other.parts.size)) {
             val c = (parts.getOrElse(i) { 0 }).compareTo(other.parts.getOrElse(i) { 0 })
             if (c != 0) return c
         }
-        return 0
+        return other.preRelease.compareTo(preRelease)
     }
 
     override fun equals(other: Any?): Boolean = other is AppVersion && compareTo(other) == 0
 
-    override fun hashCode(): Int = parts.dropLastWhile { it == 0 }.hashCode()
+    override fun hashCode(): Int = 31 * parts.dropLastWhile { it == 0 }.hashCode() + preRelease.hashCode()
 
     /** The version as `X.Y.Z` (at least three parts), without a leading `v`. */
     override fun toString(): String = (parts + List(maxOf(0, 3 - parts.size)) { 0 }).joinToString(".")
@@ -32,13 +33,19 @@ class AppVersion private constructor(private val parts: List<Int>) : Comparable<
          */
         fun parseTag(tag: String): AppVersion? = parse(tag.trim().removePrefix("v").removePrefix("V"))
 
+        private val preReleaseSuffix = Regex("^(alpha|beta|rc|pre|dev|snapshot)([.\\-0-9].*)?$", RegexOption.IGNORE_CASE)
+
         /**
-         * The base version of the installed app (`BuildConfig.VERSION_NAME`): a suffix after `-` or `+` such as `0.1.0-debug` is
-         * ignored. Null if no numeric version is left.
+         * The version of the installed app (`BuildConfig.VERSION_NAME`). Build metadata after `+` and a build type suffix such as
+         * `0.1.0-debug` are ignored; a pre-release suffix (`alpha`, `beta`, `rc`, `pre`, `dev`, `snapshot`, as in `1.2.0-beta1`)
+         * makes it lower than the final release of the same number (the final release is an update). Null if no numeric version
+         * is left.
          */
         fun parseInstalled(versionName: String): AppVersion? {
-            val base = versionName.trim().removePrefix("v").removePrefix("V").substringBefore('-').substringBefore('+')
-            return parse(base)
+            val text = versionName.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+            val base = parse(text.substringBefore('-')) ?: return null
+            val suffix = if (text.contains('-')) text.substringAfter('-') else ""
+            return if (preReleaseSuffix.matches(suffix)) AppVersion(base.parts, preRelease = true) else base
         }
 
         private fun parse(text: String): AppVersion? {

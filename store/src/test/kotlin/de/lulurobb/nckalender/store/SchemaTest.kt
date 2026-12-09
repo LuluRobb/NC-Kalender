@@ -24,7 +24,7 @@ class SchemaTest {
         )
         val expected = setOf(
             "account", "calendar", "calendar_object", "occurrence", "expansion_window", "pending_op",
-            "conflict", "reminder", "fired_reminder", "sync_state", "notice",
+            "conflict", "reminder", "fired_reminder", "sync_state", "notice", "reminder_planned", "available_update",
         )
         assertEquals(expected, names)
     }

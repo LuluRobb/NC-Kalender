@@ -132,7 +132,7 @@ class ReminderServiceTest {
 
     @Test
     fun `M3 a reminder for an event that was created too late is not shown`() = withRem { env ->
-        env.sync(timed("late", "20260115T100500Z", "20260115T110000Z", alarm("TRIGGER:-PT15M")))
+        env.create(timed("late", "20260115T100500Z", "20260115T110000Z", alarm("TRIGGER:-PT15M")))
         assertNull(env.scheduler.current, "the trigger 09:50 is past, nothing to schedule")
         assertEquals(0, env.tick("2026-01-15T10:00:30Z").delivered)
         assertEquals(0, env.tick("2026-01-15T10:05:00Z").delivered)
@@ -157,11 +157,11 @@ class ReminderServiceTest {
         }
         withRem { env ->
             env.sync(zeroLength)
-            assertEquals(1, env.tick("2026-01-15T11:09:00Z").delivered, "late, but inside the grace of 10 minutes")
+            assertEquals(1, env.tick("2026-01-15T11:29:00Z").delivered, "late, but inside the grace of 30 minutes")
         }
         withRem { env ->
             env.sync(zeroLength)
-            assertEquals(0, env.tick("2026-01-15T11:11:00Z").delivered, "the event is over and the grace is used up")
+            assertEquals(0, env.tick("2026-01-15T11:31:00Z").delivered, "the event is over and the grace is used up")
         }
     }
 

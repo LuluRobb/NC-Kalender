@@ -36,7 +36,9 @@ class ReminderPlannerTest {
         assertEquals(ms("2026-01-16T08:45:00Z"), row.trigger_utc)
         assertEquals(ms("2026-01-16T09:00:00Z"), row.occurrence_start_utc)
         assertEquals(ms("2026-01-16T10:00:00Z"), row.occurrence_end_utc)
-        assertEquals(ms(t0), row.planned_at)
+        assertEquals(ms("2026-01-01T00:00:00Z"), row.planned_at, "from the server: the DTSTAMP of the event, the moment it was made elsewhere")
+        val created = env.occ.local(timed("b", "20260116T090000Z", "20260116T100000Z", alarm("TRIGGER:-PT15M")))
+        assertEquals(ms(t0), env.rows(created).single().planned_at, "created here: now")
     }
 
     @Test
@@ -276,7 +278,8 @@ class ReminderPlannerTest {
         val id = env.sync(timed("a", "20260116T090000Z", "20260116T100000Z", alarm("TRIGGER:-PT15M"), alarm("TRIGGER:-PT30M")))
         env.at("2026-01-15T12:00:00Z")
         env.edit(id, timed("a", "20260116T090000Z", "20260116T100000Z", alarm("TRIGGER:-PT15M"), alarm("TRIGGER:-PT30M"), summary = "Renamed"))
-        assertEquals(listOf(ms(t0), ms(t0)), env.rows(id).map { it.planned_at })
+        val stamp = ms("2026-01-01T00:00:00Z")
+        assertEquals(listOf(stamp, stamp), env.rows(id).map { it.planned_at })
 
         env.at("2026-01-15T13:00:00Z")
         env.edit(id, timed("a", "20260116T093000Z", "20260116T100000Z", alarm("TRIGGER:-PT15M"), alarm("TRIGGER:-PT30M")))
@@ -352,8 +355,8 @@ class ReminderPlannerTest {
         assertEquals(listOf("2026-02-10T14:00:00Z"), env.triggers(allDay))
         assertEquals(listOf("2026-02-10T13:45:00Z"), env.triggers(floating))
         assertEquals(listOf("2026-02-10T08:45:00Z"), env.triggers(fixed))
-        assertEquals(ms("2026-01-15T11:00:00Z"), env.rows(allDay).single().planned_at, "a moved trigger counts as new")
-        assertEquals(ms(t0), env.rows(fixed).single().planned_at, "an unchanged trigger keeps planned_at")
+        assertEquals(ms("2026-01-01T00:00:00Z"), env.rows(allDay).single().planned_at, "a moved trigger counts as new, known since the DTSTAMP")
+        assertEquals(ms("2026-01-01T00:00:00Z"), env.rows(fixed).single().planned_at, "an unchanged trigger keeps planned_at")
     }
 
     @Test
