@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- User-visible texts of :platform, English (DA-04). -->
+<resources>
+    <string name="platform_channel_reminders_name">Reminders</string>
+    <string name="platform_channel_reminders_description">Reminders for events</string>
+
+    <string name="platform_channel_updates_name">Updates</string>
+    <string name="platform_channel_updates_description">Notices about app updates</string>
+    <string name="platform_update_ready_title">Update ready</string>
+    <string name="platform_update_ready_text">Tap to install</string>
+
+    <string name="platform_channel_changes_name">Changes in shared calendars</string>
+    <string name="platform_channel_changes_description">Notices when someone else creates, changes or deletes an event</string>
+    <string name="platform_change_title_created">%1$s: New event</string>
+    <string name="platform_change_title_changed">%1$s: Event changed</string>
+    <string name="platform_change_title_deleted">%1$s: Event deleted</string>
+    <string name="platform_change_text_created">%1$s created “%2$s”</string>
+    <string name="platform_change_text_changed">%1$s changed “%2$s”</string>
+    <string name="platform_change_text_deleted">%1$s deleted “%2$s”</string>
+    <string name="platform_change_text_created_unknown">“%1$s” was created</string>
+    <string name="platform_change_text_changed_unknown">“%1$s” was changed</string>
+    <string name="platform_change_text_deleted_unknown">“%1$s” was deleted</string>
+    <plurals name="platform_change_summary">
+        <item quantity="one">%1$d change in %2$s</item>
+        <item quantity="other">%1$d changes in %2$s</item>
+    </plurals>
+
+    <string name="platform_reminder_public_title">Event reminder</string>
+    <plurals name="platform_reminder_summary">
+        <item quantity="one">%d more reminder</item>
+        <item quantity="other">%d more reminders</item>
+    </plurals>
+    <string name="platform_reminder_untitled">(No title)</string>
+    <string name="platform_reminder_today">Today</string>
+    <string name="platform_reminder_tomorrow">Tomorrow</string>
+    <string name="platform_reminder_date_pattern">EEE, MMM d</string>
+    <string name="platform_reminder_all_day_single">%1$s, all day</string>
+    <string name="platform_reminder_all_day_range">%1$s - %2$s, all day</string>
+</resources>

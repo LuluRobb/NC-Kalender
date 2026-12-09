@@ -51,6 +51,7 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.ui.calendar.formatDe
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -214,7 +215,7 @@ private fun HitList(
     val rangeFormat = stringResource(R.string.search_time_range)
     val outsideHint = stringResource(R.string.search_outside_window)
     val withLocation = stringResource(R.string.calendar_agenda_sub_with_location)
-    val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val clock = remember(AppLocale.clockPattern()) { AppLocale.clockFormatter() }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomBarHeight + 16.dp)) {
         itemsIndexed(list.items, key = { index, _ -> list.keys[index] }) { _, item ->
             when (item) {

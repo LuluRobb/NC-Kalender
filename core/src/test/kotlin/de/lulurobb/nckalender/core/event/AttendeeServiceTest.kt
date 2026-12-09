@@ -104,8 +104,68 @@ class AttendeeServiceTest {
         withEvents { e ->
             e.account()
             val result = e.service.createEvent(e.fields().copy(attendees = listOf(Attendee("jan@example.org"))))
-            assertEquals(ChangeResult.Rejected(ChangeRejection.SCOPE_NOT_ALLOWED), result)
+            assertEquals(ChangeResult.Rejected(ChangeRejection.ATTENDEES_NOT_ALLOWED), result)
             assertTrue(e.allObjects().isEmpty())
+        }
+    }
+
+    @Test
+    fun `TN-01 an event of a foreign organizer in an own calendar - no attendees in the form, changes refused`() = runTest {
+        withEvents { e ->
+            // The user is not an attendee, so it is no invitation (an event copied from someone else).
+            val id = e.server(singleIcs("foreign-1", "ORGANIZER:mailto:jan@example.org", "ATTENDEE:mailto:hannah@example.org"))
+            val form = assertNotNull(e.service.fieldsForEdit(e.ref(id), SeriesScope.ALL))
+            assertNull(form.attendees)
+            assertTrue(e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(title = "Neu")) is ChangeResult.Saved, "other fields still change")
+            assertContains(e.text(id), "ATTENDEE:mailto:hannah@example.org")
+            val refused = e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(attendees = listOf(Attendee("lea@example.org"))))
+            assertEquals(ChangeResult.Rejected(ChangeRejection.ATTENDEES_NOT_ALLOWED), refused)
+        }
+    }
+
+    @Test
+    fun `TN-01 attendees are not changed in a shared calendar, neither for new nor for existing events`() = runTest {
+        withEvents { e ->
+            val shared = e.calendar("team", kind = "SHARED")
+            val created = e.service.createEvent(e.fields(calendarId = shared).copy(attendees = listOf(Attendee("jan@example.org"))))
+            assertEquals(ChangeResult.Rejected(ChangeRejection.ATTENDEES_NOT_ALLOWED), created)
+            val id = e.server(singleIcs("shared-1"), shared)
+            val form = assertNotNull(e.service.fieldsForEdit(e.ref(id), SeriesScope.ALL))
+            val refused = e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(attendees = listOf(Attendee("jan@example.org"))))
+            assertEquals(ChangeResult.Rejected(ChangeRejection.ATTENDEES_NOT_ALLOWED), refused)
+            assertTrue(e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(title = "Neu")) is ChangeResult.Saved)
+        }
+    }
+
+    @Test
+    fun `TN-01 the user's change is applied to the attendees as stored now, a server change meanwhile stays`() = runTest {
+        withEvents { e ->
+            val id = e.server(singleIcs("own-5", "ORGANIZER:mailto:me@example.org", "ATTENDEE:mailto:jan@example.org"))
+            val form = assertNotNull(e.service.fieldsForEdit(e.ref(id), SeriesScope.ALL))
+            e.downloaded(id, singleIcs("own-5", "ORGANIZER:mailto:me@example.org", "ATTENDEE:mailto:jan@example.org", "ATTENDEE:mailto:hannah@example.org"))
+            e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(attendees = listOf(Attendee("lea@example.org"))))
+            val text = e.text(id).replace("\r\n ", "")
+            assertFalse("jan@example.org" in text, "removed by the user")
+            assertContains(text, "ATTENDEE:mailto:hannah@example.org")
+            assertContains(text, "mailto:lea@example.org")
+        }
+    }
+
+    @Test
+    fun `TN-01 the organizer's own attendee line is no chip, it goes only with the last other attendee`() = runTest {
+        withEvents { e ->
+            val id = e.server(
+                singleIcs("own-6", "ORGANIZER:mailto:me@example.org", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@example.org", "ATTENDEE:mailto:jan@example.org", "ATTENDEE:mailto:lea@example.org"),
+            )
+            val form = assertNotNull(e.service.fieldsForEdit(e.ref(id), SeriesScope.ALL))
+            assertEquals(listOf("jan@example.org", "lea@example.org"), form.attendees!!.map { it.key })
+            e.service.updateEvent(e.ref(id), SeriesScope.ALL, form.copy(attendees = form.attendees!!.filter { it.key != "lea@example.org" }))
+            assertContains(e.text(id), "ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@example.org")
+            val again = assertNotNull(e.service.fieldsForEdit(e.ref(id), SeriesScope.ALL))
+            e.service.updateEvent(e.ref(id), SeriesScope.ALL, again.copy(attendees = emptyList()))
+            val text = e.text(id)
+            assertFalse("ATTENDEE" in text)
+            assertFalse("ORGANIZER" in text)
         }
     }
 

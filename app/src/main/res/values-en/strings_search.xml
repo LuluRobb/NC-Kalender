@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_placeholder">Search events</string>
+    <string name="search_field_cd">Search</string>
+    <string name="search_clear_cd">Clear input</string>
+    <string name="search_hint">Search by title, location or description. Please enter at least two characters.</string>
+    <string name="search_none">No results for \"%1$s\".</string>
+    <string name="search_truncated">More results - refine your search</string>
+    <string name="search_day_header">%1$s, %3$s %2$d, %4$d</string>
+    <string name="search_outside_window">Series or event outside the stored period</string>
+    <string name="search_time_range">%1$s - %2$s</string>
+</resources>

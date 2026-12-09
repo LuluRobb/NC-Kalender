@@ -152,7 +152,10 @@ private fun SettingsPageContent(
         SettingsPage.ACCOUNT -> AccountRoute(models, controller, onBack, bottomBarHeight, modifier)
         SettingsPage.APPEARANCE -> {
             val state by models.settings.state.collectAsState()
-            AppearanceScreen(state.settings.themeMode, models.settings::setThemeMode, onBack, bottomBarHeight, modifier)
+            AppearanceScreen(
+                state.settings.themeMode, models.settings::setThemeMode, onBack, bottomBarHeight, modifier,
+                onOpenLanguage = systemSettings::openLanguageSettings,
+            )
         }
         SettingsPage.CALENDAR -> {
             val state by models.settings.state.collectAsState()

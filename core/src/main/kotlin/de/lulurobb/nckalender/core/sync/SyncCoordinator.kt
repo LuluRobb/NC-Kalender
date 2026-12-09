@@ -14,6 +14,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,7 @@ import java.util.concurrent.atomic.AtomicReference
  * [block] and [unblock] are flags only (lock-free, never suspend), so a run that calls the account code cannot deadlock.
  *
  * @param scope the scope the runs live in; it must outlive the callers of [request].
+ * @param exclusiveWaitMillis how long [exclusive] waits for a running sync before it gives up (S2-3 review: about 10 s).
  */
 class SyncCoordinator(
     private val engine: SyncEngine,
@@ -57,6 +60,7 @@ class SyncCoordinator(
     private val connectivity: ConnectivityMonitor,
     private val time: TimeSource,
     private val scope: CoroutineScope,
+    private val exclusiveWaitMillis: Long = EXCLUSIVE_WAIT_MILLIS,
 ) : SyncControl, SyncGate {
 
     private val mutex = Mutex()
@@ -67,6 +71,10 @@ class SyncCoordinator(
 
     @Volatile
     private var current: Deferred<SyncReport>? = null
+
+    /** The block of [exclusive] that runs now, cancelled by [stopAndBlock]. */
+    @Volatile
+    private var exclusiveJob: kotlinx.coroutines.Job? = null
 
     /** The report of the last finished run, null before the first one. */
     val lastReport: StateFlow<SyncReport?> = report
@@ -107,6 +115,7 @@ class SyncCoordinator(
             it.cancel()
             it.join()
         }
+        exclusiveJob?.cancel()
         // The runner leaves its loop because of the flag; wait until it released the mutex.
         mutex.withLock { }
     }
@@ -117,9 +126,35 @@ class SyncCoordinator(
 
     /**
      * KA-04, KA-05: runs [block] while no sync run is active and none can start (7.1, requests one after another). A run that
-     * is active is waited for; runs requested meanwhile start after [block]. Must not be called from inside a run.
+     * is active is waited for, at most `exclusiveWaitMillis` (then [SyncGateBusyException]); runs requested meanwhile start
+     * after [block]. A blocked coordinator (logout) refuses with [SyncGateClosedException], and [stopAndBlock] cancels a
+     * running [block], which then also ends with [SyncGateClosedException]. Must not be called from inside a run.
      */
-    override suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
+    override suspend fun <T> exclusive(block: suspend () -> T): T {
+        if (blocked.get()) throw SyncGateClosedException()
+        var waited = 0L
+        while (!mutex.tryLock()) {
+            if (waited >= exclusiveWaitMillis) throw SyncGateBusyException()
+            delay(EXCLUSIVE_POLL_MILLIS)
+            waited += EXCLUSIVE_POLL_MILLIS
+        }
+        try {
+            if (blocked.get()) throw SyncGateClosedException()
+            return coroutineScope {
+                val job = async { block() }
+                exclusiveJob = job
+                try {
+                    job.await()
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    throw SyncGateClosedException()
+                }
+            }
+        } finally {
+            exclusiveJob = null
+            mutex.unlock()
+        }
+    }
 
     override fun unblock() {
         blocked.set(false)
@@ -205,6 +240,12 @@ class SyncCoordinator(
             newConflicts = 0,
             newRejected = 0,
         )
+
+    private companion object {
+        /** Longest wait of [exclusive] for a running sync (S2-3 review). */
+        const val EXCLUSIVE_WAIT_MILLIS = 10_000L
+        const val EXCLUSIVE_POLL_MILLIS = 100L
+    }
 
     private fun rank(trigger: SyncTrigger): Int =
         when (trigger) {

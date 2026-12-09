@@ -156,6 +156,7 @@ fun UiMessage.text(): String = when (this) {
             ChangeRejection.NOT_FOUND -> R.string.msg_rejected_not_found
             ChangeRejection.END_BEFORE_START -> R.string.msg_rejected_end_before_start
             ChangeRejection.SCOPE_NOT_ALLOWED -> R.string.msg_rejected_scope
+            ChangeRejection.ATTENDEES_NOT_ALLOWED -> R.string.att_rejected
         },
     )
     is UiMessage.Imported -> importedText(created, updated, olderSkipped)

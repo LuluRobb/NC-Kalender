@@ -98,8 +98,15 @@ class SubscriptionService internal constructor(
             is DavResult.Failed -> online.failureResult(result.failure)
             is DavResult.Ok -> when (result.value) {
                 DeleteOutcome.Deleted, DeleteOutcome.NotFound -> {
-                    store.removeCalendar(id)
-                    reminders.allChanged()
+                    // The server state counts: a failed local removal is left to the next sync (S2-3 review).
+                    try {
+                        store.removeCalendar(id)
+                        reminders.allChanged()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        scheduler.requestSoon(SyncTrigger.MANUAL)
+                    }
                     CalendarActionResult.DONE
                 }
                 DeleteOutcome.PreconditionFailed -> CalendarActionResult.FAILED

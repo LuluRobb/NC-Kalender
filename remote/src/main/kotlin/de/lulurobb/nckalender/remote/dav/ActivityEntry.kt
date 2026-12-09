@@ -19,6 +19,13 @@ import java.time.format.DateTimeParseException
  * @property affectedUser the user whose stream this is (`affecteduser`), that is the user of the account.
  * @property eventUid the UID of the event (rich parameter `event` or `object`, field `id`), null if unknown.
  * @property eventName the title of the event as the server shows it.
+ * @property selfSubject true if the server marked the entry as the user's own action (a subject key ending in `_self`, `subject_id`).
+ * @property calendarUri the calendar's URI from the rich parameter `calendar` (`uri`), null if not sent.
+ * @property calendarId the calendar's id from that parameter, null if not sent.
+ * @property calendarName the calendar's name from that parameter, null if not sent.
+ *
+ * Note: if the user switched off "own actions" in the Activity settings of the server, the server writes no entry for web changes
+ * of the user, and ER-09 for them falls back to "notify without author".
  */
 class ActivityEntry(
     val id: Long,
@@ -28,15 +35,25 @@ class ActivityEntry(
     val affectedUser: String?,
     val eventUid: String?,
     val eventName: String?,
+    val selfSubject: Boolean = false,
+    val calendarUri: String? = null,
+    val calendarId: String? = null,
+    val calendarName: String? = null,
 ) {
     /**
-     * True if the account's own user made the change (ER-09), false if somebody else did, null if it cannot be told.
-     * The own user is the owner of the stream, so no login name has to be compared (the login may differ from the user id).
+     * True if the account's own user made the change (ER-09), false if somebody else did, null if it cannot be told. Own when the
+     * server marked the entry `_self`, or the actor is the account's user id ([ownUserId], from the account) or the owner of the
+     * stream (`affecteduser`): three signals, so no single field has to be right (the login may differ from the user id).
      */
-    val byOwner: Boolean? get() = if (actorId == null || affectedUser == null) null else actorId == affectedUser
+    fun byOwner(ownUserId: String?): Boolean? {
+        if (selfSubject) return true
+        val actor = actorId ?: return null
+        val own = listOfNotNull(ownUserId?.takeIf { it.isNotEmpty() }, affectedUser)
+        return if (own.isEmpty()) null else actor in own
+    }
 
     /** Counts and flags only, no names or titles (SE-02). */
-    override fun toString(): String = "ActivityEntry(id=$id, byOwner=$byOwner)"
+    override fun toString(): String = "ActivityEntry(id=$id)"
 
     internal companion object {
         /** Reads one element of `ocs.data`; null if it is not an object with an `activity_id`. */
@@ -46,6 +63,7 @@ class ActivityEntry(
             val rich = ((o["subject_rich"] as? JsonArray)?.getOrNull(1) as? JsonObject)
             val actor = rich?.objectOrNull("actor")
             val event = rich?.objectOrNull("event") ?: rich?.objectOrNull("object")
+            val calendar = rich?.objectOrNull("calendar")
             return ActivityEntry(
                 id = id,
                 atMillis = o.stringOrNull("datetime")?.let(::parseTime),
@@ -54,8 +72,15 @@ class ActivityEntry(
                 affectedUser = o.stringOrNull("affecteduser"),
                 eventUid = event?.stringOrNull("id"),
                 eventName = event?.stringOrNull("name"),
+                selfSubject = o.stringOrNull("subject_id")?.endsWith("_self") == true,
+                calendarUri = calendar?.text("uri"),
+                calendarId = calendar?.text("id"),
+                calendarName = calendar?.text("name"),
             )
         }
+
+        /** Reads a string or number member as text. */
+        private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() }
 
         private fun parseTime(text: String): Long? =
             try {

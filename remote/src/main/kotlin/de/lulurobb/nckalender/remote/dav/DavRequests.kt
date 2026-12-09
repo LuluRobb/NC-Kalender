@@ -95,12 +95,17 @@ internal object DavRequests {
 </d:principal-property-search>"""
     }
 
-    /** FR-05: body of the `MKCOL` of a subscription (cdav-library `createSubscribedCollection`, prototyp-ergebnisse 9.7). */
+    /**
+     * FR-05: body of the `MKCOL` of a subscription (cdav-library `createSubscribedCollection`, prototyp-ergebnisse 9.7), with
+     * `cs:subscribed-strip-alarms` 1 (a bool of Nextcloud's subscription property map): the server removes the alarms when it
+     * refreshes, so subscription events never remind (ER-12).
+     */
     fun mkcolSubscription(displayName: String, colorRgb: Int, source: String): String = """$DECL
 <d:mkcol $allNamespaces><d:set><d:prop>
 <d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype>
 <d:displayname>${escape(displayName)}</d:displayname><ic:calendar-color>${colorValue(colorRgb)}</ic:calendar-color>
 <oc:calendar-enabled>1</oc:calendar-enabled><cs:source><d:href>${escape(source)}</d:href></cs:source>
+<cs:subscribed-strip-alarms>1</cs:subscribed-strip-alarms>
 </d:prop></d:set></d:mkcol>"""
 
     private fun escape(text: String): String =

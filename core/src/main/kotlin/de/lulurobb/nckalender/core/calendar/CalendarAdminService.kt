@@ -13,6 +13,8 @@ import de.lulurobb.nckalender.core.sync.DavClientFactory
 import de.lulurobb.nckalender.core.sync.RunAbort
 import de.lulurobb.nckalender.core.sync.RunState
 import de.lulurobb.nckalender.core.sync.SyncGate
+import de.lulurobb.nckalender.core.sync.SyncGateBusyException
+import de.lulurobb.nckalender.core.sync.SyncGateClosedException
 import de.lulurobb.nckalender.core.sync.SyncScheduler
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.model.CalendarActionResult
@@ -45,8 +47,8 @@ import kotlinx.coroutines.withContext
  *   occurrences, queue rows, conflicts and reminder rows by cascade, files after commit) and the reminder planning is told.
  *   A 404 counts as deleted.
  *
- * Only calendars of kind [CalendarKind.OWN] can be renamed, recoloured on the server or deleted; others give
- * [CalendarActionResult.NO_PERMISSION] without a request (shared and group calendars belong to someone else). Every server
+ * Only calendars of kind [CalendarKind.OWN] that are not read only ([isManageable]) can be renamed, recoloured on the
+ * server or deleted; others give [CalendarActionResult.NO_PERMISSION] without a request (shared and group calendars belong to someone else). Every server
  * call runs inside [gate], so no sync run reads the calendar list at the same time (7.1).
  *
  * Failure mapping (KA-06): device offline or `Unreachable` -> OFFLINE; 403 -> NO_PERMISSION; 404 on rename -> NOT_FOUND;
@@ -87,13 +89,20 @@ class CalendarAdminService(
         return account to dav
     }
 
-    /** Runs [action] inside the gate on the IO dispatcher and turns [Stop] into its result. */
+    /**
+     * Runs [action] inside the gate on the IO dispatcher and turns [Stop] into its result. A sync run that does not end in
+     * time gives BUSY, a logout (blocked or stopped gate) FAILED (S2-3 review).
+     */
     private suspend fun act(action: suspend () -> CalendarActionResult): CalendarActionResult =
         withContext(store.ioDispatcher) {
             try {
                 gate.exclusive { action() }
             } catch (stop: Stop) {
                 stop.result
+            } catch (_: SyncGateBusyException) {
+                CalendarActionResult.BUSY
+            } catch (_: SyncGateClosedException) {
+                CalendarActionResult.FAILED
             }
         }
 
@@ -108,10 +117,10 @@ class CalendarAdminService(
         else -> CalendarActionResult.FAILED
     }
 
-    /** The own calendar row [id], or a [Stop] (NOT_FOUND, NO_PERMISSION). */
+    /** The own, manageable calendar row [id] ([isManageable]), or a [Stop] (NOT_FOUND, NO_PERMISSION). */
     private fun ownRow(id: CalendarId): Calendar {
         val row = calendars.selectCalendarById(id.value).executeAsOneOrNull() ?: throw Stop(CalendarActionResult.NOT_FOUND)
-        if (row.kind != CalendarKind.OWN.name) throw Stop(CalendarActionResult.NO_PERMISSION)
+        if (!isManageable(row)) throw Stop(CalendarActionResult.NO_PERMISSION)
         return row
     }
 
@@ -191,8 +200,7 @@ class CalendarAdminService(
             is DavResult.Failed -> failureResult(result.failure)
             is DavResult.Ok -> when (result.value) {
                 DeleteOutcome.Deleted, DeleteOutcome.NotFound -> {
-                    store.removeCalendar(id)
-                    reminders.allChanged()
+                    removeLocally(id)
                     CalendarActionResult.DONE
                 }
                 DeleteOutcome.PreconditionFailed -> CalendarActionResult.FAILED
@@ -200,7 +208,30 @@ class CalendarAdminService(
         }
     }
 
+    /**
+     * Removes calendar [id] here after the server deleted it. If that fails (database error), the server state still counts:
+     * the result stays DONE and a sync is requested, whose list sync removes the calendar (S2-3 review).
+     */
+    private fun removeLocally(id: CalendarId) {
+        try {
+            store.removeCalendar(id)
+            reminders.allChanged()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            scheduler.requestSoon(SyncTrigger.MANUAL)
+        }
+    }
+
     companion object {
+        /**
+         * An own calendar the user may rename, recolour on the server, delete and share: kind OWN and not read only. Own
+         * calendars without any write right are system calendars (contact birthdays, app calendars such as Deck) and are
+         * left alone (S2-3 review, S2-5 review m4).
+         */
+        fun isManageable(row: Calendar): Boolean =
+            row.kind == CalendarKind.OWN.name && (row.can_create || row.can_modify || row.can_delete)
+
         /** Slugs tried for one create (the base, then `-2`, `-3`, ...). */
         const val MAX_CREATE_ATTEMPTS = 5
 

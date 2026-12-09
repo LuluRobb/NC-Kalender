@@ -63,8 +63,19 @@ class AttendeeModel(
     private var searchJob: Job? = null
     private var lastResult: AttendeeSearchResult = AttendeeSearchResult.EMPTY
 
-    /** The attendees the form opened with (null = the event has none, or a new event). */
-    fun load(attendees: List<Attendee>?) {
+    /** False if the opened event has an organizer other than the user: the field is hidden and the attendees are handed back unchanged. */
+    var editable: Boolean = true
+        private set
+
+    private var opened: List<Attendee>? = null
+
+    /**
+     * The attendees the form opened with (null = none for a new event, or not editable for an existing one). The organizer's own attendee
+     * line is not in the list (the platform leaves it out): it is no removable chip.
+     */
+    fun load(attendees: List<Attendee>?, editable: Boolean = true) {
+        this.editable = editable
+        opened = attendees
         initial = attendees.orEmpty()
         loadedKeys = initial.map { it.key }.toSet()
         mutable.value = AttendeeFormState(attendees = initial)
@@ -84,6 +95,9 @@ class AttendeeModel(
             else -> current
         }
     }
+
+    /** What the form hands back when the field is not offered: the opened value as it was (null for a new event). */
+    fun unchanged(isNew: Boolean): List<Attendee>? = if (isNew) null else opened
 
     /** Opens the dialog; without a connection the hint shows at once (TN-01). */
     fun openPicker() = mutable.update { it.copy(pickerOpen = true, offline = platform.syncOverview.value.offline) }

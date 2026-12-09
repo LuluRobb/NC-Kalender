@@ -95,13 +95,13 @@ internal class EditEngine(
         changed = applyAlarms(target, old.alarms, fields.reminders, old.time is EventTime.AllDay) or changed
         changed = applyColor(target, old.color, fields.color) or changed
         changed = applyVisibility(target, old.visibility, fields.visibility) or changed
-        fields.attendees?.let { changed = AttendeeLines.apply(target, old.attendees, it, organizer, userAddresses) or changed }
+        fields.attendees?.let { changed = AttendeeLines.apply(target, old.attendees, it, organizer, userAddresses, inheritFrom = parsed.master) or changed }
         return changed
     }
 
     /**
-     * TN-01: a change of the attendees of a whole series ([old] to [new] on the master) goes to every override that has attendee lines of
-     * its own, as a delta (an occurrence that left an attendee out keeps it out). DTSTAMP and LAST-MODIFIED of a changed override become now.
+     * TN-01: a change of the attendees of a whole series ([old] to [new] on the master) goes to every override: one with lines of its own
+     * gets the delta (an occurrence that left an attendee out keeps it out), one without gets copies of the master's new lines. DTSTAMP and LAST-MODIFIED of a changed override become now.
      */
     fun applyAttendeesToOverrides(old: List<Attendee>, new: List<Attendee>?): Boolean {
         if (new == null) return false
@@ -109,8 +109,13 @@ internal class EditEngine(
         if (removed.isEmpty() && added.isEmpty()) return false
         var changed = false
         for (override in parsed.overrides.values.distinct()) {
-            if (override.properties("ATTENDEE").isEmpty() && override.properties("ORGANIZER").isEmpty()) continue
-            if (AttendeeLines.applyDelta(override, removed, added, organizer, userAddresses)) {
+            // An override that inherited the master's lines gets the master's new lines (the delta is applied to the master already).
+            val touched = if (AttendeeLines.hasNoLines(override)) {
+                AttendeeLines.inheritLines(override, parsed.master)
+            } else {
+                AttendeeLines.applyDelta(override, removed, added, organizer, userAddresses)
+            }
+            if (touched) {
                 touch(override, bumpSequence = false)
                 changed = true
             }

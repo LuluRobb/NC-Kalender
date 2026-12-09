@@ -202,14 +202,14 @@ class ChangeNotificationTest {
     }
 
     @Test
-    fun `a full resync after an invalid token and the full comparison after an update never notify`() = runTest {
+    fun `a full comparison after an invalid token is a real delta and notifies, the forced one after an update and the first sync do not`() = runTest {
         withNotes { s, r ->
             s.shared()
             s.work.put("a.ics", event("a", "Alpha neu", "20260312"))
             s.work.purgeTokens()
             s.run()
             assertEquals("Alpha neu", s.store.storedObject(s.localId("a.ics"))!!.derived.summary, "the change was applied")
-            assertTrue(r.all.isEmpty())
+            assertEquals(listOf("a"), r.all.map { it.uid })
         }
         withNotes { s, r ->
             s.shared()
@@ -219,6 +219,26 @@ class ChangeNotificationTest {
             assertEquals("Alpha neu", s.store.storedObject(s.localId("a.ics"))!!.derived.summary)
             assertTrue(r.all.isEmpty())
         }
+    }
+
+    @Test
+    fun `ER-09 own is told by the account user id, by a self subject, and an entry of another calendar does not decide`() {
+        val batch = CalendarChanges(
+            de.lulurobb.nckalender.model.CalendarId(1), "Work", "/remote.php/dav/calendars/user/work/", java.time.Instant.parse("2026-01-15T10:00:00Z"),
+            listOf(DetectedChange(de.lulurobb.nckalender.model.ObjectId(1), "a", ChangeKind.CHANGED, "Alpha", null, "")),
+        )
+        val at = java.time.Instant.parse("2026-01-15T10:30:00Z").toEpochMilli()
+        fun notices(entries: List<ActivityEntry>, own: String? = "user") = ChangeNotificationService.buildNotices(listOf(batch), entries, own)
+        // The stream owner field says something else, the account's id decides.
+        assertTrue(notices(listOf(ActivityEntry(1, at, "user", "U", "odd", "a", "t"))).isEmpty())
+        // A self subject is own whatever the ids say.
+        assertTrue(notices(listOf(ActivityEntry(1, at, "zz", "Z", "yy", "a", "t", selfSubject = true))).isEmpty())
+        // The same UID in another calendar by someone else does not make this change foreign: the own entry of this calendar counts.
+        val other = ActivityEntry(2, at, "anna", "Anna", "user", "a", "t", calendarUri = "other")
+        val mine = ActivityEntry(1, at, "user", "U", "user", "a", "t", calendarUri = "work")
+        assertTrue(notices(listOf(other, mine)).isEmpty())
+        // If no entry names this calendar the UID alone decides.
+        assertEquals("Anna", notices(listOf(other)).single().author)
     }
 
     @Test

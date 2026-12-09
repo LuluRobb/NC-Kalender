@@ -42,6 +42,7 @@ import de.lulurobb.nckalender.ui.components.NcSeparator
 import de.lulurobb.nckalender.ui.components.NcSwitch
 import de.lulurobb.nckalender.ui.components.ncFocusRing
 import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.setup.rememberPermissionActions
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -73,6 +74,7 @@ fun AppController.openAccountSettings() {
 fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onImportFile: () -> Unit) {
     val state by model.state.collectAsState()
     val sheetTitle = stringResource(R.string.drawer_color_sheet_title)
+    val permissions = rememberPermissionActions(onChanged = {})
     state.account?.let { account ->
         NcDrawerAccountHeader(account.initials, account.name, account.server, onClick = controller::openAccountSettings)
     }
@@ -92,7 +94,11 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
                 DrawerCalendarRow(
                     calendar = calendar,
                     onVisibleChange = { model.setVisible(calendar.id, it) },
-                    onNotifyChange = { model.setNotify(calendar.id, it) },
+                    // Switching the bell on without the notification permission starts the permission flow (runtime request, then the settings).
+                    onNotifyChange = {
+                        model.setNotify(calendar.id, it)
+                        if (it && !model.notificationsAllowed()) permissions.openNotifications()
+                    },
                     onOpenSettings = { controller.openCalendarSettings(calendar.id) },
                     onColor = { controller.showSheet(colorSheet(model, calendar.id, sheetTitle, controller::closeSheet)) },
                 )

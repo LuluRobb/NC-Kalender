@@ -41,4 +41,11 @@ data class CalendarInfo(
     val notifyChanges: Boolean = false,
     /** FR-04: the subscribed ICS address of a [CalendarKind.SUBSCRIPTION], null for other calendars or when unknown. */
     val subscriptionSource: String? = null,
+    /** FR-04: when the events of this calendar were last brought up to date by a sync, null if never. */
+    val lastSyncedAt: java.time.Instant? = null,
+    /**
+     * FR-04: the events of this calendar are synced. False for a subscription whose cached copy the server does not serve
+     * right now (its stored events stay) and for task-only lists.
+     */
+    val syncEnabled: Boolean = true,
 )

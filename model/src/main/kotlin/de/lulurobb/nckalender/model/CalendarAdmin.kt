@@ -19,6 +19,9 @@ enum class CalendarActionResult {
 
     /** Any other failure (server error, sign-in rejected, unreadable answer, invalid name). */
     FAILED,
+
+    /** A sync run did not end within the waiting time; nothing was sent ("Sync läuft gerade", try again shortly). */
+    BUSY,
 }
 
 /**

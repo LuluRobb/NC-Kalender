@@ -248,7 +248,10 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             recurrence = RecurrenceChoice.Unchanged,
             color = detail.color,
             visibility = detail.visibility,
-            attendees = detail.attendees.filter { !it.isOrganizer },
+            // Like the service: null for a foreign organizer (not editable), else without the organizer and its own attendee line.
+            attendees = detail.attendees.firstOrNull { it.isOrganizer }.let { organizer ->
+                if (organizer != null && !organizer.isUser) null else detail.attendees.filter { !it.isOrganizer && it.key != organizer?.key }
+            },
         )
     }
 
@@ -545,7 +548,9 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         return calendarActionResult
     }
 
-    private fun ownCalendar(id: CalendarId): CalendarInfo? = calendars.value.firstOrNull { it.id == id && it.kind == CalendarKind.OWN }
+    /** An own calendar the user may manage (not read only, like the real services, S2-3 review). */
+    private fun ownCalendar(id: CalendarId): CalendarInfo? =
+        calendars.value.firstOrNull { it.id == id && it.kind == CalendarKind.OWN && !it.rights.readOnly }
 
     override suspend fun createCalendar(name: String, color: Int): CalendarActionResult = calendarAction("create:$name") {
         val list = calendars.value
@@ -617,6 +622,8 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     override suspend fun shareCalendar(id: CalendarId, candidate: de.lulurobb.nckalender.model.ShareeCandidate): de.lulurobb.nckalender.model.SharesResult {
         if (ownCalendar(id) == null) return de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION)
+        // Like the service: an existing share is left alone (S2-5 M1).
+        if (sharesByCalendar[id].orEmpty().any { de.lulurobb.nckalender.model.SharePrincipals.same(it.principal, candidate.principal) }) return sharesResult(id)
         val skipped = candidate.principal in unknownSharees
         calendarAction("share:${id.value}:${candidate.principal}") {
             if (!skipped) {

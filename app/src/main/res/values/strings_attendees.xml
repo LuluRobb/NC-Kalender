@@ -5,6 +5,7 @@
     <string name="att_field">Teilnehmer</string>
     <string name="att_add">Teilnehmer</string>
     <string name="att_remove_cd">%1$s entfernen</string>
+    <string name="att_rejected">Teilnehmer lassen sich hier nicht ändern.</string>
     <string name="att_external_warning">Externe Teilnehmer können nicht über den Link in der Einladung antworten, weil dein Server nur im Heimnetz oder per VPN erreichbar ist.</string>
 
     <!-- Search dialog (TN-01, DESIGN 6.8) -->

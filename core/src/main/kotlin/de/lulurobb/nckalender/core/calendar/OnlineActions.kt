@@ -8,6 +8,8 @@ import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.sync.ConnectivityMonitor
 import de.lulurobb.nckalender.core.sync.DavClientFactory
 import de.lulurobb.nckalender.core.sync.SyncGate
+import de.lulurobb.nckalender.core.sync.SyncGateBusyException
+import de.lulurobb.nckalender.core.sync.SyncGateClosedException
 import de.lulurobb.nckalender.core.sync.SyncScheduler
 import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.account.AccountState
@@ -62,6 +64,10 @@ internal class OnlineActions(
                 if (exclusive) gate.exclusive { action() } else action()
             } catch (stop: Stop) {
                 onStop(stop.result)
+            } catch (_: SyncGateBusyException) {
+                onStop(CalendarActionResult.BUSY)
+            } catch (_: SyncGateClosedException) {
+                onStop(CalendarActionResult.FAILED)
             }
         }
 

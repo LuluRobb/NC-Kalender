@@ -60,9 +60,33 @@ object AttendeeLines {
      * changed. [organizer] is written as `ORGANIZER` when the target has none and attendees are left; a target without attendees loses an
      * organizer that is one of [userAddresses].
      */
-    fun apply(target: IcsComponent, old: List<Attendee>, new: List<Attendee>, organizer: Attendee?, userAddresses: Collection<String>): Boolean {
+    fun apply(
+        target: IcsComponent,
+        old: List<Attendee>,
+        new: List<Attendee>,
+        organizer: Attendee?,
+        userAddresses: Collection<String>,
+        inheritFrom: IcsComponent? = null,
+    ): Boolean {
         val delta = delta(old, new)
-        return applyDelta(target, delta.first, delta.second, organizer, userAddresses)
+        if (delta.first.isEmpty() && delta.second.isEmpty()) return false
+        val copied = inheritFrom != null && inheritLines(target, inheritFrom)
+        return applyDelta(target, delta.first, delta.second, organizer, userAddresses) or copied
+    }
+
+    /** True if [component] has neither `ATTENDEE` nor `ORGANIZER` lines of its own (an override that inherits the master's). */
+    fun hasNoLines(component: IcsComponent): Boolean =
+        component.properties("ATTENDEE").isEmpty() && component.properties("ORGANIZER").isEmpty()
+
+    /**
+     * An override without lines of its own shows the master's (6.4): before a change it gets copies of the master's `ORGANIZER` and
+     * `ATTENDEE` lines, as the Nextcloud web calendar does, so the change applies to what the user saw. True if lines were copied.
+     */
+    fun inheritLines(target: IcsComponent, master: IcsComponent): Boolean {
+        if (target === master || !hasNoLines(target)) return false
+        val lines = master.properties("ORGANIZER") + master.properties("ATTENDEE")
+        for (line in lines) target.addProperty(line)
+        return lines.isNotEmpty()
     }
 
     /** What changed from [old] to [new]: the removed keys and the added attendees (by [Attendee.key]). */

@@ -95,6 +95,8 @@ internal fun Calendar.toInfo(defaultCalendarHref: String?): CalendarInfo =
         isServerDefault = sameCollection(href, defaultCalendarHref),
         notifyChanges = notify_changes,
         subscriptionSource = subscription_source,
+        lastSyncedAt = last_synced_at?.let(java.time.Instant::ofEpochMilli),
+        syncEnabled = sync_enabled,
     )
 
 /**

@@ -126,6 +126,11 @@ data class FormState(
     val visibility: EventVisibility = EventVisibility.PUBLIC,
     /** TE-06 is offered only for events in calendars of the user (kind OWN); elsewhere the field is hidden and the value stays as it is. */
     val visibilityOffered: Boolean = true,
+    /**
+     * TN-01: the attendee field shows only for events without organizer or organized by the user, in calendars of kind OWN (decision of
+     * the owner; shared calendars wait for the server check).
+     */
+    val attendeesOffered: Boolean = false,
     /** TE-04: matching earlier locations while typing, at most 5; empty when there is nothing to offer. */
     val locationSuggestions: List<String> = emptyList(),
     val saving: Boolean = false,
@@ -278,7 +283,7 @@ class FormModel(
                     base = fields
                     val choice = fields.recurrence
                     if (choice is RecurrenceChoice.Set) recurrence.loadSpec(choice.spec, loaded.startDate) else recurrence.load(RecurrenceInfo.None, loaded.startDate)
-                    attendees.load(fields.attendees)
+                    attendees.load(fields.attendees, editable = true)
                     initial = loaded.snapshot()
                     draft.value = loaded
                 }
@@ -298,7 +303,7 @@ class FormModel(
                         platform.eventDetail(t.ref).firstOrNull()?.recurrence ?: RecurrenceInfo.None
                     }
                     recurrence.load(info, loaded.startDate)
-                    attendees.load(fields.attendees)
+                    attendees.load(fields.attendees, editable = fields.attendees != null)
                     initial = loaded.snapshot()
                     draft.value = loaded
                 }
@@ -380,6 +385,7 @@ class FormModel(
             colorIndex = EventColors.paletteIndexOf(d.color),
             visibility = d.visibility,
             visibilityOffered = selected?.kind == CalendarKind.OWN,
+            attendeesOffered = attendees.editable && selected?.kind == CalendarKind.OWN,
             locationSuggestions = hints,
             saving = d.saving,
             dirty = isDirty(d),
@@ -595,7 +601,7 @@ class FormModel(
             color = d.color,
             visibility = if (visibilityOffered(d.calendarId)) d.visibility else base?.visibility ?: EventVisibility.PUBLIC,
             recurrence = if (editScope == SeriesScope.THIS) RecurrenceChoice.Unchanged else recurrence.choice(isNew),
-            attendees = attendees.result(isNew),
+            attendees = if (attendees.editable && visibilityOffered(d.calendarId)) attendees.result(isNew) else attendees.unchanged(isNew),
         )
     }
 

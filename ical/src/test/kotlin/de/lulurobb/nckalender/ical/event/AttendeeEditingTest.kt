@@ -178,6 +178,48 @@ class AttendeeEditingTest {
         assertEquals(listOf("mailto:lea@example.org"), events[1].lines().filter { it.startsWith("ATTENDEE") }.map { it.substringAfter(":").trim() })
     }
 
+    private fun lineless(masterLines: List<String>) = cal(
+        *(listOf(
+            "BEGIN:VEVENT", "UID:l-1", "DTSTAMP:20261201T080000Z", "DTSTART;TZID=Europe/Berlin:20261211T140000", "DTEND;TZID=Europe/Berlin:20261211T150000",
+            "RRULE:FREQ=WEEKLY;COUNT=4", "SUMMARY:Runde",
+        ) + masterLines + listOf(
+            "END:VEVENT",
+            "BEGIN:VEVENT", "UID:l-1", "DTSTAMP:20261201T080000Z", "RECURRENCE-ID;TZID=Europe/Berlin:20261218T140000",
+            "DTSTART;TZID=Europe/Berlin:20261218T160000", "DTEND;TZID=Europe/Berlin:20261218T170000", "SUMMARY:Runde später", "END:VEVENT",
+        )).toTypedArray(),
+    )
+
+    private fun people(text: String, event: Int): List<String> =
+        text.replace("\r\n ", "").split("BEGIN:VEVENT").drop(1)[event].lines().filter { it.startsWith("ATTENDEE") || it.startsWith("ORGANIZER") }
+            .map { it.substringBefore(";").substringBefore(":") + " " + it.substringAfterLast(":") }
+
+    @Test
+    fun `TN-01 the first attendee of a series also reaches an override without lines of its own`() {
+        val series = lineless(emptyList())
+        val fields = fieldsOf(series, "20261211T140000", userAddresses = me).copy(attendees = listOf(Attendee("jan@example.org", "Jan")))
+        val text = changed(editor.apply(series, "20261211T140000", fields, SeriesScope.ALL, now, berlin, me, organizer))
+        val expected = listOf("ORGANIZER anna@example.org", "ATTENDEE jan@example.org")
+        assertEquals(expected, people(text, 0))
+        assertEquals(expected, people(text, 1), "the override inherited the master's lines and gets copies of the new ones")
+    }
+
+    @Test
+    fun `TN-01 THIS on an override without lines copies the master's lines first, then adds or removes`() {
+        val series = lineless(listOf("ORGANIZER;CN=Anna Muster:mailto:anna@example.org", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:jan@example.org", "ATTENDEE:mailto:hannah@example.org"))
+        val key = "20261218T140000"
+        val read = content(series, key)
+        assertEquals(listOf("jan@example.org", "hannah@example.org"), read.attendees.map { it.key }, "the override shows the master's attendees")
+
+        val added = changed(editor.apply(series, key, fieldsOf(series, key, me).copy(attendees = read.attendees + Attendee("lea@example.org")), SeriesScope.THIS, now, berlin, me, organizer))
+        assertEquals(listOf("ORGANIZER anna@example.org", "ATTENDEE jan@example.org", "ATTENDEE hannah@example.org"), people(added, 0), "the master stays")
+        assertEquals(listOf("ORGANIZER anna@example.org", "ATTENDEE jan@example.org", "ATTENDEE hannah@example.org", "ATTENDEE lea@example.org"), people(added, 1))
+        assertTrue("ATTENDEE;PARTSTAT=ACCEPTED:mailto:jan@example.org" in lines(added), "copied lines keep their parameters")
+
+        val removed = changed(editor.apply(series, key, fieldsOf(series, key, me).copy(attendees = read.attendees.filter { it.key != "jan@example.org" }), SeriesScope.THIS, now, berlin, me, organizer))
+        assertEquals(listOf("ORGANIZER anna@example.org", "ATTENDEE jan@example.org", "ATTENDEE hannah@example.org"), people(removed, 0))
+        assertEquals(listOf("ORGANIZER anna@example.org", "ATTENDEE hannah@example.org"), people(removed, 1))
+    }
+
     @Test
     fun `TN-04 an invitation stays read-only for the form, also for attendee changes`() {
         val fields = fieldsOf(invitation, "20261211T140000", userAddresses = me).copy(attendees = emptyList())

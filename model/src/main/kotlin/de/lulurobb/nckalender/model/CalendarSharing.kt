@@ -1,7 +1,30 @@
 package de.lulurobb.nckalender.model
 
-/** Whom a calendar is shared with (FR-01): a Nextcloud user or a Nextcloud group. */
-enum class ShareeType { USER, GROUP }
+/**
+ * Whom a calendar is shared with (FR-01): a Nextcloud user or a Nextcloud group. [OTHER] is any other kind of share (a team,
+ * an e-mail address, a remote user): listed, but only changeable in the web calendar (S2-5 review m5).
+ */
+enum class ShareeType { USER, GROUP, OTHER }
+
+/**
+ * Share principals as the server compares them (S2-5 review m1): Nextcloud URL-decodes the id like PHP `urldecode`, so `+`,
+ * `%20` and a plain space are the same character.
+ */
+object SharePrincipals {
+    /** [text] with percent escapes decoded and `+` read as a space; unchanged if it is not valid escaping. */
+    fun decode(text: String): String = try {
+        java.net.URLDecoder.decode(text, Charsets.UTF_8)
+    } catch (_: IllegalArgumentException) {
+        text
+    }
+
+    /** True if both name the same principal, whatever escaping was used. */
+    fun same(a: String, b: String): Boolean = decode(a.trimEnd('/')) == decode(b.trimEnd('/'))
+
+    /** A readable name from the principal itself: the decoded id (last segment), without a `mailto:` prefix. */
+    fun nameOf(principal: String): String =
+        decode(principal.trimEnd('/').substringAfterLast('/')).removePrefix("mailto:").ifBlank { principal }
+}
 
 /**
  * One share of an own calendar as the server reports it (FR-02).
@@ -53,8 +76,8 @@ object SubscriptionAddress {
     private val schemeRegex = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$")
 
     /**
-     * `webcal://` and `webcals://` become `https://`, `http://` and `https://` stay, an address without a scheme gets
-     * `https://`. Null for anything else: blank, other schemes, no host, spaces or control characters, user and password
+     * `webcal://` and `webcals://` become `https://`, `https://` stays, an address without a scheme gets `https://`. Null for
+     * anything else: blank, `http://` (product decision S2-5: only encrypted addresses), other schemes, no host, spaces or control characters, user and password
      * in the address (they would be stored and shown in clear), longer than [MAX_LENGTH].
      */
     fun normalize(raw: String): String? {
@@ -64,7 +87,6 @@ object SubscriptionAddress {
         val (scheme, rest) = if (match == null) "https" to text else match.groupValues[1].lowercase() to match.groupValues[2]
         val target = when (scheme) {
             "webcal", "webcals", "https" -> "https"
-            "http" -> "http"
             else -> return null
         }
         val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
@@ -86,13 +108,7 @@ object SubscriptionAddress {
         val normalized = normalize(address) ?: return null
         val rest = normalized.substringAfter("://").substringBefore('?').substringBefore('#')
         val segment = rest.substringAfter('/', "").trimEnd('/').substringAfterLast('/')
-        val decoded = percentDecode(segment).removeSuffix(".ics").removeSuffix(".ICS").replace('_', ' ').trim()
+        val decoded = SharePrincipals.decode(segment).removeSuffix(".ics").removeSuffix(".ICS").replace('_', ' ').trim()
         return decoded.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) } ?: rest.substringBefore('/').substringBefore(':')
-    }
-
-    private fun percentDecode(text: String): String = try {
-        java.net.URLDecoder.decode(text.replace("+", "%2B"), Charsets.UTF_8)
-    } catch (_: IllegalArgumentException) {
-        text
     }
 }

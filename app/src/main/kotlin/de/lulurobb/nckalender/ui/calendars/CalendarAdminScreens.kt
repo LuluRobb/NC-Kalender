@@ -39,7 +39,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
-import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppDialog
@@ -69,6 +68,7 @@ import de.lulurobb.nckalender.ui.drawer.paletteIndexOf
 import de.lulurobb.nckalender.ui.drawer.sameColor
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.settings.SettingsFrame
+import de.lulurobb.nckalender.ui.setup.rememberPermissionActions
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
@@ -97,8 +97,15 @@ fun CalendarSettingsRoute(
     val flow = remember(id) { model.settings(id) }
     // ER-08: the notification switch fills the slot of shared and group calendars unless a caller brings its own.
     // FR-01, FR-02: the entry to "Freigaben" fills the slot of own calendars likewise.
+    val permissions = rememberPermissionActions(onChanged = {})
     val effective = CalendarSettingsSlots(
-        notifications = slots.notifications ?: { ChangeNotificationSwitch(it) { enabled -> model.setNotifyChanges(id, enabled) } },
+        notifications = slots.notifications ?: {
+            ChangeNotificationSwitch(it) { enabled ->
+                model.setNotifyChanges(id, enabled)
+                // Without the notification permission the existing permission flow starts (runtime request, then the settings).
+                if (enabled && !model.notificationsAllowed()) permissions.openNotifications()
+            }
+        },
         shares = slots.shares ?: { SharesEntry(onOpen = { controller.openShares(id) }) },
     )
     val state by flow.collectAsState(initial = model.current(id))
@@ -157,6 +164,13 @@ fun CalendarSettingsScreen(
                     NameField(state, busy, onRename)
                 } else if (state.subscription) {
                     SubscriptionInfo(state)
+                } else if (state.system) {
+                    Text(
+                        stringResource(R.string.calsettings_system),
+                        style = NcTheme.type.bodySmall,
+                        color = colors.label2,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 } else {
                     val owner = state.ownerName?.let { stringResource(R.string.calsettings_shared_by, it) }
                         ?: stringResource(R.string.calsettings_shared)
@@ -196,7 +210,7 @@ fun CalendarSettingsScreen(
                 // Slots of later packages (ER-08 for shared calendars, FR-01 to FR-03 for own ones).
                 if (state.own) {
                     slots.shares?.invoke(this, state)
-                } else if (!state.subscription) {
+                } else if (!state.subscription && !state.system) {
                     slots.notifications?.invoke(this, state)
                 }
             }
@@ -369,12 +383,7 @@ fun NewCalendarScreen(
 fun calendarPromptDialog(prompt: CalendarPrompt, model: CalendarAdminModel): AppDialog = AppDialog { actions ->
     when (prompt) {
         is CalendarPrompt.Failed -> {
-            val (title, text) = when (prompt.result) {
-                CalendarActionResult.OFFLINE -> R.string.calerror_offline_title to R.string.calerror_offline_text
-                CalendarActionResult.NO_PERMISSION -> R.string.calerror_permission_title to R.string.calerror_permission_text
-                CalendarActionResult.NOT_FOUND -> R.string.calerror_not_found_title to R.string.calerror_not_found_text
-                CalendarActionResult.FAILED, CalendarActionResult.DONE -> R.string.calerror_failed_title to R.string.calerror_failed_text
-            }
+            val (title, text) = failureTexts(prompt.result)
             NcDialog(
                 title = stringResource(title),
                 text = stringResource(text),

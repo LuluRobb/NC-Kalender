@@ -31,7 +31,7 @@
 
     <!-- Delete (KA-05, DESIGN 6.3) -->
     <string name="caldelete_title">Kalender löschen?</string>
-    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen der Kalender geteilt ist. Das lässt sich nicht rückgängig machen.</string>
+    <string name="caldelete_text">Alle Termine in „%1$s“ werden gelöscht, auch für alle, mit denen der Kalender geteilt ist. Im Nextcloud-Webkalender lässt er sich eine Zeit lang aus dem Papierkorb wiederherstellen.</string>
     <plurals name="caldelete_pending">
         <item quantity="one">%1$d nicht hochgeladene Änderung geht verloren.</item>
         <item quantity="other">%1$d nicht hochgeladene Änderungen gehen verloren.</item>
@@ -49,6 +49,9 @@
     <string name="calerror_failed_title">Das hat nicht geklappt</string>
     <string name="calerror_failed_text">Der Server hat die Änderung nicht angenommen. Es wurde nichts geändert. Bitte später erneut versuchen.</string>
     <string name="calerror_ok">OK</string>
+    <string name="calerror_busy_title">Sync läuft gerade</string>
+    <string name="calerror_busy_text">Sync läuft gerade - bitte gleich nochmal versuchen.</string>
+    <string name="calsettings_system">Nur lesen. Diesen Kalender verwaltet Nextcloud selbst.</string>
 
     <!-- Snackbars -->
     <string name="msg_calendar_created">Kalender angelegt</string>

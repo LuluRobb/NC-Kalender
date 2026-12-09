@@ -155,8 +155,8 @@ interface DavClient {
 
     /**
      * `MKCOL <subscriptionHref>` (FR-05) with `resourcetype` `d:collection` + `cs:subscribed`, `d:displayname`,
-     * `ic:calendar-color` (see [DavRequests.colorValue]), `oc:calendar-enabled` 1 and `cs:source` (`d:href` with
-     * [source] as given). The href rules of [createCalendar] apply. 2xx [MkcalendarOutcome.Created]; 405 and 409
+     * `ic:calendar-color` (see [DavRequests.colorValue]), `oc:calendar-enabled` 1, `cs:source` (`d:href` with
+     * [source] as given) and `cs:subscribed-strip-alarms` 1. The href rules of [createCalendar] apply. 2xx [MkcalendarOutcome.Created]; 405 and 409
      * [MkcalendarOutcome.NameTaken]; 403 `Forbidden` (also the server's limit of calendars plus subscriptions), 429
      * `Throttled` (creation rate limit). Removing a subscription is [deleteCalendar].
      */

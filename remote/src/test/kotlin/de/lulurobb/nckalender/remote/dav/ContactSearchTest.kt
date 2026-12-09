@@ -119,6 +119,14 @@ class ContactSearchTest {
     }
 
     @Test
+    fun `TN-01 vCard values - a colon in a quoted parameter and an escaped backslash before n`() {
+        val card = listOf(
+            "BEGIN:VCARD", "VERSION:4.0", "FN:Back\\\\nslash", "EMAIL;PID=\"1:x\";TYPE=work:lea@example.org", "END:VCARD",
+        ).joinToString("\r\n")
+        assertEquals(listOf(DirectoryEntry("lea@example.org", "Back\\nslash")), VCardFields.entries(card))
+    }
+
+    @Test
     fun `TN-01 failures are classified, nothing is asked for a blank query or a dot segment`() = runBlocking {
         TestServer().use { server ->
             server.enqueue(403)

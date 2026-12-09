@@ -88,7 +88,7 @@ fun FormRoute(
             texts = texts,
             today = today(),
             actions = actions,
-            attendeeField = { AttendeeField(attendees, attendeeActions) },
+            attendeeField = if (state.attendeesOffered) ({ AttendeeField(attendees, attendeeActions) }) else null,
         )
         // TN-01: the dialog "Teilnehmer hinzufügen" lies over the form (DESIGN 6.8).
         if (attendees.pickerOpen) AttendeePickerScreen(attendees, attendeeActions)

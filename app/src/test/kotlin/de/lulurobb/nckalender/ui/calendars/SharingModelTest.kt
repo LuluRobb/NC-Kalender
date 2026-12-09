@@ -158,6 +158,7 @@ class SharingModelTest {
     @Test
     fun `FR-01 picking a hit shares read only, closes the search and says Mit Anna Muster geteilt`() = withEnv { e ->
         e.controller.openShares(own)
+        e.shares.load(own)
         e.controller.openShareSearch(own)
 
         e.shares.pick(own, anna)
@@ -170,6 +171,7 @@ class SharingModelTest {
     @Test
     fun `FR-01 a share the server skipped says konnte nicht geteilt werden and keeps the search open`() = withEnv { e ->
         e.controller.openShares(own)
+        e.shares.load(own)
         e.controller.openShareSearch(own)
         e.platform.unknownSharees += hannah.principal
 
@@ -178,6 +180,72 @@ class SharingModelTest {
         assertEquals(UiMessage.ShareNotApplied("Clara Test"), e.controller.messages.message.value)
         assertEquals(InAppScreen.ShareSearch(own), e.controller.state.value.stack.last())
         assertTrue(e.shares.state(own).value.shares!!.isEmpty())
+    }
+
+    // ---- review S2-5 ----
+
+    @Test
+    fun `S2-5 M1 nothing is shared before the list is known or for someone who already has a share`() = withEnv { e ->
+        e.shares.pick(own, anna)
+        assertTrue(e.platform.calendarActions.isEmpty(), "list not read yet")
+
+        e.platform.sharesByCalendar[own] = listOf(CalendarShare("principal:principals/users/anna", "Anna Muster", ShareeType.USER, readWrite = true))
+        e.shares.load(own)
+        e.shares.pick(own, anna.copy(principal = "principal:principals/users/anna/"))
+        assertTrue(e.platform.calendarActions.none { it.startsWith("share:") })
+        assertEquals(listOf(true), e.shares.state(own).value.shares!!.map { it.readWrite })
+    }
+
+    @Test
+    fun `S2-5 M1 m1 search hits are compared like the server does, plus and %20 are the same group`() = withEnv { e ->
+        val group = CalendarShare("principal:principals/groups/Familie%20M", "Familie M", ShareeType.GROUP, readWrite = false)
+        e.platform.sharesByCalendar[own] = listOf(group)
+        e.platform.shareeDirectory = listOf(ShareeCandidate("principal:principals/groups/Familie+M", "Familie M", ShareeType.GROUP))
+        e.shares.load(own)
+
+        e.shares.onQuery(own, "Fam")
+        advanceTimeBy(150)
+
+        assertTrue(e.shares.search.value.candidates.isEmpty())
+        assertEquals("Fam", e.shares.search.value.searchedTerm)
+    }
+
+    @Test
+    fun `S2-5 m5 another kind of share is listed but cannot be changed here`() = withEnv { e ->
+        val team = CalendarShare("principal:principals/circles/x", "Vorstand", ShareeType.OTHER, readWrite = false)
+        e.platform.sharesByCalendar[own] = listOf(team)
+        e.shares.load(own)
+
+        e.shares.setAccess(own, team, readWrite = true)
+        e.shares.remove(own, team)
+
+        assertTrue(e.platform.calendarActions.none { it.startsWith("access:") || it.startsWith("unshare:") })
+        assertEquals(listOf(team), e.shares.state(own).value.shares, "it counts for the list, so the empty text does not show")
+    }
+
+    @Test
+    fun `S2-3 S2-5 m4 an own calendar without write rights is a system calendar without management`() = withEnv { e ->
+        e.platform.calendars.value += testCalendar(8, "Geburtstage", readOnly = true)
+        val state = e.admin.current(CalendarId(8))!!
+        assertFalse(state.own)
+        assertTrue(state.system)
+        e.admin.rename(CalendarId(8), "X")
+        e.admin.requestDelete(CalendarId(8))
+        assertTrue(e.platform.calendarActions.isEmpty())
+        assertTrue(e.prompts.isEmpty())
+        assertEquals(de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION), e.platform.calendarShares(CalendarId(8)))
+    }
+
+    @Test
+    fun `S2-5 m2 a subscription shows when it was last updated and whether the server serves it now`() = withEnv { e ->
+        val at = java.time.Instant.parse("2026-12-09T13:05:00Z")
+        e.platform.calendars.value = e.platform.calendars.value.map {
+            if (it.id == sub) it.copy(lastSyncedAt = at, syncEnabled = false) else it
+        }
+        val state = e.admin.current(sub)!!
+        assertEquals(at, state.lastUpdated)
+        assertTrue(state.cacheUnavailable)
+        assertFalse(e.admin.current(own)!!.cacheUnavailable)
     }
 
     // ---- subscriptions (FR-04, FR-05) ----

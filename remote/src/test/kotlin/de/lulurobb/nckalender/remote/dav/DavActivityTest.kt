@@ -59,13 +59,13 @@ class DavActivityTest {
 
             assertEquals(2, list.size)
             val foreign = list[0]
-            assertEquals(false, foreign.byOwner)
+            assertEquals(false, foreign.byOwner(null))
             assertEquals("anna", foreign.actorId)
             assertEquals("Name von anna", foreign.actorName)
             assertEquals("uid-1", foreign.eventUid)
             assertEquals("Elternabend", foreign.eventName)
             assertEquals(java.time.Instant.parse("2026-12-09T10:15:00Z").toEpochMilli(), foreign.atMillis)
-            assertEquals(true, list[1].byOwner)
+            assertEquals(true, list[1].byOwner(null))
             assertEquals(java.time.Instant.parse("2026-12-09T08:00:00Z").toEpochMilli(), list[1].atMillis)
             assertTrue("anna" !in foreign.toString() && "Elternabend" !in foreign.toString(), "no names in toString (SE-02)")
         }
@@ -83,9 +83,31 @@ class DavActivityTest {
             val list = davClient(server).calendarActivity(10).okValue()
 
             assertEquals(1, list.size)
-            assertNull(list[0].byOwner)
+            assertNull(list[0].byOwner(null))
             assertNull(list[0].eventUid)
             assertNull(list[0].atMillis)
+        }
+    }
+
+    @Test
+    fun `own is told by the account user id, the stream owner or a self subject, and the calendar parameter is read`() = runBlocking {
+        TestServer().use { server ->
+            val selfEntry = entry(3, "x", "y", "uid-3", "T").replace("\"subject\":\"x\"", "\"subject\":\"x\",\"subject_id\":\"object_update_event_self\"")
+            server.enqueue(
+                200,
+                envelope(entry(1, "alice-id", "other-stream", "uid-1", "A"), entry(2, "anna", "alice-id", "uid-2", "B"), selfEntry),
+                "Content-Type" to "application/json",
+            )
+
+            val list = davClient(server).calendarActivity(50).okValue()
+
+            assertEquals(true, list[0].byOwner("alice-id"), "actor is the account user id")
+            assertEquals(false, list[0].byOwner(null), "without the id the stream owner differs from the actor")
+            assertEquals(false, list[1].byOwner("alice-id"), "anna is foreign")
+            assertEquals(true, list[1].byOwner("anna"), "the account's id wins over the stream owner")
+            assertEquals(true, list[2].byOwner(null), "a _self subject is own")
+            assertEquals("Familie", list[0].calendarName)
+            assertEquals("5", list[0].calendarId)
         }
     }
 

@@ -78,15 +78,51 @@ class ChangeNotificationModelTest {
         assertEquals("Anna hat \u201eElternabend\u201c ge\u00e4ndert - Fr., 11. Dez., ganzt\u00e4gig", formatter.text(notice(time = allDay), today, zone))
     }
 
+    private fun group(n: Int, calendar: Long = 1) = groupByCalendar((1..n).map { notice(uid = "e$it", calendar = calendar) }).single()
+
+    private val tagOf = { n: ChangeNotice -> "t-${n.uid}" }
+
     @Test
-    fun `a summary is added above three notifications of one calendar and groups are per calendar`() {
-        val groups = groupByCalendar(
-            (1..4).map { notice(uid = "a$it", calendar = 1) } + (1..3).map { notice(uid = "b$it", calendar = 2) },
-        )
+    fun `groups are per calendar`() {
+        val groups = groupByCalendar((1..4).map { notice(uid = "a$it", calendar = 1) } + (1..3).map { notice(uid = "b$it", calendar = 2) })
         assertEquals(listOf(1L, 2L), groups.map { it.calendarId })
         assertEquals(listOf(4, 3), groups.map { it.notices.size })
-        assertTrue(groups[0].needsSummary)
-        assertFalse(groups[1].needsSummary)
+    }
+
+    @Test
+    fun `up to three changes are single notifications, a summary comes above three`() {
+        val three = planGroup(group(3), 0, emptySet(), tagOf)
+        assertTrue(three.postIndividually)
+        assertFalse(three.summary)
+        val four = planGroup(group(4), 0, emptySet(), tagOf)
+        assertTrue(four.postIndividually)
+        assertTrue(four.summary)
+        assertEquals(4, four.total)
+    }
+
+    @Test
+    fun `a large delta of more than five shows only the summary and takes the active ones into it`() {
+        val five = planGroup(group(5), 0, emptySet(), tagOf)
+        assertTrue(five.postIndividually)
+        val large = planGroup(group(40), 0, setOf("t-old1", "t-old2"), tagOf)
+        assertFalse(large.postIndividually)
+        assertTrue(large.summary)
+        assertEquals(setOf("t-old1", "t-old2"), large.cancel)
+        assertEquals(42, large.total)
+        assertEquals(42, large.collapsed)
+    }
+
+    @Test
+    fun `a later small run updates the count of the summary and the same event does not count twice`() {
+        val next = planGroup(group(2), 42, emptySet(), tagOf)
+        assertTrue(next.postIndividually)
+        assertTrue(next.summary)
+        assertEquals(44, next.total)
+        assertEquals(42, next.collapsed)
+        // e1 is on screen already and comes again: it replaces itself.
+        val again = planGroup(group(2), 0, setOf("t-e1"), tagOf)
+        assertEquals(2, again.total)
+        assertFalse(again.summary)
     }
 
     @Test

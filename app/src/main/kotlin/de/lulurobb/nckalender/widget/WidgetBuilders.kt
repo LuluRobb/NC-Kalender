@@ -12,6 +12,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import de.lulurobb.nckalender.ui.common.AppLocale
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -77,7 +78,7 @@ object WeekWidgetBuilder {
         locale: Locale,
         texts: WidgetTexts,
     ): WeekWidgetModel {
-        val labelFormat = DateTimeFormatter.ofPattern("EEE d. MMM", locale)
+        val labelFormat = DateTimeFormatter.ofPattern(if (locale.language == "en") "EEE MMM d" else "EEE d. MMM", locale)
         val days = (0 until 7).map { offset ->
             val day = firstDay(today, weekStart).plusDays(offset.toLong())
             val rows = AgendaBuilder.build(day, occurrences, now, zone).items.filterIsInstance<AgendaItem.Row>().map { it.row }
@@ -96,8 +97,8 @@ object WeekWidgetBuilder {
         AgendaTime.AllDay -> texts.allDay
         is AgendaTime.Range -> clock(time.start)
         is AgendaTime.StartOnly -> clock(time.start)
-        is AgendaTime.EndOnly -> String.format(texts.untilFormat, if (time.endsAtMidnight) "24:00" else clock(time.end))
+        is AgendaTime.EndOnly -> String.format(texts.untilFormat, clock(time.end, time.endsAtMidnight))
     }
 
-    private fun clock(time: LocalTime): String = "%02d:%02d".format(time.hour, time.minute)
+    private fun clock(time: LocalTime, midnightIsEnd: Boolean = false): String = AppLocale.clock(time, midnightIsEnd)
 }

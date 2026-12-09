@@ -126,7 +126,7 @@ private fun updateSummary(state: SettingsState): String = when (val update = sta
     else -> stringResource(R.string.settings_value_installed_version, state.versionName)
 }
 
-/** Darstellung (DA-02): the choice System, Hell or Dunkel. The language hint is stage 2 and left out. */
+/** Darstellung (DA-02): the choice System, Hell or Dunkel, and the language hint that opens the system language screen (DA-04, DESIGN 6.7). */
 @Composable
 fun AppearanceScreen(
     themeMode: ThemeMode,
@@ -134,6 +134,7 @@ fun AppearanceScreen(
     onBack: () -> Unit,
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
+    onOpenLanguage: () -> Unit = {},
 ) {
     SettingsScrollPage(settingsPageTitle(SettingsPage.APPEARANCE), onBack, bottomBarHeight, modifier) {
         ChipField(
@@ -143,6 +144,9 @@ fun AppearanceScreen(
             text = { themeText(it) },
             onSelect = onThemeMode,
         )
+        NcGroup(Modifier.padding(top = 16.dp)) {
+            NcSettingsRow(NcIcons.External, stringResource(R.string.settings_row_language), stringResource(R.string.settings_value_language), onOpenLanguage)
+        }
     }
 }
 

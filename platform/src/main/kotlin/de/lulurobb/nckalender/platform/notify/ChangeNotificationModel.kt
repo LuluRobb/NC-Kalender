@@ -7,14 +7,41 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-/** The notices of one calendar in one delivery (ER-08): shown one per event, with a summary when there are more than [SUMMARY_FROM]. */
+/**
+ * The notices of one calendar in one delivery (ER-08): shown one per event, with a summary when more than [SUMMARY_FROM] are
+ * active, and only one summary "N Änderungen in <Kalender>" when the run brought more than [COLLAPSE_ABOVE].
+ */
 internal class ChangeGroup(val calendarId: Long, val calendarName: String, val notices: List<ChangeNotice>) {
-    val needsSummary: Boolean get() = notices.size > SUMMARY_FROM
+    val collapsed: Boolean get() = notices.size > COLLAPSE_ABOVE
 
     companion object {
         /** A summary is added above this many notifications of one calendar (DESIGN 6.12). */
         const val SUMMARY_FROM = 3
+
+        /** A run with more changes than this in one calendar shows only the summary. */
+        const val COLLAPSE_ABOVE = 5
     }
+}
+
+/**
+ * What to do for one calendar after a run: cancel [cancel] (tags of single notifications that go into the summary), post the
+ * single notifications or not, and the summary with [total] changes ([collapsed] of them only inside the summary).
+ */
+internal class GroupPlan(val cancel: Set<String>, val postIndividually: Boolean, val collapsed: Int, val total: Int, val summary: Boolean)
+
+/**
+ * The plan for [group] given what is on screen: [previousCollapsed] changes held only by the summary, and the tags of the active
+ * single notifications. The count of the summary so reflects the active notifications of the calendar, and a later small run
+ * updates it.
+ */
+internal fun planGroup(group: ChangeGroup, previousCollapsed: Int, activeTags: Set<String>, tagOf: (ChangeNotice) -> String): GroupPlan {
+    if (group.collapsed) {
+        val collapsed = previousCollapsed + activeTags.size + group.notices.size
+        return GroupPlan(activeTags, false, collapsed, collapsed, true)
+    }
+    val after = activeTags + group.notices.map(tagOf)
+    val total = previousCollapsed + after.size
+    return GroupPlan(emptySet(), true, previousCollapsed, total, previousCollapsed > 0 || total > ChangeGroup.SUMMARY_FROM)
 }
 
 /** Groups [notices] per calendar, in the order of first appearance. */

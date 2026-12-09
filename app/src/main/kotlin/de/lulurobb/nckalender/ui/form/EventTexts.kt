@@ -11,12 +11,12 @@ import androidx.compose.ui.platform.LocalContext
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.KeptTrigger
 import de.lulurobb.nckalender.model.event.ReminderSpec
+import de.lulurobb.nckalender.ui.common.AppLocale
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Where the texts of the event screens come from. The composables use [ResourceTextSource]; the unit tests read the
@@ -98,11 +98,7 @@ class DateTexts(private val source: TextSource) {
     fun numericDate(date: LocalDate): String =
         source.string(R.string.event_date_numeric, date.dayOfMonth, monthShort(date.monthValue), date.year)
 
-    fun clock(time: LocalTime): String = CLOCK.format(time)
-
-    private companion object {
-        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-    }
+    fun clock(time: LocalTime): String = AppLocale.clock(time)
 }
 
 /**
@@ -138,9 +134,10 @@ class ReminderTexts(private val source: TextSource, private val dates: DateTexts
         }
     }
 
-    /** "9 Uhr" or "9:30 Uhr". */
+    /** "9 Uhr" or "9:30 Uhr"; in English the clock text of the device ("9:00 AM" or "09:00"). */
     private fun clockWords(time: LocalTime): String =
-        if (time.minute == 0) source.string(R.string.rem_clock_hour, time.hour) else source.string(R.string.rem_clock_minute, time.hour, time.minute)
+        if (AppLocale.isEnglish) AppLocale.clock(time)
+        else if (time.minute == 0) source.string(R.string.rem_clock_hour, time.hour) else source.string(R.string.rem_clock_minute, time.hour, time.minute)
 
     /** The description of an alarm the form cannot edit; "Benutzerdefinierte Erinnerung" if its trigger is not known. */
     private fun kept(trigger: KeptTrigger?): String = when (trigger) {

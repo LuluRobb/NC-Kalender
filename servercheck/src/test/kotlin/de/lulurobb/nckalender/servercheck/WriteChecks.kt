@@ -578,6 +578,21 @@ class WriteChecks {
         add("Eigene Eintraege unter den letzten 20: ${entries.size}")
         add("Autor des neuesten eigenen: " + aliasOf(authors.firstOrNull()))
         add("Eintrag von user2 (Schreiben im geteilten Kalender) vorhanden: " + authors.any { it == s2().userId })
+        // ER-09 needs more than one signal: the raw fields that tell "own" (all values are keys or flags, no names or titles).
+        fun field(entry: String, name: String) = Regex("\"$name\"\\s*:\\s*\"([^\"]*)\"").find(entry)?.groupValues?.get(1)
+        val ownSignals = entries.map { e ->
+            val user = field(e, "user")
+            val affected = field(e, "affecteduser")
+            "user==affecteduser: ${user != null && user == affected}, user==Konto-Kennung: ${user == s1().userId || user == s2().userId}, " +
+                "subject_id: ${field(e, "subject_id") ?: "fehlt"}"
+        }
+        add("Eigen-Signale je Eintrag (user/affecteduser/Konto-Kennung/subject_id): " + ownSignals.distinct().joinToString(" | "))
+        add("subject_id kommt vor (Endung _self fuer eigene Aktionen): " + entries.any { it.contains("\"subject_id\"") })
+        add("Rich-Parameter vorhanden: actor=" + entries.any { it.contains("\"actor\"") } + ", event=" + entries.any { it.contains("\"event\"") } +
+            ", object=" + entries.any { it.contains("\"object\"") } + ", calendar=" + entries.any { it.contains("\"calendar\"") })
+        add("calendar-Parameter Felder: uri=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"uri\"").containsMatchIn(it) } +
+            ", id=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"id\"").containsMatchIn(it) } +
+            ", name=" + entries.any { Regex("\"calendar\"\\s*:\\s*\\{[^}]*\"name\"").containsMatchIn(it) })
         expect(authors.any { it == s1().userId || it == s2().userId }, "Autoren der Eintraege sind weder user1 noch user2")
     }
 

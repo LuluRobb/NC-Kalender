@@ -80,6 +80,7 @@ class SubscriptionServiceTest {
 
             val before = s.server.callCount("createSubscription")
             assertEquals(CalendarActionResult.FAILED, a.service.add("ftp://ics.example.org/f.ics", "Ferien", 0))
+            assertEquals(CalendarActionResult.FAILED, a.service.add("http://ics.example.org/f.ics", "Ferien", 0))
             assertEquals(CalendarActionResult.FAILED, a.service.add("https://ics.example.org/f.ics", "  ", 0))
             assertEquals(before, s.server.callCount("createSubscription"))
 
@@ -127,7 +128,9 @@ class SubscriptionServiceTest {
     fun `FR-05 address normalisation and suggested names`() {
         assertEquals("https://ics.example.org/a.ics", SubscriptionAddress.normalize("webcal://ics.example.org/a.ics"))
         assertEquals("https://ics.example.org/a.ics", SubscriptionAddress.normalize("WEBCALS://ics.example.org/a.ics"))
-        assertEquals("http://ics.example.org:8080/a", SubscriptionAddress.normalize("http://ics.example.org:8080/a"))
+        assertEquals("https://ics.example.org:8080/a", SubscriptionAddress.normalize("https://ics.example.org:8080/a"))
+        assertNull(SubscriptionAddress.normalize("http://ics.example.org/a.ics"), "product decision: plain http is refused")
+        assertNull(SubscriptionAddress.normalize("HTTP://ics.example.org/a.ics"))
         assertEquals("https://ics.example.org/a?x=1", SubscriptionAddress.normalize("ics.example.org/a?x=1"))
         assertEquals("https://localhost:8443/a.ics", SubscriptionAddress.normalize("webcal://localhost:8443/a.ics"))
         for (bad in listOf("", "  ", "ftp://ics.example.org/a", "https://", "https://user:pw@ics.example.org/a", "https://ics.example.org/a b",
@@ -136,6 +139,7 @@ class SubscriptionServiceTest {
         }
         assertEquals("Ferien Niedersachsen", SubscriptionAddress.suggestedName("webcal://ics.example.org/cal/Ferien_Niedersachsen.ics"))
         assertEquals("Feiertage 2027", SubscriptionAddress.suggestedName("https://ics.example.org/Feiertage%202027.ics?token=1"))
+        assertEquals("Feiertage 2027", SubscriptionAddress.suggestedName("https://ics.example.org/Feiertage+2027.ics"))
         assertEquals("ics.example.org", SubscriptionAddress.suggestedName("https://ics.example.org/"))
         assertNull(SubscriptionAddress.suggestedName("nope://ics.example.org/x"))
     }

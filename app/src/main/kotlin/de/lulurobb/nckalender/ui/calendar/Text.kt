@@ -1,9 +1,9 @@
 package de.lulurobb.nckalender.ui.calendar
 
-import java.util.Locale
+import de.lulurobb.nckalender.ui.common.AppLocale
 
 /**
- * Fills the placeholders of a string resource with the numbers and texts of the calendar views: always with the German locale
- * (DA-03, the app is German only), so the output does not depend on the device language (digits, separators).
+ * Fills the placeholders of a string resource with the numbers and texts of the calendar views: with the app locale (German or
+ * English, DA-04) and Latin digits, see [AppLocale].
  */
-internal fun String.formatDe(vararg args: Any?): String = String.format(Locale.GERMAN, this, *args)
+internal fun String.formatDe(vararg args: Any?): String = String.format(AppLocale.current(), this, *args)

@@ -5,11 +5,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.TimeSource
+import de.lulurobb.nckalender.ui.common.AppLocale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * A point in time as the settings pages say it: "Heute, 10:00 Uhr", "Gestern, 09:15 Uhr" or the date (SY-10, UP-01).
@@ -33,15 +33,13 @@ fun dayTimeOf(instant: Instant, time: TimeSource): DayTime {
     }
 }
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
-private val dateFormat = DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.GERMAN)
-private val longDateFormat = DateTimeFormatter.ofPattern("d. MMM yyyy", Locale.GERMAN)
+internal fun formatClock(time: LocalTime): String = AppLocale.clock(time)
 
-internal fun formatClock(time: LocalTime): String = timeFormat.format(time)
+internal fun formatShortDate(date: LocalDate): String =
+    DateTimeFormatter.ofPattern(AppLocale.shortDatePattern(), AppLocale.current()).format(date)
 
-internal fun formatShortDate(date: LocalDate): String = dateFormat.format(date)
-
-internal fun formatLongDate(date: LocalDate): String = longDateFormat.format(date)
+internal fun formatLongDate(date: LocalDate): String =
+    DateTimeFormatter.ofPattern(AppLocale.longDatePattern(), AppLocale.current()).format(date)
 
 /**
  * The clock the settings pages use to say "Heute" and "Gestern". The pages keep the instant in their state and compute

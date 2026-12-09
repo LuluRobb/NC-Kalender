@@ -117,6 +117,9 @@ class DrawerModel(private val platform: AppPlatform, scope: CoroutineScope) {
     /** The bell of a shared or group calendar (ER-08): [enabled] true switches the change notifications on. */
     fun setNotify(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
 
+    /** True if the system lets the app show notifications; the bell then needs no permission flow (ER-07, ER-08). */
+    fun notificationsAllowed(): Boolean = platform.permissions.value.notificationsAllowed
+
     /** A colour of the colour sheet (KA-03); applies on this device only. */
     fun setColor(id: CalendarId, color: Int) = platform.setCalendarColor(id, color)
 

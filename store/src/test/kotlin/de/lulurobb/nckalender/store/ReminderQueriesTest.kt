@@ -20,6 +20,21 @@ class ReminderQueriesTest {
     }
 
     @Test
+    fun `ER-12 reminders of subscription events are never due`() = withDb { t ->
+        val sub = t.db.addCalendar(href = "/cal/sub/", canModify = false)
+        t.db.calendarQueries.upsertCalendar(
+            href = "/cal/sub/", displayName = "Ferien", serverColor = null, sortOrder = 0, kind = "SUBSCRIPTION", shareKind = "NONE",
+            ownerDisplayName = null, canCreate = false, canModify = false, canDelete = false, components = "VEVENT", syncEnabled = true,
+        )
+        val obj = t.db.addObject(sub, href = "/cal/sub/1.ics", uid = "ferien")
+        t.db.addReminder(obj, triggerUtc = now - 1_000, occurrenceStartUtc = now + HOUR, occurrenceEndUtc = now + 2 * HOUR, plannedAt = 0)
+        t.db.addReminder(obj, triggerUtc = now + 10 * HOUR, occurrenceStartUtc = now + 11 * HOUR, occurrenceEndUtc = now + 12 * HOUR, plannedAt = 0)
+
+        assertNull(t.nextTrigger())
+        assertEquals(emptyList(), t.due())
+    }
+
+    @Test
     fun `upsert with an unchanged trigger keeps planned_at and refreshes the occurrence times`() = withDb { t ->
         val cal = t.db.addCalendar()
         val obj = t.db.addObject(cal)

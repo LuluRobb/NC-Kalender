@@ -50,6 +50,7 @@ internal object SharingScenarios {
 
     private val ben = CalendarShare("principal:principals/users/ben", "Ben Beispiel", ShareeType.USER, readWrite = true)
     private val family = CalendarShare("principal:principals/groups/familie", "Familie", ShareeType.GROUP, readWrite = false)
+    private val team = CalendarShare("principal:principals/circles/abc", "Vorstand", ShareeType.OTHER, readWrite = false)
     private val people = listOf(
         ShareeCandidate("principal:principals/users/anna", "Anna Muster", ShareeType.USER, "anna@example.org"),
         ShareeCandidate("principal:principals/users/hannah", "Hannah Test", ShareeType.USER, null),
@@ -62,11 +63,18 @@ internal object SharingScenarios {
         colorOverride = null, kind = CalendarKind.SUBSCRIPTION, shareKind = ShareKind.NONE, ownerName = null,
         rights = CalendarRights(canCreate = false, canModify = false, canDelete = false), components = setOf(ComponentType.VEVENT),
         hidden = false, order = 7, isServerDefault = false, subscriptionSource = "https://ics.example.org/ferien/niedersachsen.ics",
+        lastSyncedAt = java.time.Instant.parse("2026-12-09T13:05:00Z"),
+    )
+
+    /** The contact birthdays: an own calendar without write rights (S2-3 review). */
+    val birthdays = holidays.copy(
+        id = CalendarId(8), displayName = "Geburtstage von Kontakten", kind = CalendarKind.OWN, subscriptionSource = null,
+        lastSyncedAt = null, order = 8,
     )
 
     val all: List<Scenario> = listOf(
-        Scenario("shares-list", "Teilen und Abonnements", "Freigaben: Nutzer mit Lesen und Schreiben, Gruppe nur lesen") {
-            SharingHost(prepare = { sharesByCalendar[CalendarId(1)] = listOf(ben, family) }) { _, _ -> openShares(CalendarId(1)) }
+        Scenario("shares-list", "Teilen und Abonnements", "Freigaben: Nutzer mit Lesen und Schreiben, Gruppe nur lesen, Team (nur im Webkalender)") {
+            SharingHost(prepare = { sharesByCalendar[CalendarId(1)] = listOf(ben, family, team) }) { _, _ -> openShares(CalendarId(1)) }
         },
         Scenario("shares-empty", "Teilen und Abonnements", "Freigaben: noch mit niemandem geteilt") {
             SharingHost { _, _ -> openShares(CalendarId(1)) }
@@ -96,6 +104,14 @@ internal object SharingScenarios {
         },
         Scenario("subscription-settings", "Teilen und Abonnements", "Kalender-Einstellungen eines Abonnements") {
             SharingHost { _, _ -> openCalendarSettings(holidays.id) }
+        },
+        Scenario("subscription-settings-unavailable", "Teilen und Abonnements", "Abonnement: Server liefert die Termine gerade nicht") {
+            SharingHost(prepare = { calendars.value = calendars.value.map { if (it.id == holidays.id) it.copy(syncEnabled = false) else it } }) { _, _ ->
+                openCalendarSettings(holidays.id)
+            }
+        },
+        Scenario("calendar-settings-system", "Teilen und Abonnements", "Kalender-Einstellungen: Geburtstage (eigener Kalender nur lesen)") {
+            SharingHost { _, _ -> openCalendarSettings(birthdays.id) }
         },
         Scenario("subscription-remove-confirm", "Teilen und Abonnements", "Abonnement entfernen?") {
             SharingHost { _, admin ->
@@ -140,7 +156,7 @@ private fun SharingHost(prepare: FakeAppPlatform.() -> Unit = {}, start: AppCont
     val parts = remember {
         val platform = FakeAppPlatform().apply {
             account.value = FakeData.account
-            calendars.value = FakeData.calendarInfos + SharingScenarios.holidays
+            calendars.value = FakeData.calendarInfos + SharingScenarios.holidays + SharingScenarios.birthdays
             prepare()
         }
         val controller = AppController(platform, scope)

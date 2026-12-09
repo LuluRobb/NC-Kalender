@@ -38,7 +38,7 @@ class CalendarSharingServiceTest {
     }
 
     @Test
-    fun `FR-02 the shares of an own calendar come from oc invite, other kinds than users and groups are left out`() = runTest {
+    fun `FR-02 the shares of an own calendar come from oc invite, other kinds are listed as OTHER`() = runTest {
         withSync { s ->
             s.run()
             s.server.sharesOf[s.work.href] = linkedMapOf(
@@ -51,7 +51,11 @@ class CalendarSharingServiceTest {
 
             assertEquals(CalendarActionResult.DONE, result.result)
             assertEquals(
-                listOf(CalendarShare(bob, "Ben Beispiel", ShareeType.USER, true), CalendarShare(family, "Familie M", ShareeType.GROUP, false)),
+                listOf(
+                    CalendarShare(bob, "Ben Beispiel", ShareeType.USER, true),
+                    CalendarShare(family, "Familie M", ShareeType.GROUP, false),
+                    CalendarShare("principal:principals/circles/x", "Team", ShareeType.OTHER, false),
+                ),
                 result.shares,
             )
             assertFalse(result.notApplied)
@@ -139,7 +143,7 @@ class CalendarSharingServiceTest {
             assertTrue(removed.shares.isEmpty())
             assertFalse(removed.notApplied)
             assertTrue("shareBody:|$bob" in s.server.calls)
-            assertEquals(3, s.server.callCount("shares"))
+            assertEquals(4, s.server.callCount("shares"), "share reads first (M1), then once after every change")
         }
     }
 
@@ -163,18 +167,56 @@ class CalendarSharingServiceTest {
             val service = s.sharing()
             s.server.failOn("updateShares", RemoteFailure.Forbidden)
             assertEquals(CalendarActionResult.NO_PERMISSION, service.share(s.calendarId(), ShareeCandidate(bob, "Ben", ShareeType.USER)).result)
-            assertEquals(0, s.server.callCount("shares"))
+            assertEquals(1, s.server.callCount("shares"), "only the read before the change")
 
             s.server.failOn("shares", RemoteFailure.ServerError(500))
             assertEquals(CalendarActionResult.FAILED, service.share(s.calendarId(), ShareeCandidate(bob, "Ben", ShareeType.USER)).result)
+            assertEquals(1, s.server.callCount("updateShares"), "a failed first read sends nothing")
+
+            s.server.failOn("shares:${s.work.href}", RemoteFailure.ServerError(500))
+            assertEquals(CalendarActionResult.FAILED, service.setAccess(s.calendarId(), bob, readWrite = true).result)
         }
     }
 
     @Test
-    fun `principals compare whatever escaping the server used, names fall back to the decoded id`() {
+    fun `S2-5 m1 principals compare like the server decodes them, plus and %20 are a space`() {
         assertTrue(CalendarSharingService.samePrincipal(family, "principal:principals/groups/Familie M"))
-        assertTrue(CalendarSharingService.samePrincipal("principal:principals/users/a+b", "principal:principals/users/a%2Bb"))
+        assertTrue(CalendarSharingService.samePrincipal(family, "principal:principals/groups/Familie+M"))
+        assertTrue(CalendarSharingService.samePrincipal("principal:principals/users/a%2Bb", "principal:principals/users/a%2bb"))
+        assertFalse(CalendarSharingService.samePrincipal("principal:principals/users/a+b", "principal:principals/users/a%2Bb"))
         assertFalse(CalendarSharingService.samePrincipal(bob, family))
         assertEquals("Familie M", CalendarSharingService.nameOf(family))
+        assertEquals("Familie M", CalendarSharingService.nameOf("principal:principals/groups/Familie+M"))
+        assertEquals("ben@example.org", CalendarSharingService.nameOf("mailto:ben@example.org"))
+    }
+
+    @Test
+    fun `S2-5 M1 sharing someone who already has a share sends nothing and keeps read and write`() = runTest {
+        withSync { s ->
+            s.run()
+            s.people()
+            s.server.sharesOf[s.work.href] = linkedMapOf(family to RemoteShare("principal:principals/groups/Familie M", "Familie M", readWrite = true))
+
+            val result = s.sharing().share(s.calendarId(), ShareeCandidate(family, "Familie M", ShareeType.GROUP))
+
+            assertEquals(CalendarActionResult.DONE, result.result)
+            assertFalse(result.notApplied)
+            assertEquals(listOf(true), result.shares.map { it.readWrite })
+            assertEquals(0, s.server.callCount("updateShares"), "no second set that would downgrade to read only")
+            assertEquals(1, s.server.callCount("shares"))
+        }
+    }
+
+    @Test
+    fun `S2-3 S2-5 m4 an own calendar without write rights (birthdays) cannot be shared`() = runTest {
+        withSync { s ->
+            val birthdays = s.server.calendar("contact_birthdays", "Geburtstage")
+            birthdays.rights = de.lulurobb.nckalender.remote.dav.RemoteRights.NONE
+            s.run()
+            val before = s.server.calls.size
+
+            assertEquals(CalendarActionResult.NO_PERMISSION, s.sharing().shares(s.calendarId(birthdays)).result)
+            assertEquals(before, s.server.calls.size)
+        }
     }
 }

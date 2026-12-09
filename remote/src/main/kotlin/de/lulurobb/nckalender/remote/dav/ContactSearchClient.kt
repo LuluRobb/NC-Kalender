@@ -134,7 +134,7 @@ internal object VCardFields {
         var name: String? = null
         val mails = ArrayList<String>()
         for (line in lines) {
-            val colon = line.indexOf(':')
+            val colon = valueStart(line)
             if (colon <= 0) continue
             val head = line.substring(0, colon)
             val property = head.substringBefore(';').substringAfterLast('.').uppercase()
@@ -159,6 +159,35 @@ internal object VCardFields {
         return result
     }
 
-    private fun unescape(value: String): String =
-        value.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    /** The index of the colon that ends the name and the parameters: the first one outside a quoted parameter value; -1 if none. */
+    private fun valueStart(line: String): Int {
+        var quoted = false
+        for ((index, char) in line.withIndex()) {
+            when {
+                char == '"' -> quoted = !quoted
+                char == ':' && !quoted -> return index
+            }
+        }
+        return -1
+    }
+
+    /** One pass over the value, so an escaped backslash is never read as the start of `\n` (RFC 6350 3.4). */
+    private fun unescape(value: String): String {
+        val out = StringBuilder(value.length)
+        var index = 0
+        while (index < value.length) {
+            val char = value[index]
+            if (char == '\\' && index + 1 < value.length) {
+                when (val next = value[index + 1]) {
+                    'n', 'N' -> out.append('\n')
+                    else -> out.append(next)
+                }
+                index += 2
+            } else {
+                out.append(char)
+                index++
+            }
+        }
+        return out.toString()
+    }
 }

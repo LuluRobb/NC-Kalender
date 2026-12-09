@@ -159,7 +159,7 @@ class SyncEngine(
         }
 
         downloadAll(dav, remote, request, state)
-        notifyChanges(dav, state)
+        notifyChanges(dav, state, account.userId)
 
         val problem = if (state.partial) state.problem else null
         writeState(state, offline = false, problem = problem, success = true)
@@ -167,12 +167,12 @@ class SyncEngine(
     }
 
     /** ER-08, ER-09: notifications for what others changed. Never fails the run; the author lookup is one extra call only if something was detected. */
-    private suspend fun notifyChanges(dav: DavClient, state: RunState) {
+    private suspend fun notifyChanges(dav: DavClient, state: RunState, ownUserId: String?) {
         val service = changeNotifications ?: return
         val batches = state.calendarChanges.toList()
         state.calendarChanges.clear()
         try {
-            service.process(dav, batches)
+            service.process(dav, batches, ownUserId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -130,6 +130,7 @@ class DavSharingTest {
             assertTrue("<oc:calendar-enabled>1</oc:calendar-enabled>" in body)
             assertTrue("<cs:source><d:href>https://ics.example.org/f.ics?a=1&amp;b=2</d:href></cs:source>" in body)
             assertTrue("xmlns:cs=\"http://calendarserver.org/ns/\"" in body)
+            assertTrue("<cs:subscribed-strip-alarms>1</cs:subscribed-strip-alarms>" in body, "ER-12: the server strips alarms")
         }
     }
 

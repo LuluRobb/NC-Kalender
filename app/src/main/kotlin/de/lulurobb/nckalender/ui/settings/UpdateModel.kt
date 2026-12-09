@@ -4,13 +4,13 @@ import androidx.lifecycle.SavedStateHandle
 import de.lulurobb.nckalender.model.update.UpdateFailure
 import de.lulurobb.nckalender.model.update.UpdateState
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.ui.common.AppLocale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** What the updates page shows (UP-01 to UP-05, 10.3). */
@@ -133,15 +133,15 @@ val UpdateFailure.isCalm: Boolean
 /** The download progress as a whole percent between 0 and 100. */
 fun progressPercent(progress: Float): Int = (progress.coerceIn(0f, 1f) * 100f).roundToInt()
 
-/** A size for the "Download" line: bytes below 1 MB in KB, else MB with one decimal (German decimal comma). */
+/** A size for the "Download" line: bytes below 1 MB in KB, else MB with one decimal (decimal comma in German, point in English). */
 data class SizeText(val value: String, val megabytes: Boolean)
 
 fun sizeText(bytes: Long): SizeText {
     val kb = 1024.0
     val mb = kb * 1024.0
     return if (bytes < mb) {
-        SizeText(String.format(Locale.GERMAN, "%d", maxOf(1L, Math.round(bytes / kb))), megabytes = false)
+        SizeText(String.format(AppLocale.current(), "%d", maxOf(1L, Math.round(bytes / kb))), megabytes = false)
     } else {
-        SizeText(String.format(Locale.GERMAN, "%.1f", bytes / mb), megabytes = true)
+        SizeText(String.format(AppLocale.current(), "%.1f", bytes / mb), megabytes = true)
     }
 }

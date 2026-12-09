@@ -354,6 +354,92 @@ class CalendarAdminServiceTest {
         }
     }
 
+    // ---- S2-3 review ----
+
+    private fun SyncEnv.serviceWith(gate: SyncGate, reminderRefresher: de.lulurobb.nckalender.core.reminder.ReminderRefresher = reminders, scheduler: RecordingScheduler = RecordingScheduler()) =
+        CalendarAdminService(store, accounts, auth, DavClientFactory { _, _, _ -> server }, connectivity, reminderRefresher, scheduler, gate, clock)
+
+    @Test
+    fun `S2-3 review 1 a sync run that does not end within the waiting time gives BUSY without a request`() = runTest {
+        withSync { s ->
+            s.run()
+            // The waiting time is short here; the poll runs on the store dispatcher, so this is real time.
+            val coordinator = SyncCoordinator(s.engine, s.store, s.connectivity, s.clock, backgroundScope, exclusiveWaitMillis = 300)
+            val release = CompletableDeferred<Unit>()
+            s.server.onCall = { call -> if (call == "calendars") release.await() }
+            val run = async { coordinator.runUntilIdle(SyncTrigger.MANUAL) }
+            runCurrent()
+            val service = s.serviceWith(coordinator)
+
+            assertEquals(CalendarActionResult.BUSY, service.rename(s.calendarId(), "Neu"))
+            assertEquals(0, s.server.callCount("updateCalendar"))
+
+            release.complete(Unit)
+            run.await()
+        }
+    }
+
+    @Test
+    fun `S2-3 review 2 a blocked coordinator refuses, stopAndBlock cancels a running action`() = runTest {
+        withSync { s ->
+            s.run()
+            val coordinator = SyncCoordinator(s.engine, s.store, s.connectivity, s.clock, backgroundScope)
+            val service = s.serviceWith(coordinator)
+            coordinator.block()
+            assertEquals(CalendarActionResult.FAILED, service.rename(s.calendarId(), "Neu"))
+            assertEquals(0, s.server.callCount("updateCalendar"))
+
+            coordinator.unblock()
+            val hold = CompletableDeferred<Unit>()
+            s.server.onCall = { call -> if (call == "updateCalendar") hold.await() }
+            val result = async { service.rename(s.calendarId(), "Neu") }
+            runCurrent()
+            assertFalse(result.isCompleted)
+            val stop = launch { coordinator.stopAndBlock() }
+            runCurrent()
+            assertEquals(CalendarActionResult.FAILED, result.await())
+            stop.join()
+            assertEquals("Work", s.row().display_name, "the cancelled rename changed nothing here")
+        }
+    }
+
+    @Test
+    fun `S2-3 review 3 a delete the server did is DONE even when the local removal fails, and a sync is requested`() = runTest {
+        withSync { s ->
+            s.run()
+            val scheduler = RecordingScheduler()
+            val failing = object : de.lulurobb.nckalender.core.reminder.ReminderRefresher {
+                override fun objectsChanged(ids: Collection<de.lulurobb.nckalender.model.ObjectId>) = Unit
+                override fun allChanged() = throw IllegalStateException("database closed")
+            }
+            val service = s.serviceWith(de.lulurobb.nckalender.core.sync.NoSyncGate, failing, scheduler)
+
+            assertEquals(CalendarActionResult.DONE, service.delete(s.calendarId()))
+            assertEquals(listOf(SyncTrigger.MANUAL), scheduler.requests)
+        }
+    }
+
+    @Test
+    fun `S2-3 review 5 system calendars without owner (birthdays, app calendars) are read only and not managed`() = runTest {
+        withSync { s ->
+            val birthdays = s.server.calendar("contact_birthdays", "Geburtstage von Kontakten")
+            val deck = s.server.calendar("app-generated--deck--board-1", "Deck")
+            s.run()
+            val a = s.admin()
+
+            for (calendar in listOf(birthdays, deck)) {
+                val row = s.row(calendar)
+                assertEquals(CalendarKind.OWN.name, row.kind)
+                assertFalse(row.can_create || row.can_modify || row.can_delete, calendar.href)
+                assertEquals(CalendarActionResult.NO_PERMISSION, a.service.rename(s.calendarId(calendar), "X"))
+                assertEquals(CalendarActionResult.NO_PERMISSION, a.service.setServerColor(s.calendarId(calendar), 0x112233))
+                assertEquals(CalendarActionResult.NO_PERMISSION, a.service.delete(s.calendarId(calendar)))
+            }
+            assertTrue(s.row().can_modify, "an ordinary calendar without owner principal keeps its rights")
+            assertEquals(0, s.server.callCount("updateCalendar") + s.server.callCount("deleteCalendar"))
+        }
+    }
+
     @Test
     fun `slug spells out umlauts, drops other marks and symbols and falls back for empty names`() {
         assertEquals("einkauf-kueche", CalendarSlug.of("Einkauf & Küche"))

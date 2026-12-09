@@ -1,8 +1,10 @@
 package de.lulurobb.nckalender
 
 import android.app.Application
+import android.text.format.DateFormat
 import de.lulurobb.nckalender.platform.NcPlatform
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.ui.importing.AppPlatformSource
 import de.lulurobb.nckalender.widget.WidgetRefresher
 import de.lulurobb.nckalender.wiring.NcPlatformAdapter
@@ -47,6 +49,8 @@ class NcApplication : Application(), AppPlatformSource {
 
     override fun onCreate() {
         super.onCreate()
+        // English clock follows the system 12/24 h setting (DA-04).
+        AppLocale.systemIs24Hour = { DateFormat.is24HourFormat(this) }
         if (!NcPlatform.isMainProcess(this)) return
         NcPlatform.init(this, BuildConfig.UPDATE_REPO.ifBlank { null })
         startPlatform()

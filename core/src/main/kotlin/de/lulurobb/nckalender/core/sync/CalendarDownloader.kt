@@ -85,10 +85,11 @@ internal class CalendarDownloader(
             !fullFresh || !syncFresh -> Mode.FULL
             else -> Mode.INCREMENTAL
         }
-        // ER-08: only a real delta of a calendar that was synced before can notify. The first sync, a calendar that was just shared,
-        // a full comparison after an invalid token, a forced one (app update) or a stale one never do.
+        // ER-08: only a real delta of a calendar that was synced before can notify. The first sync and a calendar that was just
+        // shared never do, nor does the forced comparison after an app update; every other full comparison (invalid token, safety
+        // net, no sync-collection) is a real delta, and the summary rule of the notifier bounds a large one.
         val capture = row.notify_changes && row.kind != CalendarKind.OWN.name && row.last_synced_at != null &&
-            (mode == Mode.INCREMENTAL || (mode == Mode.FULL && !supports && !row.force_full_sync))
+            (mode == Mode.INCREMENTAL || (mode == Mode.FULL && !row.force_full_sync))
         when (mode) {
             Mode.FULL -> fullComparison(dav, row, remote, state, storeToken = supports, capture = capture)
             Mode.INITIAL -> withToken(dav, row, remote, null, state, capture = false)
@@ -114,16 +115,16 @@ internal class CalendarDownloader(
                 when {
                     failure == RemoteFailure.InvalidSyncToken -> {
                         calendars.clearCalendarSyncToken(row.id)
-                        fullComparison(dav, row, remote, state)
+                        fullComparison(dav, row, remote, state, capture = capture)
                     }
                     failure is RemoteFailure.Protocol && failure.issue == ProtocolIssue.UNSUPPORTED_REPORT -> {
                         unsupportedUntil[row.id] = time.now().plus(SyncPolicy.UNSUPPORTED_REPORT_MEMORY)
                         calendars.updateCalendarSyncTokenUnsupported(row.id)
-                        fullComparison(dav, row, remote, state, storeToken = false)
+                        fullComparison(dav, row, remote, state, storeToken = false, capture = capture)
                     }
                     // m11: an answer that is cut short or too large cannot be applied; the list of ETags can still be compared.
                     failure is RemoteFailure.Protocol && (failure.issue == ProtocolIssue.TRUNCATED || failure.issue == ProtocolIssue.TOO_LARGE) ->
-                        fullComparison(dav, row, remote, state)
+                        fullComparison(dav, row, remote, state, capture = capture)
                     else -> throw RunAbort(failure)
                 }
             }
@@ -214,7 +215,7 @@ internal class CalendarDownloader(
             // Applied changes are reported even if the run stops early: the token does not advance, but the ETags are known now and would not show again.
             if (tally.detected.isNotEmpty()) {
                 val since = Instant.ofEpochMilli(row.last_synced_at ?: 0L)
-                state.calendarChanges += CalendarChanges(CalendarId(row.id), row.display_name, since, tally.detected.toList())
+                state.calendarChanges += CalendarChanges(CalendarId(row.id), row.display_name, row.href, since, tally.detected.toList())
             }
         }
         if (tally.unreadable > 0) reportUnreadable(row, tally, state)

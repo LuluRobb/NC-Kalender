@@ -1,6 +1,9 @@
 package de.lulurobb.nckalender.platform.notify
 
+import android.content.Context
+import android.text.format.DateFormat
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.platform.R
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -54,3 +57,14 @@ internal class ReminderTextFormatter(
         else -> dateFormat.format(date)
     }
 }
+
+/** The locale of the notification texts: English when the app locale is English, German otherwise, always Latin digits (DA-04). */
+internal fun notificationLocale(): Locale {
+    val base = Locale.getDefault()
+    val builder = Locale.Builder().setUnicodeLocaleKeyword("nu", "latn")
+    return if (base.language == "en") builder.setLanguage("en").setRegion(base.country).build() else builder.setLanguage("de").build()
+}
+
+/** The time pattern: the resource (24 h), or "h:mm a" in English when the device uses a 12 h clock. */
+internal fun timePattern(context: Context, locale: Locale): String =
+    if (locale.language == "en" && !DateFormat.is24HourFormat(context)) "h:mm a" else context.getString(R.string.platform_reminder_time_pattern)

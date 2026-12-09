@@ -4,7 +4,9 @@ import de.lulurobb.nckalender.model.CalendarActionResult
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarShare
 import de.lulurobb.nckalender.model.ShareeCandidate
+import de.lulurobb.nckalender.model.SharePrincipals
 import de.lulurobb.nckalender.model.ShareeSearchResult
+import de.lulurobb.nckalender.model.ShareeType
 import de.lulurobb.nckalender.model.SharesResult
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppPlatform
@@ -119,14 +121,15 @@ class ShareModel(
         return true
     }
 
-    /** FR-02: "Nur lesen" or "Lesen und schreiben" in the sheet of a share; the same value again does nothing. */
+    /** FR-02: "Nur lesen" or "Lesen und schreiben" in the sheet of a share; the same value again, or another kind of share, does nothing. */
     fun setAccess(id: CalendarId, share: CalendarShare, readWrite: Boolean) {
-        if (share.readWrite == readWrite) return
+        if (share.readWrite == readWrite || share.type == ShareeType.OTHER) return
         change(id, share.name, { platform.setShareAccess(id, share.principal, readWrite) })
     }
 
-    /** FR-02: "Freigabe entfernen". */
+    /** FR-02: "Freigabe entfernen" (not for another kind of share, m5). */
     fun remove(id: CalendarId, share: CalendarShare) {
+        if (share.type == ShareeType.OTHER) return
         change(id, share.name, { platform.removeShare(id, share.principal) })
     }
 
@@ -151,12 +154,12 @@ class ShareModel(
             delay(debounceMillis)
             searchFlow.update { it.copy(searching = true) }
             val result = safely(ShareeSearchResult(CalendarActionResult.FAILED)) { platform.searchSharees(id, term) }
-            val shared = flow(id).value.shares.orEmpty().map { it.principal }.toSet()
+            val shared = flow(id).value.shares.orEmpty()
             searchFlow.update {
                 if (it.query.trim() != term) {
                     it
                 } else if (result.result == CalendarActionResult.DONE) {
-                    it.copy(searching = false, searchedTerm = term, candidates = result.candidates.filter { c -> c.principal !in shared }, failure = null)
+                    it.copy(searching = false, searchedTerm = term, candidates = result.candidates.filter { c -> shared.none { SharePrincipals.same(it.principal, c.principal) } }, failure = null)
                 } else {
                     it.copy(searching = false, searchedTerm = term, candidates = emptyList(), failure = result.result)
                 }
@@ -166,6 +169,9 @@ class ShareModel(
 
     /** FR-01: a tap on a hit shares the calendar read only (DESIGN 12.3); on success the search closes with "Mit <name> geteilt". */
     fun pick(id: CalendarId, candidate: ShareeCandidate) {
+        // S2-5 M1: never without the current list, and never for someone who already has a share (that would reset the rights).
+        val shares = flow(id).value.shares ?: return
+        if (shares.any { SharePrincipals.same(it.principal, candidate.principal) }) return
         change(id, candidate.name, { platform.shareCalendar(id, candidate) }) {
             if (controller.state.value.stack.lastOrNull() == InAppScreen.ShareSearch(id)) controller.popScreen()
             controller.messages.post(UiMessage.SharedWith(candidate.name))

@@ -12,6 +12,7 @@ import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.CalendarShare
 import de.lulurobb.nckalender.model.ShareeCandidate
+import de.lulurobb.nckalender.model.SharePrincipals
 import de.lulurobb.nckalender.model.ShareeSearchResult
 import de.lulurobb.nckalender.model.ShareeType
 import de.lulurobb.nckalender.model.SharesResult
@@ -22,7 +23,6 @@ import de.lulurobb.nckalender.remote.dav.SharePrincipal
 import de.lulurobb.nckalender.remote.dav.ShareSet
 import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.store.db.Calendar
-import java.net.URLDecoder
 
 /**
  * Sharing of own calendars with Nextcloud users and groups (FR-01, FR-02), online only (KA-06), over the CalDAV sharing
@@ -36,8 +36,8 @@ import java.net.URLDecoder
  *   result says [SharesResult.notApplied] when the re-read list does not show the change. If the re-read itself fails, the
  *   result is the failure of that read (the change may have happened; the screen reloads the list).
  *
- * Only calendars of kind [CalendarKind.OWN] can be shared (only the owner has `write-acl`); others give NO_PERMISSION
- * without a request. Nothing here changes the local database, so these calls do not wait for a sync run.
+ * Only own calendars that the user may manage can be shared ([CalendarAdminService.isManageable]: kind OWN and not read
+ * only, so no birthday or app calendars; only the owner has `write-acl`); others give NO_PERMISSION without a request. Nothing here changes the local database, so these calls do not wait for a sync run.
  */
 class CalendarSharingService internal constructor(
     private val store: LocalStore,
@@ -56,7 +56,7 @@ class CalendarSharingService internal constructor(
 
     private fun ownRow(id: CalendarId): Calendar {
         val row = calendars.selectCalendarById(id.value).executeAsOneOrNull() ?: throw OnlineActions.Stop(CalendarActionResult.NOT_FOUND)
-        if (row.kind != CalendarKind.OWN.name) throw OnlineActions.Stop(CalendarActionResult.NO_PERMISSION)
+        if (!CalendarAdminService.isManageable(row)) throw OnlineActions.Stop(CalendarActionResult.NO_PERMISSION)
         return row
     }
 
@@ -67,7 +67,7 @@ class CalendarSharingService internal constructor(
     suspend fun shares(id: CalendarId): SharesResult = sharesAction {
         val row = ownRow(id)
         val dav = online.connect().second
-        read(dav, row.href) { SharesResult(CalendarActionResult.DONE, it) }
+        read(dav, row.href) { SharesResult(CalendarActionResult.DONE, it) } ?: SharesResult(CalendarActionResult.FAILED)
     }
 
     /** FR-01: users and groups whose name or e-mail address matches [term]; a shorter text gives DONE with no hits, without a request. */
@@ -89,11 +89,19 @@ class CalendarSharingService internal constructor(
             }
         }
 
-    /** FR-01: shares the calendar with [candidate], read only. */
-    suspend fun share(id: CalendarId, candidate: ShareeCandidate): SharesResult =
-        change(id, listOf(ShareSet(candidate.principal, readWrite = false)), emptyList()) { list ->
+    /**
+     * FR-01: shares the calendar with [candidate], read only. `oc:invite` is read first: if [candidate] already has a share,
+     * nothing is sent and the list is returned as it is (a second `set` would turn read and write into read only, S2-5 M1).
+     */
+    suspend fun share(id: CalendarId, candidate: ShareeCandidate): SharesResult = sharesAction {
+        val row = ownRow(id)
+        val dav = online.connect().second
+        read(dav, row.href) { list ->
+            if (list.any { samePrincipal(it.principal, candidate.principal) }) SharesResult(CalendarActionResult.DONE, list) else null
+        } ?: send(listOf(ShareSet(candidate.principal, readWrite = false)), emptyList(), row, dav) { list ->
             list.any { samePrincipal(it.principal, candidate.principal) }
         }
+    }
 
     /** FR-02: changes the share of [principal] to read and write ([readWrite]) or read only. */
     suspend fun setAccess(id: CalendarId, principal: String, readWrite: Boolean): SharesResult =
@@ -112,23 +120,32 @@ class CalendarSharingService internal constructor(
         applied: (List<CalendarShare>) -> Boolean,
     ): SharesResult = sharesAction {
         val row = ownRow(id)
-        val dav = online.connect().second
+        send(set, remove, row, online.connect().second, applied)
+    }
+
+    private suspend fun send(
+        set: List<ShareSet>,
+        remove: List<String>,
+        row: Calendar,
+        dav: DavClient,
+        applied: (List<CalendarShare>) -> Boolean,
+    ): SharesResult =
         when (val result = dav.updateShares(row.href, set, remove)) {
             is DavResult.Failed -> SharesResult(online.failureResult(result.failure))
             is DavResult.Ok -> read(dav, row.href) { list -> SharesResult(CalendarActionResult.DONE, list, notApplied = !applied(list)) }
+                ?: SharesResult(CalendarActionResult.FAILED)
         }
-    }
 
-    private suspend fun read(dav: DavClient, href: String, onOk: (List<CalendarShare>) -> SharesResult): SharesResult =
+    /** Reads `oc:invite`; a failure is a result, otherwise [onOk] decides (null: go on with something else). */
+    private suspend fun read(dav: DavClient, href: String, onOk: (List<CalendarShare>) -> SharesResult?): SharesResult? =
         when (val result = dav.shares(href)) {
             is DavResult.Failed -> SharesResult(online.failureResult(result.failure))
-            is DavResult.Ok -> onOk(result.value.mapNotNull { it.toShare() })
+            is DavResult.Ok -> onOk(result.value.map { it.toShare() })
         }
 
-    private fun RemoteShare.toShare(): CalendarShare? {
-        val kind = type ?: return null
-        return CalendarShare(principal, commonName ?: nameOf(principal), kind.toSharee(), readWrite)
-    }
+    /** Users and groups as such; any other share (team, e-mail, remote user) as [ShareeType.OTHER] (S2-5 review m5). */
+    private fun RemoteShare.toShare(): CalendarShare =
+        CalendarShare(principal, commonName ?: nameOf(principal), type?.toSharee() ?: ShareeType.OTHER, readWrite)
 
     private fun PrincipalType.toSharee(): ShareeType = if (this == PrincipalType.GROUP) ShareeType.GROUP else ShareeType.USER
 
@@ -136,16 +153,10 @@ class CalendarSharingService internal constructor(
         /** Longest search text that is sent. */
         const val MAX_TERM_LENGTH = 100
 
-        /** The id of a principal, percent escapes decoded, as a name when the server sends none. */
-        fun nameOf(principal: String): String = decode(SharePrincipal.idOf(principal))
+        /** The id of a principal, decoded, as a name when the server sends none ([SharePrincipals.nameOf]). */
+        fun nameOf(principal: String): String = SharePrincipals.nameOf(principal)
 
-        /** Compares share principals whatever escaping the server used (it decodes them itself). */
-        fun samePrincipal(a: String, b: String): Boolean = decode(a.trimEnd('/')) == decode(b.trimEnd('/'))
-
-        private fun decode(text: String): String = try {
-            URLDecoder.decode(text.replace("+", "%2B"), Charsets.UTF_8)
-        } catch (_: IllegalArgumentException) {
-            text
-        }
+        /** Compares share principals whatever escaping the server used ([SharePrincipals.same], `+` and `%20` are a space). */
+        fun samePrincipal(a: String, b: String): Boolean = SharePrincipals.same(a, b)
     }
 }

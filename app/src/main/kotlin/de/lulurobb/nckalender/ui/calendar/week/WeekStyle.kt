@@ -1,11 +1,10 @@
 package de.lulurobb.nckalender.ui.calendar.week
 
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.viewlogic.grid.Rect2
 import de.lulurobb.nckalender.viewlogic.grid.TimeAxis
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -128,14 +127,12 @@ internal object BlockBox {
 
 /** Time of day text "09:00" for the blocks and the now label. */
 internal object WeekTimeText {
-    private val formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-    fun clock(instant: Instant, zone: ZoneId): String = formatter.format(instant.atZone(zone))
+    fun clock(instant: Instant, zone: ZoneId): String = AppLocale.clock(instant.atZone(zone).toLocalTime())
 
     fun range(start: Instant, end: Instant, zone: ZoneId): String = clock(start, zone) + " - " + clock(end, zone)
 
     /** A minute of the day as "09:15"; 1440 (the end of the day) reads "24:00" like the click-dummy. */
-    fun minute(minuteOfDay: Int): String = String.format(Locale.ROOT, "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60)
+    fun minute(minuteOfDay: Int): String = AppLocale.minute(minuteOfDay)
 
     fun minuteRange(start: Int, end: Int): String = minute(start) + " - " + minute(end)
 }

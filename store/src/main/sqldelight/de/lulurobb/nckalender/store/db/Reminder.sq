@@ -46,12 +46,13 @@ DELETE FROM reminder;
 deleteRemindersEndedBefore:
 DELETE FROM reminder WHERE occurrence_end_utc < :endedBefore;
 
--- ER-03 next alarm and ER-05/M3 catch-up; hidden calendars (ER-06) and tombstones are filtered here.
+-- ER-03 next alarm and ER-05/M3 catch-up; hidden calendars (ER-06), subscriptions (ER-12: they never remind) and tombstones
+-- are filtered here.
 nextTrigger:
 SELECT r.trigger_utc AS nextTrigger FROM reminder r
 JOIN calendar_object obj ON obj.id = r.object_id
 JOIN calendar c ON c.id = obj.calendar_id
-WHERE r.trigger_utc > :now AND c.hidden = 0 AND obj.deleted = 0
+WHERE r.trigger_utc > :now AND c.hidden = 0 AND c.kind <> 'SUBSCRIPTION' AND obj.deleted = 0
   AND NOT EXISTS (
     SELECT 1 FROM fired_reminder f
     WHERE f.fire_key = obj.uid || '|' || r.recurrence_key || '|' || r.alarm_key || '|' || r.trigger_utc
@@ -71,7 +72,7 @@ WHERE r.trigger_utc <= :now            -- due (the caller passes now + 30 s)
   AND r.planned_at <= r.trigger_utc    -- known before it was due: missed, not created late (M3)
   AND (r.occurrence_end_utc > :realNow  -- P8: only while the event has not ended ...
        OR r.trigger_utc >= :lateLimit)  -- ... except a trigger that just happened
-  AND c.hidden = 0 AND obj.deleted = 0
+  AND c.hidden = 0 AND c.kind <> 'SUBSCRIPTION' AND obj.deleted = 0
   AND NOT EXISTS (
     SELECT 1 FROM fired_reminder f
     WHERE f.fire_key = obj.uid || '|' || r.recurrence_key || '|' || r.alarm_key || '|' || r.trigger_utc

@@ -111,8 +111,23 @@ internal fun SubscriptionInfo(state: CalendarSettingsState) {
         state.source?.let {
             Text(it, style = NcTheme.type.bodySmall, color = colors.label2, modifier = Modifier.padding(top = 4.dp))
         }
+        val updated = state.lastUpdated?.let { stringResource(R.string.subsettings_updated, formatUpdated(it)) }
+            ?: stringResource(R.string.subsettings_never_updated)
+        Text(updated, style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 8.dp))
+        if (state.cacheUnavailable) {
+            Text(stringResource(R.string.subsettings_unavailable), style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 4.dp))
+        }
         Text(stringResource(R.string.subsettings_read_only), style = NcTheme.type.label, color = colors.label2, modifier = Modifier.padding(top = 8.dp))
     }
+}
+
+/** Date and time of the last update of a subscription in the app's language and the device zone, for example "9. Dezember 2026, 14:05". */
+@Composable
+private fun formatUpdated(at: java.time.Instant): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val formatter = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.LONG, java.time.format.FormatStyle.SHORT)
+        .withLocale(locale)
+    return at.atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().format(formatter)
 }
 
 /** The failure of a sharing action (KA-06), same texts as the calendar management. */
@@ -126,7 +141,9 @@ fun actionFailedDialog(result: CalendarActionResult): AppDialog = AppDialog { ac
     )
 }
 
-private fun failureTexts(result: CalendarActionResult): Pair<Int, Int> = when (result) {
+/** Title and text of the failure of a server action (KA-06; BUSY: a sync run did not end in time). */
+internal fun failureTexts(result: CalendarActionResult): Pair<Int, Int> = when (result) {
+    CalendarActionResult.BUSY -> R.string.calerror_busy_title to R.string.calerror_busy_text
     CalendarActionResult.OFFLINE -> R.string.calerror_offline_title to R.string.calerror_offline_text
     CalendarActionResult.NO_PERMISSION -> R.string.calerror_permission_title to R.string.calerror_permission_text
     CalendarActionResult.NOT_FOUND -> R.string.calerror_not_found_title to R.string.calerror_not_found_text
@@ -180,7 +197,8 @@ fun SharesScreen(
                 onClick = onAdd,
                 style = NcButtonStyle.Tonal,
                 wide = true,
-                enabled = !state.busy,
+                // S2-5 M1: only with the current list, so nobody who has a share is offered again.
+                enabled = !state.busy && state.shares != null,
                 icon = NcIcons.PersonAdd,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
             )
@@ -226,8 +244,13 @@ private fun ShareeAvatar(name: String, type: ShareeType) {
 }
 
 @Composable
-private fun typeText(type: ShareeType): String =
-    stringResource(if (type == ShareeType.GROUP) R.string.shares_type_group else R.string.shares_type_user)
+private fun typeText(type: ShareeType): String = stringResource(
+    when (type) {
+        ShareeType.USER -> R.string.shares_type_user
+        ShareeType.GROUP -> R.string.shares_type_group
+        ShareeType.OTHER -> R.string.shares_type_other
+    },
+)
 
 @Composable
 private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Unit) {
@@ -244,6 +267,8 @@ private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Uni
             Text(share.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(typeText(share.type), style = NcTheme.type.bodySmall, color = colors.label2)
         }
+        // S2-5 review m5: a team or e-mail share is only changeable in the web calendar, so it has no rights chip.
+        if (share.type == ShareeType.OTHER) return@Row
         Row(
             Modifier
                 .heightIn(min = 48.dp)

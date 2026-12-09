@@ -6,11 +6,11 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.ui.calendar.formatDe
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaSpanText
 import de.lulurobb.nckalender.viewlogic.agenda.AgendaTime
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /** The two lines of the time column of an agenda row (AN-19): [first] above [second], or just "Ganztägig" ([allDay]). */
 internal data class TimeColumn(val first: String?, val second: String?, val allDay: Boolean)
@@ -61,13 +61,9 @@ internal class AgendaTexts(
         }
     }
 
-    fun clock(time: LocalTime, midnightIs24: Boolean = false): String = if (midnightIs24) "24:00" else CLOCK.format(time)
+    fun clock(time: LocalTime, midnightIs24: Boolean = false): String = AppLocale.clock(time, midnightIs24)
 
     private fun date(day: LocalDate): String = shortDate.formatDe(weekdaysShort[day.dayOfWeek.value - 1], day.dayOfMonth, monthsShort[day.monthValue - 1])
-
-    private companion object {
-        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-    }
 }
 
 @Composable

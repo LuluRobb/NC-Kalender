@@ -15,11 +15,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.ui.common.AppLocale
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -54,13 +54,13 @@ internal fun GridBackground(
     }
     val hourLabels = remember(measurer, labelStyle, labelSize) {
         val style = labelStyle.copy(fontSize = labelSize)
-        List(24) { hour -> measurer.measure(String.format(Locale.ROOT, "%02d:00", hour), style) }
+        List(24) { hour -> measurer.measure(AppLocale.minute(hour * 60), style) }
     }
     val nowZoned = remember(now, zone) { now.atZone(zone) }
     val todayColumn = geometry.grid.days.indexOf(nowZoned.toLocalDate())
     val nowMinute = nowZoned.hour * 60 + nowZoned.minute
     val nowLayout = remember(measurer, nowStyle, labelSize, nowMinute) {
-        measurer.measure(String.format(Locale.ROOT, "%02d:%02d", nowMinute / 60, nowMinute % 60), nowStyle.copy(fontSize = labelSize))
+        measurer.measure(AppLocale.minute(nowMinute), nowStyle.copy(fontSize = labelSize))
     }
     val weekend = remember(geometry.grid.days, shadeWeekend) {
         geometry.grid.days.map { shadeWeekend && (it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY) }

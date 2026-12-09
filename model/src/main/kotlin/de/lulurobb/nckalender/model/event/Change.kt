@@ -13,7 +13,18 @@ enum class ConflictChoice { KEEP_MINE, TAKE_SERVER }
 value class UndoToken(val id: Long)
 
 /** Why a change was not saved. */
-enum class ChangeRejection { READ_ONLY, NOT_FOUND, END_BEFORE_START, SCOPE_NOT_ALLOWED }
+enum class ChangeRejection {
+    READ_ONLY,
+    NOT_FOUND,
+    END_BEFORE_START,
+    SCOPE_NOT_ALLOWED,
+
+    /**
+     * TN-01: the attendees cannot be changed here: the event has an organizer other than the user, the calendar is not one of the user's
+     * own (shared calendars: open question to the owner), or the account has no mail address to be the organizer.
+     */
+    ATTENDEES_NOT_ALLOWED,
+}
 
 /** Result of saving or deleting an event. */
 sealed interface ChangeResult {

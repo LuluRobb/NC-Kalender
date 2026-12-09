@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +24,9 @@ interface SystemSettings {
     /** The notification settings of this app (`ACTION_APP_NOTIFICATION_SETTINGS`). */
     fun openNotificationSettings()
 
+    /** The per-app language screen of Android 13 and later (`ACTION_APP_LOCALE_SETTINGS`); the app info page on older versions (DA-04). */
+    fun openLanguageSettings()
+
     /** The app info page (`ACTION_APPLICATION_DETAILS_SETTINGS`), the place for a missing exact alarm permission (8.6). */
     fun openAppDetails()
 
@@ -32,6 +36,7 @@ interface SystemSettings {
     /** Does nothing; for the gallery and previews. */
     object None : SystemSettings {
         override fun openNotificationSettings() = Unit
+        override fun openLanguageSettings() = Unit
         override fun openAppDetails() = Unit
         override fun openInstallSources() = false
     }
@@ -42,6 +47,13 @@ class ContextSystemSettings(private val context: Context) : SystemSettings {
 
     override fun openNotificationSettings() {
         start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
+
+    override fun openLanguageSettings() {
+        val appLanguage = Intent(Settings.ACTION_APP_LOCALE_SETTINGS, packageUri())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !start(appLanguage)) {
+            start(Intent(Settings.ACTION_LOCALE_SETTINGS))
+        }
     }
 
     override fun openAppDetails() {

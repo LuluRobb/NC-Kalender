@@ -31,6 +31,7 @@ internal class DetectedChange(
 internal class CalendarChanges(
     val calendarId: CalendarId,
     val calendarName: String,
+    val calendarHref: String,
     val since: Instant,
     val changes: List<DetectedChange>,
 )

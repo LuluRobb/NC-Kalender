@@ -33,6 +33,7 @@ import de.lulurobb.nckalender.ical.text.IcsWriter
 import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.ComponentType
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
@@ -100,8 +101,10 @@ enum class ScopeIntent { EDIT, DELETE }
  * **Attendees (TN-01, TN-03, TN-04).** The form's attendees ([EventFields.attendees], null = unchanged) are merged like the other fields and
  * written by the editor; the first attendee of an event brings the user as `ORGANIZER` (the first address of `calendar-user-address-set`, the
  * display name as `CN`), and the server mails the invitations (implicit scheduling; the app never sends mail and never sets
- * `x-nc-scheduling: false` for own events). Adding attendees without a known user address is refused ([ChangeRejection.SCOPE_NOT_ALLOWED]):
- * without an organizer the server would not invite anybody. [answerInvitation] is the one change allowed on an invitation: it sets the
+ * `x-nc-scheduling: false` for own events). The form edits the attendees without the organizer's own line; the user's additions and
+ * removals are applied to the attendees as they are stored now. Attendees change only in calendars of kind OWN and only for events without
+ * organizer or organized by the user ([fieldsForEdit] gives null attendees for a foreign organizer); otherwise, and when adding attendees
+ * without a known user address (the server would invite nobody), the change is refused with [ChangeRejection.ATTENDEES_NOT_ALLOWED]. [answerInvitation] is the one change allowed on an invitation: it sets the
  * user's `PARTSTAT` on the whole series and queues the object like any edit (works offline, SY-04); the server sends the REPLY to the
  * organizer. Editing and deleting an invitation stay refused. An imported foreign invitation (`suppress_scheduling`) cannot be answered: the
  * server would not reach its organizer, so it stays read-only.
@@ -492,8 +495,26 @@ class EventService(
             recurrence = RecurrenceChoice.Unchanged,
             color = content.color,
             visibility = content.visibility,
-            attendees = content.attendees,
+            attendees = visibleAttendees(content),
         )
+
+    /**
+     * TN-01: the attendees the form edits: without the organizer's own attendee line (it is not a removable chip); null if the event has an
+     * organizer other than the user (the attendees cannot be edited, the form hides the field).
+     */
+    private fun visibleAttendees(content: EventContent): List<Attendee>? {
+        val organizer = content.organizer
+        if (organizer != null && !organizer.isUser) return null
+        return content.attendees.filter { organizer == null || it.key != organizer.key }
+    }
+
+    /** [visible] with the organizer's own attendee line added back, unless no other attendee is left (then both go, with the ORGANIZER). */
+    private fun withOrganizerLine(visible: List<Attendee>?, content: EventContent): List<Attendee>? {
+        if (visible == null) return null
+        val organizer = content.organizer ?: return visible
+        val own = content.attendees.firstOrNull { it.key == organizer.key } ?: return visible
+        return if (visible.isEmpty() || visible.any { it.key == own.key }) visible else visible + own
+    }
 
     /** One occurrence as read: [content] as the editor sees it, [inherited] as the detail shows it (an override takes missing fields from the series). */
     private class Occurrence(val spec: OccurrenceSpec, val content: EventContent, val inherited: EventContent)
@@ -532,7 +553,7 @@ class EventService(
         }
         val attendees = fields.attendees.orEmpty()
         val organizer = organizerIdentity()
-        if (attendees.isNotEmpty() && organizer == null) return reject(ChangeRejection.SCOPE_NOT_ALLOWED)
+        if (attendees.isNotEmpty() && (organizer == null || calendar.info.kind != CalendarKind.OWN)) return reject(ChangeRejection.ATTENDEES_NOT_ALLOWED)
         val event = builder.build(usable, now, zone)
         val text = AttendeeLines.withAttendees(event.text, attendees, organizer, userAddresses())
         val id = store.transaction {
@@ -580,11 +601,18 @@ class EventService(
 
         fun planWrite(commit: (StoredObject) -> Outcome): Plan = Plan.Write(obj.id, obj.localVersion, text, commit)
 
+        // TN-01: attendees change only in own calendars, for events without organizer or organized by the user (decision of the owner).
         val organizer = organizerIdentity()
-        val addsAttendees = effective.attendees?.let { AttendeeLines.delta(occurrence.content.attendees, it).second.isNotEmpty() } == true
-        if (addsAttendees && organizer == null && occurrence.content.organizer == null) return done(ChangeRejection.SCOPE_NOT_ALLOWED)
+        val attendees = withOrganizerLine(effective.attendees, occurrence.content)
+        val (removed, added) = attendees?.let { AttendeeLines.delta(occurrence.content.attendees, it) } ?: (emptySet<String>() to emptyList())
+        if (removed.isNotEmpty() || added.isNotEmpty()) {
+            val ownCalendar = (destination ?: source).info.kind == CalendarKind.OWN
+            val ownEvent = occurrence.content.organizer?.isUser ?: (added.isEmpty() || organizer != null)
+            if (!ownCalendar || !ownEvent) return done(ChangeRejection.ATTENDEES_NOT_ALLOWED)
+        }
+        val written = effective.copy(attendees = attendees)
 
-        return when (val result = editor.apply(text, ref.recurrenceKey, effective, scope, now, zone, addresses, organizer)) {
+        return when (val result = editor.apply(text, ref.recurrenceKey, written, scope, now, zone, addresses, organizer)) {
             is EditResult.Rejected -> done(result.reason)
             EditResult.Unchanged ->
                 if (destination == null) Plan.Done(saved(emptyList(), null)) else planWrite { moveObject(it, text, text, source, destination, now, addresses) }
@@ -617,8 +645,17 @@ class EventService(
             recurrence = user.recurrence,
             color = pick(base.color, user.color, current.color),
             visibility = pick(base.visibility, user.visibility, current.visibility),
-            attendees = pick(base.attendees, user.attendees, current.attendees),
+            attendees = mergeAttendees(base.attendees, user.attendees, current.attendees),
         )
+
+    /** TN-01: the user's additions and removals against the opened form, applied to the attendees as they are stored now. */
+    private fun mergeAttendees(base: List<Attendee>?, user: List<Attendee>?, current: List<Attendee>?): List<Attendee>? {
+        if (user == base) return current
+        if (base == null || user == null || current == null) return user
+        val (removed, added) = AttendeeLines.delta(base, user)
+        val kept = current.filter { it.key !in removed }
+        return kept + added.filter { fresh -> kept.none { it.key == fresh.key } }
+    }
 
     private fun <T> pick(base: T, user: T, current: T): T = if (user == base) current else user
 

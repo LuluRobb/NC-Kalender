@@ -14,7 +14,6 @@ import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.core.time.today
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.platform.R
-import java.util.Locale
 
 /**
  * [ReminderNotifier] (ER-03, ER-04, 8.4): one notification per reminder in the channel `reminders`
@@ -137,10 +136,10 @@ class AndroidReminderNotifier(
             today = context.getString(R.string.platform_reminder_today),
             tomorrow = context.getString(R.string.platform_reminder_tomorrow),
             datePattern = context.getString(R.string.platform_reminder_date_pattern),
-            timePattern = context.getString(R.string.platform_reminder_time_pattern),
+            timePattern = timePattern(context, notificationLocale()),
             allDaySingle = context.getString(R.string.platform_reminder_all_day_single),
             allDayRange = context.getString(R.string.platform_reminder_all_day_range),
-            locale = Locale.getDefault(),
+            locale = notificationLocale(),
         )
 
     internal companion object {

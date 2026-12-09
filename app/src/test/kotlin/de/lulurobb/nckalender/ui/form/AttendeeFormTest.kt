@@ -141,6 +141,31 @@ class AttendeeFormTest {
     }
 
     @Test
+    fun `TN-01 the field shows only for own events in own calendars, otherwise the attendees go back unchanged`() =
+        withForm(editAll, {
+            val foreign = Attendee("jan@example.org", "Jan", AttendeeStatus.ACCEPTED, isOrganizer = true)
+            val detail = detailOf().copy(attendees = listOf(foreign) + stored)
+            details.value = mapOf(detail.ref to detail)
+        }) { model, platform ->
+            assertFalse(model.state.value.attendeesOffered, "foreign organizer")
+            model.setTitle("Neu")
+            model.save()
+            advanceUntilIdle()
+            assertNull(platform.updatedEvents.single().third.attendees)
+        }
+
+    @Test
+    fun `TN-01 a shared calendar hides the field, an own one shows it`() = withForm(editAll, withAttendees) { model, platform ->
+        assertTrue(model.state.value.attendeesOffered)
+        model.attendees.remove("gast@example.org")
+        model.setCalendar(SHARED)
+        assertFalse(model.state.value.attendeesOffered)
+        model.save()
+        advanceUntilIdle()
+        assertEquals(stored, platform.updatedEvents.single().third.attendees, "a hidden field changes nothing")
+    }
+
+    @Test
     fun `TN-01 a new event without attendees hands back none`() = withForm(FormTarget.New()) { model, platform ->
         model.setTitle("Allein")
         model.save()

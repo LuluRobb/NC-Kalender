@@ -24,8 +24,10 @@ import kotlinx.coroutines.launch
 /**
  * What the calendar settings screen shows for one calendar (KA-08, DESIGN 6.1).
  *
- * @property own an own calendar: name field, "Farbe auch auf dem Server ändern", delete. Shared and group calendars
- *   ([own] false) show the name as text with owner and rights, colour and visibility only.
+ * @property own an own calendar the user may manage: name field, "Farbe auch auf dem Server ändern", "Freigaben", delete.
+ *   Shared and group calendars ([own] false) show the name as text with owner and rights, colour and visibility only.
+ * @property system an own calendar without any write right (contact birthdays, app calendars such as Deck): colour and
+ *   visibility only, nothing that needs the server (S2-3 review, S2-5 review m4).
  * @property color the effective colour (ARGB); [hasColorOverride] true when it was set on this device only (KA-03).
  */
 data class CalendarSettingsState(
@@ -43,6 +45,11 @@ data class CalendarSettingsState(
     val subscription: Boolean = false,
     /** FR-04: the subscribed address of a subscription, null if unknown. */
     val source: String? = null,
+    val system: Boolean = false,
+    /** FR-04: when the events were last brought up to date ("Zuletzt aktualisiert am ..."), null if never. */
+    val lastUpdated: java.time.Instant? = null,
+    /** FR-04: the server does not serve the cached copy of this subscription right now; the stored events stay. */
+    val cacheUnavailable: Boolean = false,
 )
 
 fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarSettingsState(
@@ -51,12 +58,15 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     color = info.color,
     hasColorOverride = info.colorOverride != null,
     hidden = info.hidden,
-    own = info.kind == CalendarKind.OWN,
+    own = info.kind == CalendarKind.OWN && !info.rights.readOnly,
     readOnly = info.rights.readOnly,
     ownerName = info.ownerName?.takeIf { it.isNotBlank() },
     notifyChanges = info.notifyChanges,
     subscription = info.kind == CalendarKind.SUBSCRIPTION,
     source = info.subscriptionSource,
+    system = info.kind == CalendarKind.OWN && info.rights.readOnly,
+    lastUpdated = info.lastSyncedAt,
+    cacheUnavailable = info.kind == CalendarKind.SUBSCRIPTION && !info.syncEnabled,
 )
 
 /** A question or message of the calendar management that needs a dialog. */
@@ -111,6 +121,9 @@ class CalendarAdminModel(
     // ---- device local (KA-02, KA-03) ----
 
     fun setVisible(id: CalendarId, visible: Boolean) = platform.setCalendarHidden(id, !visible)
+
+    /** True if the system lets the app show notifications; otherwise switching on starts the permission flow. */
+    fun notificationsAllowed(): Boolean = platform.permissions.value.notificationsAllowed
 
     /** ER-08: the switch "Bei Änderungen durch andere benachrichtigen" of a shared or group calendar; this device only. */
     fun setNotifyChanges(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)

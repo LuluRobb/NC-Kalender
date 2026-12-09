@@ -4,10 +4,10 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.event.ConflictChoice
 import de.lulurobb.nckalender.model.event.EventDetail
+import de.lulurobb.nckalender.ui.common.AppLocale
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * The key fields of one version in the conflict dialog (SY-08, klickdummy "Konflikt"): title, date, time and
@@ -49,18 +49,18 @@ class ConflictTexts(
         val end = time.end.atZone(zone)
         val endsAtMidnight = end.toLocalTime() == LocalTime.MIDNIGHT && end.toLocalDate().isAfter(start.toLocalDate())
         val lastDay = if (endsAtMidnight) end.toLocalDate().minusDays(1) else end.toLocalDate()
-        val endClock = if (endsAtMidnight) "24:00" else CLOCK.format(end)
-        return period(start.toLocalDate(), lastDay) to "${CLOCK.format(start)} - $endClock"
+        val endClock = AppLocale.clock(end.toLocalTime(), endsAtMidnight)
+        return period(start.toLocalDate(), lastDay) to "${AppLocale.clock(start.toLocalTime())} - $endClock"
     }
 
     private fun period(first: LocalDate, last: LocalDate): String =
         if (last.isAfter(first)) "${date(first)} - ${date(last)}" else date(first)
 
-    private fun date(day: LocalDate): String =
-        "${weekdaysShort[day.dayOfWeek.value - 1]}., ${day.dayOfMonth}. ${monthsShort[day.monthValue - 1]} ${day.year}"
-
-    private companion object {
-        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private fun date(day: LocalDate): String {
+        val weekday = weekdaysShort[day.dayOfWeek.value - 1]
+        val month = monthsShort[day.monthValue - 1]
+        return if (AppLocale.isEnglish) "$weekday, $month ${day.dayOfMonth} ${day.year}"
+        else "$weekday., ${day.dayOfMonth}. $month ${day.year}"
     }
 }
 

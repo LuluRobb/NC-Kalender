@@ -25,8 +25,8 @@
     <string name="platform_change_text_deleted_unknown">„%1$s“ wurde gelöscht</string>
     <string name="platform_change_text_with_time" translatable="false">%1$s - %2$s</string>
     <plurals name="platform_change_summary">
-        <item quantity="one">%d Änderung</item>
-        <item quantity="other">%d Änderungen</item>
+        <item quantity="one">%1$d Änderung in %2$s</item>
+        <item quantity="other">%1$d Änderungen in %2$s</item>
     </plurals>
 
     <!-- Reminder notification (8.4) -->
@@ -38,7 +38,7 @@
     <string name="platform_reminder_untitled">(Ohne Titel)</string>
     <string name="platform_reminder_today">Heute</string>
     <string name="platform_reminder_tomorrow">Morgen</string>
-    <string name="platform_reminder_date_pattern" translatable="false">EEE, d. MMM</string>
+    <string name="platform_reminder_date_pattern">EEE, d. MMM</string>
     <string name="platform_reminder_time_pattern" translatable="false">HH:mm</string>
     <string name="platform_reminder_all_day_single">%1$s, ganztägig</string>
     <string name="platform_reminder_all_day_range">%1$s - %2$s, ganztägig</string>
