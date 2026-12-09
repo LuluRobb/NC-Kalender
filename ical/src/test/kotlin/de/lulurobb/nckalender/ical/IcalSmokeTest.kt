@@ -9,11 +9,6 @@ import kotlin.test.assertEquals
 class IcalSmokeTest {
 
     @Test
-    fun `module is wired`() {
-        assertEquals("ical", IcalModule.NAME)
-    }
-
-    @Test
     fun `lib-recur parses a rule`() {
         val rule = RecurrenceRule("FREQ=WEEKLY;COUNT=3")
         assertEquals(Freq.WEEKLY, rule.freq)
