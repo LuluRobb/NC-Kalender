@@ -1,0 +1,16 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+# Release signing key and its passwords never go into the repo.
+*.jks
+*.keystore
+keystore.properties
+# Built packages.
+*.apk
+# Output of the click dummy test harness, emptied on every run.
+klickdummy/test/out/
+# Lock directory of tools/gradle-locked.sh (one Gradle run at a time).
+.gradle-lock/
