@@ -81,6 +81,15 @@ object ProtocolIssue {
     /** The HTTP exchange itself was malformed (java.net.ProtocolException and similar). */
     const val MALFORMED_EXCHANGE = "malformed-exchange"
 
+    /** A sync-collection answer that is cut short (a 507 entry for the collection): it must not be applied. */
+    const val TRUNCATED = "truncated"
+
+    /** The server does not support the report for this collection (501, 405, or `supported-report` in an error). */
+    const val UNSUPPORTED_REPORT = "unsupported-report"
+
+    /** A successful answer that the server delivers only once (Login Flow poll) could not be read to the end: it is lost. */
+    const val ANSWER_LOST = "answer-lost"
+
     /** The request could not be built from the given input (for example an invalid repository name). */
     const val INVALID_REQUEST = "invalid-request"
 }

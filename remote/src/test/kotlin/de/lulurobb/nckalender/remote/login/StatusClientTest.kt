@@ -24,7 +24,7 @@ class StatusClientTest {
             server.enqueue(200, okJson)
             val status = testFactory().statusApi().check(server.base()).okValue()
 
-            assertEquals(ServerStatus(server.base(), "30.0.2.2", maintenance = false, needsDbUpgrade = false), status)
+            assertEquals(ServerStatus(server.base(), "30.0.2.2", maintenance = false, needsDbUpgrade = false, hostChanged = false), status)
             val request = server.takeRequest()
             assertEquals("GET", request.method)
             assertEquals("/status.php", request.url.encodedPath)
@@ -56,6 +56,9 @@ class StatusClientTest {
     fun `answers that are not a Nextcloud status are classified`() = runBlocking {
         val cases = listOf(
             200 to "<html><body>Welcome</body></html>",
+            200 to """{"installed":true,"maintenance":false}""",
+            200 to """{"installed":true,"version":"10.14.0.1","productname":"ownCloud"}""",
+            200 to """{"installed":true,"version":"","maintenance":false}""",
             200 to """{"installed":false,"maintenance":false}""",
             200 to """{"maintenance":false}""",
             200 to """{"installed":"true"}""",
@@ -98,6 +101,7 @@ class StatusClientTest {
                 val status = testFactory().statusApi().check(first.base()).okValue()
 
                 assertEquals(second.base("/cloud"), status.baseUrl)
+                assertEquals(true, status.hostChanged)
                 assertEquals("/status.php", first.takeRequest().url.encodedPath)
                 assertEquals("/cloud/status.php", second.takeRequest().url.encodedPath)
             }
@@ -160,6 +164,52 @@ class StatusClientTest {
         TestServer().use { server ->
             server.enqueue(302)
             assertEquals(failed(ProtocolIssue.UNEXPECTED_REDIRECT), testFactory().statusApi().check(server.base()))
+        }
+    }
+
+    @Test
+    fun `a themed product name is still a Nextcloud`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, """{"installed":true,"maintenance":false,"version":"30.0.2.2","productname":"Example Cloud"}""")
+            assertEquals("30.0.2.2", testFactory().statusApi().check(server.base()).okValue().version)
+        }
+    }
+
+    @Test
+    fun `user info of a redirect target is not kept in the base address`() = runBlocking {
+        TestServer().use { first ->
+            TestServer().use { second ->
+                val withUser = second.url("/cloud/status.php").newBuilder().username("bob").password("pw-in-url").build()
+                first.enqueue(301, "", "Location" to withUser.toString())
+                second.enqueue(200, okJson)
+
+                val status = testFactory().statusApi().check(first.base()).okValue()
+
+                assertEquals(second.base("/cloud"), status.baseUrl)
+                assertEquals(false, status.baseUrl.contains("pw-in-url"))
+                assertEquals(false, status.baseUrl.contains("@"))
+            }
+        }
+    }
+
+    @Test
+    fun `a query on the redirect target is dropped`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(302, "", "Location" to "/cloud/status.php?token=abc#frag")
+            server.enqueue(200, okJson)
+            assertEquals(server.base("/cloud"), testFactory().statusApi().check(server.base()).okValue().baseUrl)
+        }
+    }
+
+    @Test
+    fun `an oversized or hostile body is classified without a crash`() = runBlocking {
+        val deep = "[".repeat(1_500_000)
+        val huge = """{"installed":true,"version":"1","pad":"${"x".repeat(3_000_000)}"}"""
+        for (body in listOf(deep, huge, "{".repeat(200_000))) {
+            TestServer().use { server ->
+                server.enqueue(200, body)
+                assertEquals(failed(ProtocolIssue.NOT_NEXTCLOUD), testFactory().statusApi().check(server.base()))
+            }
         }
     }
 }

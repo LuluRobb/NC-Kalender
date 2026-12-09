@@ -2,11 +2,11 @@ package de.lulurobb.nckalender.remote.http
 
 import java.io.IOException
 import java.net.ProtocolException
+import java.security.cert.CertPathBuilderException
+import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLKeyException
+import java.util.concurrent.CancellationException
 import javax.net.ssl.SSLPeerUnverifiedException
-import javax.net.ssl.SSLProtocolException
 
 /**
  * Pure mapping from exceptions and HTTP status codes to [RemoteFailure] (SY-07, KO-04, SE-02,
@@ -15,16 +15,20 @@ import javax.net.ssl.SSLProtocolException
 object FailureClassifier {
 
     /**
-     * Classifies an exception thrown by a call. Cancellation must be rethrown by the caller before this is
-     * used; it is not a failure of the server.
+     * Classifies an exception thrown by a call. A [CancellationException] is rethrown: cancellation is not a failure
+     * of the server.
      *
-     * - TLS handshake, peer verification and certificate errors (anywhere in the cause chain or among the suppressed errors): [RemoteFailure.Certificate].
+     * - [RemoteFailure.Certificate] only if the cause or suppressed chain holds a certificate problem: a
+     *   `CertificateException`, `CertPathValidatorException`, `CertPathBuilderException` or an
+     *   `SSLPeerUnverifiedException` (host name verification). Every other TLS failure, including a plain
+     *   `SSLHandshakeException`, is a connection that broke while shaking hands (VPN or Wi-Fi dropped) and counts as
+     *   [RemoteFailure.Unreachable], the normal offline state (SY-07, KO-05).
      * - Refused hosts and addresses raised by this module's guards: [RemoteFailure.Protocol].
-     * - Every other I/O problem (unknown host, connect, timeouts, no route, dropped connection, other SSL
-     *   errors such as a connection reset): [RemoteFailure.Unreachable].
+     * - Every other I/O problem (unknown host, connect, timeouts, no route, dropped connection): [RemoteFailure.Unreachable].
      * - Anything unexpected that is not I/O (for example unreadable JSON): [RemoteFailure.Protocol].
      */
     fun classify(error: Throwable): RemoteFailure {
+        if (error is CancellationException) throw error
         val chain = related(error)
         chain.firstOrNull { it is RefusedAddressException }?.let { refused ->
             return RemoteFailure.Protocol((refused as RefusedAddressException).issue)
@@ -54,10 +58,9 @@ object FailureClassifier {
         return seen.toList()
     }
 
-    /** Any other SSLException (for example "connection closed") is a dropped connection, not a trust problem. */
     private fun isCertificateProblem(error: Throwable): Boolean = when (error) {
-        is SSLHandshakeException, is SSLPeerUnverifiedException, is SSLProtocolException,
-        is SSLKeyException, is CertificateException -> true
+        is CertificateException, is CertPathValidatorException, is CertPathBuilderException,
+        is SSLPeerUnverifiedException -> true
         else -> false
     }
 

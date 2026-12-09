@@ -29,8 +29,12 @@ interface LoginFlowApi {
      * [baseUrl], whatever host the server named as poll endpoint, so the poll token never leaves that host.
      *
      * 404 is [LoginPollResult.Pending]. 200 is [LoginPollResult.Approved] and is delivered by the server only once:
-     * the caller must store the credentials at once. If a 200 answer cannot be used (not https, unreadable) the
-     * credentials are lost and the flow has to be restarted.
+     * the caller must store the credentials at once. The 2xx answer is handled shielded from cancellation, so the
+     * credentials are not dropped between arrival and handling. If it cannot be read to the end (I/O error after the
+     * headers) the result is `Protocol(ANSWER_LOST)`; if it is unreadable or lacks login name or password it is
+     * `Protocol(UNREADABLE)` or `Protocol(MISSING_FIELD)`. All three are terminal: the app tells the user to start
+     * again and to remove the orphaned device entry in the Nextcloud security settings. A missing or non-https `server`
+     * field is not fatal ([LoginCredentials.server] is null then).
      */
     suspend fun poll(baseUrl: String, pollToken: String): DavResult<LoginPollResult>
 }
@@ -57,9 +61,10 @@ sealed interface LoginPollResult {
 }
 
 /**
- * What the server hands out when the user has agreed. [server] is only checked to be https and is meant for
+ * What the server hands out when the user has agreed. [server] is display-only: it is null when the answer had none or a
+ * non-https one (that is not fatal, the validated base address is what the app stores). It is meant for
  * display and comparison, not to become the account's address (architektur 7.2 step 7). [toString] hides all values (SE-02).
  */
-data class LoginCredentials(val server: String, val loginName: String, val appPassword: String) {
+data class LoginCredentials(val server: String?, val loginName: String, val appPassword: String) {
     override fun toString(): String = "LoginCredentials(redacted)"
 }

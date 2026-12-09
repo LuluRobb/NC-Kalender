@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+ <d:response>
+  <d:href>/remote.php/dav/principals/users/alice/</d:href>
+  <d:propstat>
+   <d:prop>
+    <c:calendar-home-set><d:href>/remote.php/dav/calendars/alice</d:href></c:calendar-home-set>
+    <d:displayname>Alice Example</d:displayname>
+    <c:schedule-default-calendar-URL><d:href>/remote.php/dav/calendars/alice/personal/</d:href></c:schedule-default-calendar-URL>
+    <c:calendar-user-address-set>
+     <d:href>mailto:Alice@Example.org</d:href>
+     <d:href>mailto:alice.work@example.org</d:href>
+     <d:href>/remote.php/dav/principals/users/alice/</d:href>
+     <d:href>mailto:ALICE@example.org</d:href>
+    </c:calendar-user-address-set>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+</d:multistatus>

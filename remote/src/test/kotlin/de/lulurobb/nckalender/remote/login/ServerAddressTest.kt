@@ -71,4 +71,38 @@ class ServerAddressTest {
         assertEquals(AddressCheck.Invalid, ServerAddress.normalize("https:///path"))
         assertEquals(AddressCheck.Invalid, ServerAddress.normalize("://cloud.example.org"))
     }
+
+    @Test
+    fun `an IPv6 literal keeps its brackets and port`() {
+        val literal = "[" + "2001:db8::1" + "]"
+        valid("https://$literal", literal)
+        valid("https://$literal:8443", "https://$literal:8443/")
+    }
+
+    @Test
+    fun `an international host name is written in punycode`() {
+        valid("https://xn--bcher-kva.example.org", "b\u00fccher.example.org")
+        valid("https://xn--bcher-kva.example.org/nextcloud", "https://" + "B\u00dcCHER.example.org/nextcloud/")
+    }
+
+    @Test
+    fun `the default port is dropped and another port stays`() {
+        valid("https://cloud.example.org", "cloud.example.org:443")
+        valid("https://cloud.example.org", "https://cloud.example.org:443/")
+        valid("https://cloud.example.org:8443", "cloud.example.org:8443")
+    }
+
+    @Test
+    fun `a pasted web address leads back to the base`() {
+        valid("https://cloud.example.org", "https://cloud.example.org/apps/files/")
+        valid("https://cloud.example.org", "cloud.example.org/index.php/apps/files/")
+    }
+
+    @Test
+    fun `a pasted web address with a sub path keeps the sub path`() {
+        valid("https://cloud.example.org/nextcloud", "https://cloud.example.org/nextcloud/apps/calendar/dayGridMonth/now")
+        valid("https://cloud.example.org/nextcloud", "cloud.example.org/nextcloud/index.php/settings/user")
+        valid("https://cloud.example.org/nextcloud", "cloud.example.org/nextcloud/remote.php/dav/")
+        valid("https://cloud.example.org/nextcloud", "cloud.example.org/nextcloud/status.php")
+    }
 }

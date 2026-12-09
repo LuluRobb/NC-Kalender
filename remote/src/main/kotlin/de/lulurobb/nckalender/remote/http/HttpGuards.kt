@@ -37,8 +37,8 @@ internal class UserAgentInterceptor(private val userAgent: String) : Interceptor
 }
 
 /**
- * Adds Basic authentication, but only for requests to the origin (scheme, host, port) of the account's server.
- * Requests to any other origin go out without credentials.
+ * Adds Basic authentication and refuses every request to another origin (scheme, host, port) than the account's server,
+ * before a connection is opened (SE-03): the CalDAV client builds addresses from server-supplied hrefs, so this is the last guard.
  */
 internal class BasicAuthInterceptor(
     private val origin: HttpUrl,
@@ -51,11 +51,8 @@ internal class BasicAuthInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url
         val sameOrigin = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
-        val request = if (sameOrigin) {
-            chain.request().newBuilder().header("Authorization", header).build()
-        } else {
-            chain.request().newBuilder().removeHeader("Authorization").build()
-        }
+        if (!sameOrigin) throw RefusedAddressException(ProtocolIssue.FOREIGN_HOST)
+        val request = chain.request().newBuilder().header("Authorization", header).build()
         return chain.proceed(request)
     }
 }

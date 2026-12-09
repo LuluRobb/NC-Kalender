@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -215,10 +216,56 @@ class LoginFlowClientTest {
     }
 
     @Test
-    fun `an approved answer with a server on http is refused and loses nothing else`() = runBlocking {
+    fun `an approved answer with an unusable server field keeps the credentials (the field is display only)`() = runBlocking {
         TestServer().use { server ->
-            server.enqueue(200, approvedJson("$plain://cloud.example.org"))
-            assertEquals(failed(ProtocolIssue.INSECURE_URL), testFactory().loginFlowApi().poll(server.base(), token))
+            val api = testFactory().loginFlowApi()
+            val bodies = listOf(
+                approvedJson("$plain://cloud.example.org"),
+                """{"loginName":"alice","appPassword":"$SECRET"}""",
+                """{"server":42,"loginName":"alice","appPassword":"$SECRET"}""",
+                approvedJson("not a url"),
+            )
+            for (body in bodies) {
+                server.enqueue(200, body)
+                val approved = api.poll(server.base(), token).okValue()
+                assertIs<LoginPollResult.Approved>(approved, body)
+                assertEquals(LoginCredentials(null, "alice", SECRET), approved.credentials)
+            }
+        }
+    }
+
+    @Test
+    fun `a good server field is passed on`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, approvedJson("https://cloud.example.org/nextcloud"))
+            val approved = testFactory().loginFlowApi().poll(server.base(), token).okValue()
+            assertEquals("https://cloud.example.org/nextcloud", (approved as LoginPollResult.Approved).credentials.server)
+        }
+    }
+
+    @Test
+    fun `a read error after the 200 headers is a terminal lost answer, not a transient failure`() = runBlocking {
+        TestServer().use { server ->
+            // The headers promise 500 bytes, the server sends 20 and closes: the one-time answer is gone.
+            server.enqueue(
+                MockResponse.Builder().code(200).body("""{"loginName":"al""").setHeader("Content-Length", "500")
+                    .onResponseEnd(SocketEffect.CloseSocket()).build(),
+            )
+            val result = testFactory().loginFlowApi().poll(server.base(), token)
+            assertEquals(failed(ProtocolIssue.ANSWER_LOST), result)
+        }
+    }
+
+    @Test
+    fun `a hostile poll body is unreadable and a start body of hostile depth is unreadable`() = runBlocking {
+        TestServer().use { server ->
+            val api = testFactory().loginFlowApi()
+            server.enqueue(200, "[".repeat(1_500_000))
+            assertEquals(failed(ProtocolIssue.UNREADABLE), api.poll(server.base(), token))
+            server.enqueue(200, """{"poll":""" + "{".repeat(100_000))
+            assertEquals(failed(ProtocolIssue.UNREADABLE), api.start(server.base()))
+            server.enqueue(200, """{"loginName":"alice","appPassword":"x","pad":"${"y".repeat(3_000_000)}"}""")
+            assertEquals(failed(ProtocolIssue.UNREADABLE), api.poll(server.base(), token))
         }
     }
 
@@ -228,7 +275,6 @@ class LoginFlowClientTest {
             200 to "not json" to failed(ProtocolIssue.UNREADABLE),
             200 to """{"server":"https://cloud.example.org","loginName":"alice"}""" to failed(ProtocolIssue.MISSING_FIELD),
             200 to """{"server":"https://cloud.example.org","appPassword":"$SECRET"}""" to failed(ProtocolIssue.MISSING_FIELD),
-            200 to """{"loginName":"alice","appPassword":"$SECRET"}""" to failed(ProtocolIssue.MISSING_FIELD),
             401 to "" to DavResult.Failed(RemoteFailure.AuthInvalid),
             403 to "" to DavResult.Failed(RemoteFailure.Forbidden),
             429 to "" to DavResult.Failed(RemoteFailure.Throttled(null)),

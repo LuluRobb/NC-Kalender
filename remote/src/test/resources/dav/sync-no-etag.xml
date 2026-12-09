@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/standup.ics</d:href>
+  <d:propstat><d:prop><d:displayname>x</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:sync-token>{{SYNC}}51</d:sync-token>
+</d:multistatus>

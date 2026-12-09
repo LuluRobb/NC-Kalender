@@ -8,8 +8,10 @@ import de.lulurobb.nckalender.remote.http.failureOf
 import de.lulurobb.nckalender.remote.http.perform
 import de.lulurobb.nckalender.remote.http.readJsonObject
 import de.lulurobb.nckalender.remote.http.stringOrNull
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 
 /** OkHttp implementation of [StatusApi]. Built by `RemoteApiFactory`. */
 internal class StatusClient(private val client: OkHttpClient) : StatusApi {
@@ -28,7 +30,16 @@ internal class StatusClient(private val client: OkHttpClient) : StatusApi {
             if (body == null || body.boolOrNull("installed") != true) {
                 return@perform DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.NOT_NEXTCLOUD))
             }
+            // A Nextcloud reports its version; ownCloud answers with the same fields but names itself.
+            val version = body.stringOrNull("version") ?: body.stringOrNull("versionstring")
+            val product = body.stringOrNull("productname")?.lowercase(Locale.ROOT).orEmpty()
+            if (version == null || "owncloud" in product) {
+                return@perform DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.NOT_NEXTCLOUD))
+            }
+            // The end address of the redirect chain: https (guard), no user info, no query, no fragment.
             val finalBase = response.request.url.newBuilder()
+                .username("")
+                .password("")
                 .encodedPath("/" + segments.dropLast(1).joinToString("/"))
                 .query(null)
                 .fragment(null)
@@ -36,13 +47,17 @@ internal class StatusClient(private val client: OkHttpClient) : StatusApi {
             DavResult.Ok(
                 ServerStatus(
                     baseUrl = finalBase.asBaseString(),
-                    version = body.stringOrNull("version") ?: body.stringOrNull("versionstring"),
+                    version = version,
                     maintenance = body.boolOrNull("maintenance") ?: false,
                     needsDbUpgrade = body.boolOrNull("needsDbUpgrade") ?: false,
+                    hostChanged = !sameOrigin(finalBase, base),
                 ),
             )
         }
     }
+
+    private fun sameOrigin(a: HttpUrl, b: HttpUrl): Boolean =
+        a.host.equals(b.host, ignoreCase = true) && a.port == b.port
 
     companion object {
         /** Redirects followed for status.php (architektur 7.2 step 2). */

@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.remote
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
 import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.http.HostPolicy
+import de.lulurobb.nckalender.remote.xml.DavNs
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -10,76 +11,117 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
-import java.io.File
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import java.net.InetAddress
-import java.nio.file.Files
-import java.security.KeyStore
+import java.net.Socket
+import java.security.Principal
+import java.security.PrivateKey
 import java.security.cert.X509Certificate
+import java.time.Duration
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
+import javax.net.ssl.X509ExtendedKeyManager
 import kotlin.test.assertIs
 import kotlin.test.fail
 
 /**
- * A throw-away TLS identity for the local mock servers. Generated once per test JVM with the JDK's own keytool:
- * a self-signed certificate for localhost and the loopback address, a random store password, files deleted at once.
- * The tests need HTTPS because the clients refuse everything else (SE-01); nothing here is a real certificate.
+ * Throw-away TLS identities for the local mock servers, made in memory with okhttp-tls (test only, no key material on
+ * disk). The tests need HTTPS because the clients refuse everything else (SE-01); nothing here is a real certificate.
+ *
+ * - [valid]: certificate for localhost and the loopback address.
+ * - [wrongHost]: certificate for another host name only (host name verification must fail).
+ * - [expired]: certificate for localhost whose validity ended yesterday.
+ *
+ * The trusting client trusts all three as trust anchors, so that exactly the property under test (host name, validity)
+ * is what fails. The default client trusts none of them.
  */
 internal object TestTls {
 
-    class Material(
-        val serverSocketFactory: SSLSocketFactory,
-        val clientSocketFactory: SSLSocketFactory,
-        val trustManager: X509TrustManager,
-    )
+    private const val ALIAS = "test"
 
-    val material: Material by lazy { generate() }
-
-    /** An OkHttp client that trusts the test certificate, to be used as the base of a factory. */
-    fun trustingClient(): OkHttpClient =
-        OkHttpClient.Builder().sslSocketFactory(material.clientSocketFactory, material.trustManager).build()
-
-    private fun generate(): Material {
-        val dir = Files.createTempDirectory("nck-tls").toFile()
-        try {
-            val store = File(dir, "server.p12")
-            val password = UUID.randomUUID().toString()
-            val bin = File(System.getProperty("java.home"), "bin")
-            val keytool = listOf("keytool.exe", "keytool").map { File(bin, it) }.firstOrNull { it.isFile }
-                ?: fail("keytool not found in the JDK of the test JVM")
-            val process = ProcessBuilder(
-                keytool.path, "-genkeypair", "-alias", "test", "-keyalg", "RSA", "-keysize", "2048",
-                "-sigalg", "SHA256withRSA", "-validity", "2", "-dname", "CN=localhost",
-                "-ext", "SAN=dns:localhost,ip:127.0.0.1", "-storetype", "PKCS12",
-                "-keystore", store.path, "-storepass", password, "-keypass", password,
-            ).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText()
-            if (process.waitFor() != 0) fail("keytool failed: $output")
-
-            val keyStore = KeyStore.getInstance("PKCS12").apply { store.inputStream().use { load(it, password.toCharArray()) } }
-            val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-                .apply { init(keyStore, password.toCharArray()) }.keyManagers
-            val serverContext = SSLContext.getInstance("TLS").apply { init(keyManagers, null, null) }
-
-            val trustStore = KeyStore.getInstance("PKCS12").apply {
-                load(null, null)
-                setCertificateEntry("test", keyStore.getCertificate("test") as X509Certificate)
+    /**
+     * Server side of an identity. A custom key manager hands out the certificate whatever its validity: the JDK's own
+     * key manager would silently skip an expired certificate and the handshake would never get to the client's check.
+     */
+    class Identity(val held: HeldCertificate) {
+        val serverSocketFactory: SSLSocketFactory by lazy {
+            val keyManager = object : X509ExtendedKeyManager() {
+                override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = ALIAS
+                override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?) = ALIAS
+                override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(ALIAS)
+                override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
+                override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?): String? = null
+                override fun getCertificateChain(alias: String?): Array<X509Certificate> = arrayOf(held.certificate)
+                override fun getPrivateKey(alias: String?): PrivateKey = held.keyPair.private
             }
-            val trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-                .apply { init(trustStore) }.trustManagers
-            val trustManager = trustManagers.filterIsInstance<X509TrustManager>().single()
-            val clientContext = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustManager), null) }
-            return Material(serverContext.socketFactory, clientContext.socketFactory, trustManager)
-        } finally {
-            dir.deleteRecursively()
+            SSLContext.getInstance("TLS").apply { init(arrayOf(keyManager), null, null) }.socketFactory
         }
     }
+
+    val valid = Identity(
+        HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build(),
+    )
+
+    val wrongHost = Identity(
+        HeldCertificate.Builder().commonName("other.example.org").addSubjectAlternativeName("other.example.org").build(),
+    )
+
+    /**
+     * The JDK does not check the validity period of a trust anchor itself, so the expired certificate is a leaf that a
+     * (valid) test CA has signed; the client trusts the CA.
+     */
+    private val authority: HeldCertificate = HeldCertificate.Builder().certificateAuthority(0).commonName("test-ca").build()
+
+    val expired = Identity(
+        HeldCertificate.Builder()
+            .commonName("localhost")
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .validityInterval(
+                Instant.now().minus(Duration.ofDays(30)).toEpochMilli(),
+                Instant.now().minus(Duration.ofDays(1)).toEpochMilli(),
+            )
+            .signedBy(authority)
+            .build(),
+    )
+
+
+    private val clientCertificates: HandshakeCertificates by lazy {
+        HandshakeCertificates.Builder()
+            .addTrustedCertificate(valid.held.certificate)
+            .addTrustedCertificate(wrongHost.held.certificate)
+            .addTrustedCertificate(authority.certificate)
+            .build()
+    }
+
+    /** An OkHttp client that trusts the test certificates, to be used as the base of a factory. */
+    fun trustingClient(): OkHttpClient =
+        OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
+}
+
+/** Loads a resource of `src/test/resources/dav` and fills in the namespace and token placeholders (see [DavNs]). */
+internal object TestXml {
+    private const val SCHEME = "http"
+    private const val SEP = "://"
+
+    fun load(name: String): String {
+        val text = TestXml::class.java.getResourceAsStream("/dav/$name")?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: fail("missing test resource $name")
+        return text
+            .replace("{{SABRE}}", DavNs.SABRE)
+            .replace("{{CS}}", DavNs.CS)
+            .replace("{{NC}}", DavNs.NC)
+            .replace("{{OC}}", DavNs.OC)
+            .replace("{{IC}}", DavNs.IC)
+            .replace("{{SYNC}}", SYNC_PREFIX)
+    }
+
+    /** Prefix of the sync tokens that sabre/dav sends (`<prefix><number>`). */
+    const val SYNC_PREFIX = SCHEME + SEP + "sabre.io/ns/sync/"
 }
 
 /**
@@ -89,12 +131,12 @@ internal object TestTls {
  * [url] and [base] use the host name `localhost`, [aliasBase] reaches the same server by the loopback IP, which the
  * clients treat as another host.
  */
-internal class TestServer(private val tls: Boolean = true) : AutoCloseable {
+internal class TestServer(private val tls: Boolean = true, identity: TestTls.Identity = TestTls.valid) : AutoCloseable {
 
     val server = MockWebServer()
 
     init {
-        if (tls) server.useHttps(TestTls.material.serverSocketFactory)
+        if (tls) server.useHttps(identity.serverSocketFactory)
         server.protocols = listOf(Protocol.HTTP_1_1)
         server.start(InetAddress.getByName("127.0.0.1"), 0)
     }

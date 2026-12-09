@@ -1,0 +1,163 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:s="{{SABRE}}" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="{{CS}}" xmlns:nc="{{NC}}" xmlns:oc="{{OC}}" xmlns:x1="{{IC}}">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/</d:href>
+  <d:propstat>
+   <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+  <d:propstat>
+   <d:prop><d:displayname/><cs:getctag/><s:sync-token/><cal:supported-calendar-component-set/><x1:calendar-color/></d:prop>
+   <d:status>HTTP/1.1 404 Not Found</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+    <d:displayname>Personal</d:displayname>
+    <cs:getctag>{{SYNC}}42</cs:getctag>
+    <s:sync-token>42</s:sync-token>
+    <cal:supported-calendar-component-set><cal:comp name="VEVENT"/><cal:comp name="VTODO"/></cal:supported-calendar-component-set>
+    <x1:calendar-color>#0082C9</x1:calendar-color>
+    <x1:calendar-order>0</x1:calendar-order>
+    <d:current-user-privilege-set>
+     <d:privilege><d:write/></d:privilege><d:privilege><d:write-properties/></d:privilege><d:privilege><d:write-content/></d:privilege>
+     <d:privilege><d:unlock/></d:privilege><d:privilege><d:bind/></d:privilege><d:privilege><d:unbind/></d:privilege>
+     <d:privilege><d:write-acl/></d:privilege><d:privilege><d:read/></d:privilege><d:privilege><d:read-acl/></d:privilege>
+     <d:privilege><d:read-current-user-privilege-set/></d:privilege>
+    </d:current-user-privilege-set>
+    <oc:owner-principal>/remote.php/dav/principals/users/alice/</oc:owner-principal>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+  <d:propstat>
+   <d:prop><nc:owner-displayname/><oc:read-only/><nc:deleted-at/></d:prop>
+   <d:status>HTTP/1.1 404 Not Found</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/work_shared_by_bob/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+    <d:displayname>Work (Bob Example)</d:displayname>
+    <cs:getctag>{{SYNC}}7</cs:getctag>
+    <s:sync-token>7</s:sync-token>
+    <cal:supported-calendar-component-set><cal:comp name="VEVENT"/></cal:supported-calendar-component-set>
+    <x1:calendar-color>#795548FF</x1:calendar-color>
+    <x1:calendar-order>3</x1:calendar-order>
+    <d:current-user-privilege-set>
+     <d:privilege><d:write-properties/></d:privilege><d:privilege><d:read/></d:privilege>
+     <d:privilege><d:read-current-user-privilege-set/></d:privilege>
+    </d:current-user-privilege-set>
+    <oc:owner-principal><d:href>/remote.php/dav/principals/users/bob/</d:href></oc:owner-principal>
+    <nc:owner-displayname>Bob Example</nc:owner-displayname>
+    <oc:read-only>1</oc:read-only>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/team_shared_by_carol/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+    <d:displayname>Team (Carol Example)</d:displayname>
+    <cs:getctag>{{SYNC}}9</cs:getctag>
+    <s:sync-token>9</s:sync-token>
+    <cal:supported-calendar-component-set><cal:comp name="VEVENT"/><cal:comp name="VTODO"/></cal:supported-calendar-component-set>
+    <d:current-user-privilege-set>
+     <d:privilege><d:write/></d:privilege><d:privilege><d:write-properties/></d:privilege><d:privilege><d:read/></d:privilege>
+    </d:current-user-privilege-set>
+    <oc:owner-principal><d:href>/remote.php/dav/principals/users/carol/</d:href></oc:owner-principal>
+    <nc:owner-displayname>Carol Example</nc:owner-displayname>
+    <oc:read-only></oc:read-only>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+  <d:propstat>
+   <d:prop><x1:calendar-color/><x1:calendar-order/></d:prop>
+   <d:status>HTTP/1.1 404 Not Found</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/contact_birthdays/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+    <d:displayname>Contact birthdays</d:displayname>
+    <cs:getctag>{{SYNC}}3</cs:getctag>
+    <s:sync-token>3</s:sync-token>
+    <cal:supported-calendar-component-set><cal:comp name="VEVENT"/></cal:supported-calendar-component-set>
+    <x1:calendar-color>#not-a-color</x1:calendar-color>
+    <x1:calendar-order>abc</x1:calendar-order>
+    <d:current-user-privilege-set>
+     <d:privilege><d:read/></d:privilege><d:privilege><d:write-properties/></d:privilege>
+    </d:current-user-privilege-set>
+    <oc:owner-principal>/remote.php/dav/principals/users/alice/</oc:owner-principal>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/holidays-feed/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cs:subscribed/><cal:calendar/></d:resourcetype>
+    <d:displayname>Holidays feed</d:displayname>
+    <cs:source><d:href>https://feeds.example.org/holidays.ics</d:href></cs:source>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/inbox/</d:href>
+  <d:propstat>
+   <d:prop><d:resourcetype><d:collection/><cal:schedule-inbox/></d:resourcetype></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/outbox/</d:href>
+  <d:propstat>
+   <d:prop><d:resourcetype><d:collection/><cal:schedule-outbox/></d:resourcetype></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/trashbin/</d:href>
+  <d:propstat>
+   <d:prop><d:resourcetype><d:collection/></d:resourcetype><d:displayname>Trash bin</d:displayname></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/old-trip/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><nc:deleted-calendar/></d:resourcetype>
+    <d:displayname>Old trip</d:displayname>
+    <nc:deleted-at>1764000000</nc:deleted-at>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/app-generated--deck--board-1/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+    <d:displayname>Deck: Board 1</d:displayname>
+    <cal:supported-calendar-component-set><cal:comp name="VTODO"/></cal:supported-calendar-component-set>
+    <d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+  <d:propstat>
+   <d:prop><cs:getctag/><s:sync-token/><x1:calendar-color/></d:prop>
+   <d:status>HTTP/1.1 404 Not Found</d:status>
+  </d:propstat>
+ </d:response>
+</d:multistatus>

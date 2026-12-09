@@ -55,18 +55,42 @@ class HttpClientsTest {
     }
 
     @Test
-    fun `the Nextcloud client sends Basic authentication for the account server only`() = runBlocking {
+    fun `the Nextcloud client sends Basic authentication and refuses every other origin before connecting`() = runBlocking {
         TestServer().use { server ->
-            val client = OkHttpFactory(TestTls.trustingClient(), userAgent)
-                .nextcloud(server.url("/"), credentials, HttpTimeouts.INTERACTIVE)
-            server.enqueue(200)
-            server.enqueue(200)
-            client.newCall(Request.Builder().url(server.url("/own")).build()).execute().close()
-            client.newCall(Request.Builder().url(server.url("/other-host", host = "127.0.0.1")).build()).execute().close()
+            TestServer().use { otherPort ->
+                val client = OkHttpFactory(TestTls.trustingClient(), userAgent)
+                    .nextcloud(server.url("/"), credentials, HttpTimeouts.INTERACTIVE)
+                server.enqueue(200)
+                client.newCall(Request.Builder().url(server.url("/own")).build()).execute().close()
+                // base64 of "alice:app-pass-123"
+                assertEquals("Basic YWxpY2U6YXBwLXBhc3MtMTIz", server.takeRequest().headers["Authorization"])
 
-            // base64 of "alice:app-pass-123"
-            assertEquals("Basic YWxpY2U6YXBwLXBhc3MtMTIz", server.takeRequest().headers["Authorization"])
-            assertNull(server.takeRequest().headers["Authorization"])
+                val foreign = listOf(
+                    server.url("/x", host = "127.0.0.1"), // other host name, same server
+                    otherPort.url("/x"), // same host name, other port
+                )
+                for (url in foreign) {
+                    val error = runCatching { client.newCall(Request.Builder().url(url).build()).execute() }.exceptionOrNull()
+                    assertIs<RefusedAddressException>(error, url.toString())
+                    assertEquals(ProtocolIssue.FOREIGN_HOST, error.issue)
+                }
+                assertEquals(1, server.requestCount)
+                assertEquals(0, otherPort.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun `a redirect carrying credentials is never followed by the Nextcloud client`() = runBlocking {
+        TestServer().use { server ->
+            TestServer().use { elsewhere ->
+                val creds = RemoteCredentials("alice", "pw")
+                val api = testFactory().davClient(server.base(), creds, { org.kxml2.io.KXmlParser() })
+                server.enqueue(302, "", "Location" to elsewhere.url("/remote.php/dav/").toString())
+                val result = api.currentUserPrincipal()
+                assertEquals(DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.UNEXPECTED_REDIRECT)), result)
+                assertEquals(0, elsewhere.requestCount)
+            }
         }
     }
 

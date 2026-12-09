@@ -21,7 +21,8 @@ sealed interface AddressCheck {
 object ServerAddress {
 
     private val schemePattern = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://(.*)$")
-    private val strippedSegments = setOf("", "login", "index.php")
+    /** The path is cut at the first of these segments: a pasted web address such as `/apps/files` or `/index.php/login` is not the base. */
+    private val cutSegments = setOf("index.php", "login", "apps", "remote.php", "status.php", "settings")
 
     /**
      * - Surrounding blanks are removed; blanks inside the address make it invalid.
@@ -29,7 +30,8 @@ object ServerAddress {
      *   any other scheme is invalid.
      * - User name, password, query and fragment are not allowed: credentials in an address would end up in
      *   stored URLs (SE-02).
-     * - Trailing `/`, `/index.php` and `/login` are removed (repeatedly, so `/index.php/login` goes too);
+     * - The path is cut at the first `index.php`, `login`, `apps`, `remote.php`, `status.php` or `settings` segment and a
+     *   trailing `/` is removed, so a pasted address such as `/apps/files` or `/index.php/login` leads to the base;
      *   a sub path such as `/nextcloud` stays.
      */
     fun normalize(input: String): AddressCheck {
@@ -54,8 +56,10 @@ object ServerAddress {
         if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) {
             return AddressCheck.Invalid
         }
-        val segments = url.encodedPathSegments.toMutableList()
-        while (segments.isNotEmpty() && segments.last().lowercase(Locale.ROOT) in strippedSegments) {
+        val all = url.encodedPathSegments
+        val cut = all.indexOfFirst { it.lowercase(Locale.ROOT) in cutSegments }
+        val segments = (if (cut >= 0) all.subList(0, cut) else all).toMutableList()
+        while (segments.isNotEmpty() && segments.last().isEmpty()) {
             segments.removeAt(segments.lastIndex)
         }
         val base = url.newBuilder().encodedPath("/" + segments.joinToString("/")).build()

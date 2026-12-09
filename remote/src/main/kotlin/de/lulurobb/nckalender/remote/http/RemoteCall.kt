@@ -1,6 +1,13 @@
 package de.lulurobb.nckalender.remote.http
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -25,19 +32,25 @@ import kotlin.coroutines.resumeWithException
  * every hop passes the https and host guards of the client before a connection is opened. Without it a redirect
  * is a [ProtocolIssue.UNEXPECTED_REDIRECT] (architektur 7.12, m8).
  *
- * [handler] runs on the IO dispatcher with the final response and may read its body. The response is closed afterwards.
+ * [handler] runs on the IO dispatcher with the final response and may read its body. Cancelling the coroutine
+ * cancels the OkHttp call for the whole duration, including the body read, and the response is closed on every path.
+ * With [protectSuccess] the handler of a 2xx answer runs shielded from cancellation: use it for an answer that the
+ * server delivers only once, so that the data is not dropped between arrival and handling.
  */
 internal suspend fun <T> OkHttpClient.perform(
     request: Request,
     maxRedirects: Int = 0,
+    protectSuccess: Boolean = false,
     handler: (Response) -> DavResult<T>,
 ): DavResult<T> {
     var current = request
     var followed = 0
     while (true) {
+        val call = newCall(current)
         val response = try {
-            newCall(current).await()
+            call.await()
         } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
             return DavResult.Failed(FailureClassifier.classify(e))
         }
         val target = if (maxRedirects > 0 && request.method == "GET" && response.isRedirect) {
@@ -47,9 +60,12 @@ internal suspend fun <T> OkHttpClient.perform(
         }
         if (target == null) {
             return try {
-                withContext(Dispatchers.IO) { response.use(handler) }
+                runHandler(call, response, protectSuccess && response.isSuccessful, handler)
             } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
                 DavResult.Failed(FailureClassifier.classify(e))
+            } finally {
+                response.close()
             }
         }
         response.close()
@@ -57,6 +73,37 @@ internal suspend fun <T> OkHttpClient.perform(
         if (followed > maxRedirects) return DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.TOO_MANY_REDIRECTS))
         current = request.newBuilder().url(target).build()
     }
+}
+
+/**
+ * Runs [handler] on the IO dispatcher. A watchdog child cancels the call when the coroutine is cancelled, which makes a
+ * blocking body read fail at once. With [shielded] the work is not cancellable and, because the outer NonCancellable
+ * block keeps the caller's dispatcher, its result is still returned when the caller was cancelled meanwhile (it is not
+ * discarded by a re-dispatch). The caller must use that result before its next suspension point.
+ */
+private suspend fun <T> runHandler(
+    call: Call,
+    response: Response,
+    shielded: Boolean,
+    handler: (Response) -> DavResult<T>,
+): DavResult<T> {
+    suspend fun work(): DavResult<T> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
+                }
+            }
+            try {
+                response.use(handler)
+            } finally {
+                watchdog.cancel()
+            }
+        }
+    }
+    return if (shielded) withContext(NonCancellable) { work() } else work()
 }
 
 /** Result for a status outside 2xx: the class from [FailureClassifier], or the fallback for a status that is not an error. */
@@ -76,7 +123,6 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
         }
     })
 }
-
 /** Largest JSON body that is read. Larger bodies are cut, which makes them unreadable. */
 internal const val MAX_JSON_BYTES = 2L * 1024 * 1024
 

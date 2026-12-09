@@ -25,6 +25,9 @@ object UserAgent {
         return text.take(MAX_LENGTH)
     }
 
+    /** True for a non-empty value of printable ASCII only (0x20 to 0x7E), which OkHttp accepts as a header value. */
+    fun isValid(userAgent: String): Boolean = userAgent.isNotEmpty() && userAgent.all { it.code in 0x20..0x7E }
+
     /** Replaces every character outside 0x20..0x7E by `_` and trims blanks at both ends. */
     internal fun clean(part: String): String {
         val cleaned = buildString {

@@ -20,8 +20,8 @@ class GitHubReleasesApiTest {
     private val userAgent = "NC Kalender/0.1.0 (Android 15; Test)"
     private val downloadBase = "https://github.com/example-owner/example-repo/releases/download/v0.2.0"
 
-    /** Only the host name `localhost` is allowed; the loopback IP of the same mock counts as a foreign host. */
-    private val localOnly = HostPolicy { it == "localhost" }
+    /** The host name `localhost` and the GitHub hosts are allowed; the loopback IP of the same mock counts as a foreign host. */
+    private val localOnly = HostPolicy { it == "localhost" || GitHubHostPolicy.allows(it) }
 
     private fun asset(name: String, url: String = "$downloadBase/$name") =
         """{"name":"$name","size":12345678,"browser_download_url":"$url","content_type":"application/vnd.android.package-archive"}"""
@@ -31,8 +31,8 @@ class GitHubReleasesApiTest {
             """"html_url":"https://github.com/example-owner/example-repo/releases/tag/v0.2.0",""" +
             """"published_at":"2026-12-01T10:00:00Z","assets":[${assets.joinToString(",")}]}"""
 
-    private fun api(server: TestServer, host: String = "localhost") =
-        testFactory(userAgent = userAgent, githubApi = server.url("/", host), githubHosts = localOnly).gitHubReleasesApi()
+    private fun api(server: TestServer, host: String = "localhost", now: () -> java.time.Instant = java.time.Instant::now) =
+        testFactory(userAgent = userAgent, githubApi = server.url("/", host), githubHosts = localOnly, now = now).gitHubReleasesApi()
 
     private fun failed(issue: String) = DavResult.Failed(RemoteFailure.Protocol(issue))
 
@@ -62,7 +62,7 @@ class GitHubReleasesApiTest {
             assertEquals("/repos/example-owner/example-repo/releases/latest", request.url.encodedPath)
             assertEquals("application/vnd.github+json", request.headers["Accept"])
             assertEquals("2022-11-28", request.headers["X-GitHub-Api-Version"])
-            assertEquals(userAgent, request.headers["User-Agent"])
+            assertEquals("NC Kalender/0.1.0", request.headers["User-Agent"])
             assertNull(request.headers["Authorization"])
         }
     }
@@ -108,7 +108,7 @@ class GitHubReleasesApiTest {
     @Test
     fun `an asset with an http download address is dropped`() = runBlocking {
         TestServer().use { server ->
-            val plainUrl = "ht" + "tp://github.com/example-owner/example-repo/a.apk"
+            val plainUrl = "ht" + "tp://downloads.example.org/example-owner/example-repo/a.apk"
             server.enqueue(200, release(asset("a.apk", plainUrl), asset("b.apk")))
             val latest = api(server).latest("example-owner/example-repo").okValue()!!
             assertEquals(listOf("b.apk"), latest.assets.map { it.name })
@@ -224,5 +224,84 @@ class GitHubReleasesApiTest {
         )
         allowed.forEach { assertTrue(GitHubHostPolicy.allows(it), it) }
         refused.forEach { assertFalse(GitHubHostPolicy.allows(it), it) }
+    }
+
+    @Test
+    fun `addresses outside the host policy are dropped from the release`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(
+                200,
+                release(
+                    asset("good.apk"),
+                    asset("evil.apk", "https://downloads.example.org/evil.apk"),
+                    asset("creds.apk", "https://user:pw@github.com/x/creds.apk"),
+                ).replace(""""html_url":"https://github.com/example-owner/example-repo/releases/tag/v0.2.0"""", """"html_url":"https://other.example.org/release""""),
+            )
+            val latest = api(server).latest("example-owner/example-repo").okValue()!!
+            assertNull(latest.htmlUrl)
+            assertEquals(listOf("good.apk"), latest.assets.map { it.name })
+        }
+    }
+
+    @Test
+    fun `assets with unusable names or sizes are dropped`() = runBlocking {
+        TestServer().use { server ->
+            fun sized(name: String, size: String) =
+                """{"name":${kotlinx.serialization.json.JsonPrimitive(name)},"size":$size,"browser_download_url":"$downloadBase/x.apk"}"""
+            server.enqueue(
+                200,
+                release(
+                    sized("ok.apk", "100"),
+                    sized("..\\evil.apk", "100"),
+                    sized("dir/evil.apk", "100"),
+                    sized("a..b.apk", "100"),
+                    sized("tab\tname.apk", "100"),
+                    sized("zero.apk", "0"),
+                    sized("negative.apk", "-5"),
+                    sized("text.apk", "\"12\""),
+                    sized("big-name-${"x".repeat(300)}.apk", "100"),
+                    """{"name":"nosize.apk","browser_download_url":"$downloadBase/x.apk"}""",
+                ),
+            )
+            val latest = api(server).latest("example-owner/example-repo").okValue()!!
+            assertEquals(listOf("ok.apk"), latest.assets.map { it.name })
+            assertEquals(100L, latest.assets.single().sizeBytes)
+        }
+    }
+
+    @Test
+    fun `a 403 with Retry-After is throttling and a huge wait is capped at one hour`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(403, "", "Retry-After" to "45")
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(45)), api(server).latest("example-owner/example-repo"))
+            server.enqueue(429, "", "Retry-After" to "999999")
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(3600)), api(server).latest("example-owner/example-repo"))
+        }
+    }
+
+    @Test
+    fun `the reset time of the rate limit is read against the injected clock and capped`() = runBlocking {
+        TestServer().use { server ->
+            val now = java.time.Instant.parse("2026-12-09T10:00:00Z")
+            val clock = { now }
+            server.enqueue(403, "", "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to (now.epochSecond + 120).toString())
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(120)), api(server, now = clock).latest("example-owner/example-repo"))
+            server.enqueue(403, "", "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to (now.epochSecond - 50).toString())
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(0)), api(server, now = clock).latest("example-owner/example-repo"))
+            server.enqueue(403, "", "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to (now.epochSecond + 86_400).toString())
+            assertEquals(DavResult.Failed(RemoteFailure.Throttled(3600)), api(server, now = clock).latest("example-owner/example-repo"))
+        }
+    }
+
+    @Test
+    fun `the GitHub client sends only the app name and version, no device data`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(200, release(asset("a.apk")))
+            api(server).latest("example-owner/example-repo")
+            val agent = server.takeRequest().headers["User-Agent"]!!
+            assertEquals("NC Kalender/0.1.0", agent)
+            assertFalse(agent.contains("Android"))
+            assertFalse(agent.contains("Test"))
+        }
     }
 }

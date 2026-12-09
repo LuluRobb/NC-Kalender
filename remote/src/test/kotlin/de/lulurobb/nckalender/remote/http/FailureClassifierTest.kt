@@ -9,12 +9,18 @@ import java.net.ProtocolException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.CertPathBuilderException
+import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLKeyException
+import javax.net.ssl.SSLProtocolException
 import javax.net.ssl.SSLPeerUnverifiedException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import java.util.concurrent.CancellationException
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
@@ -32,10 +38,15 @@ class FailureClassifierTest {
             EOFException() to RemoteFailure.Unreachable,
             IOException("other") to RemoteFailure.Unreachable,
             SSLException("connection closed") to RemoteFailure.Unreachable,
-            SSLHandshakeException("handshake") to RemoteFailure.Certificate,
-            SSLPeerUnverifiedException("peer") to RemoteFailure.Certificate,
+            SSLHandshakeException("Remote host terminated the handshake") to RemoteFailure.Unreachable,
+            SSLHandshakeException("handshake").apply { initCause(EOFException()) } to RemoteFailure.Unreachable,
+            SSLProtocolException("Connection reset") to RemoteFailure.Unreachable,
+            SSLKeyException("key") to RemoteFailure.Unreachable,
+            SSLPeerUnverifiedException("Hostname example.org not verified") to RemoteFailure.Certificate,
             IOException("wrapped", CertificateException("chain")) to RemoteFailure.Certificate,
-            SSLException("outer", SSLHandshakeException("inner")) to RemoteFailure.Certificate,
+            SSLHandshakeException("PKIX path building failed").apply { initCause(CertificateException("chain")) } to RemoteFailure.Certificate,
+            SSLHandshakeException("validation").apply { initCause(CertPathValidatorException("expired")) } to RemoteFailure.Certificate,
+            SSLException("outer", SSLHandshakeException("inner").apply { initCause(CertPathBuilderException("no path")) }) to RemoteFailure.Certificate,
             ProtocolException("bad") to RemoteFailure.Protocol(ProtocolIssue.MALFORMED_EXCHANGE),
             IllegalStateException("not io") to RemoteFailure.Protocol(ProtocolIssue.UNREADABLE),
             RefusedAddressException(ProtocolIssue.INSECURE_URL) to RemoteFailure.Protocol(ProtocolIssue.INSECURE_URL),
@@ -55,7 +66,7 @@ class FailureClassifierTest {
     @Test
     fun `a certificate problem on one address is not hidden by a refused connection on another`() {
         // OkHttp tries all addresses of a host and attaches the earlier errors as suppressed to the last one.
-        val last = ConnectException("refused").apply { addSuppressed(SSLHandshakeException("untrusted")) }
+        val last = ConnectException("refused").apply { addSuppressed(SSLHandshakeException("untrusted").apply { initCause(CertificateException("chain")) }) }
         assertEquals(RemoteFailure.Certificate, FailureClassifier.classify(last))
         val onlyRefused = ConnectException("refused").apply { addSuppressed(ConnectException("also refused")) }
         assertEquals(RemoteFailure.Unreachable, FailureClassifier.classify(onlyRefused))
@@ -106,5 +117,10 @@ class FailureClassifierTest {
         val failure = FailureClassifier.classify(IOException(text))
         assertFalse(failure.toString().contains("hunter2"))
         assertFalse(failure.toString().contains("secret-host"))
+    }
+
+    @Test
+    fun `cancellation is rethrown and never classified`() {
+        assertFailsWith<CancellationException> { FailureClassifier.classify(CancellationException("job cancelled")) }
     }
 }

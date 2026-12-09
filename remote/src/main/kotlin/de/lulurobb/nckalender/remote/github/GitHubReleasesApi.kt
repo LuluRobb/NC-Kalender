@@ -37,7 +37,9 @@ data class LatestRelease(
 }
 
 /**
- * @property downloadUrl `browser_download_url`, https. GitHub redirects it to a download host; the download must
+ * @property name file name without path separators, `..` or control characters (other assets are dropped).
+ * @property sizeBytes positive size.
+ * @property downloadUrl `browser_download_url`, https and an allowed host. GitHub redirects it to a download host; the download must
  *   only follow redirects to the hosts of [GitHubHostPolicy].
  */
 data class ReleaseAsset(val name: String, val sizeBytes: Long, val downloadUrl: String)

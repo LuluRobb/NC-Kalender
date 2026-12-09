@@ -22,13 +22,16 @@ interface StatusApi {
  * What `status.php` says about a Nextcloud server. Only reachable servers with `installed=true` get here.
  *
  * @property baseUrl final https address without `/status.php` and without trailing slash; becomes the account's server URL.
- * @property version the server version such as `30.0.2.2`, if reported.
+ * @property version the server version such as `30.0.2.2` (required: an answer without one is not taken for a Nextcloud).
  * @property maintenance the server is in maintenance mode (SetupError.MAINTENANCE).
  * @property needsDbUpgrade the server wants a database upgrade (treat like maintenance).
+ * @property hostChanged the final address has another host or port than the typed one (a redirect led elsewhere); the app
+ *   should show the final address to the user before it goes on.
  */
 data class ServerStatus(
     val baseUrl: String,
-    val version: String?,
+    val version: String,
     val maintenance: Boolean,
     val needsDbUpgrade: Boolean,
+    val hostChanged: Boolean,
 )

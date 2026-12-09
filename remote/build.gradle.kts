@@ -30,6 +30,8 @@ dependencies {
     testImplementation(libs.kxml2)
     // Used without its JUnit 5 extension (JUnit 6 is in use): start and stop in @BeforeEach/@AfterEach.
     testImplementation(libs.okhttp.mockwebserver)
+    // Test certificates (HeldCertificate, HandshakeCertificates): generated in memory, no key material on disk.
+    testImplementation(libs.okhttp.tls)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

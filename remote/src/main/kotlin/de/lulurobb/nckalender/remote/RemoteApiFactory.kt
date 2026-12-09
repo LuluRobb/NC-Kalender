@@ -1,5 +1,7 @@
 package de.lulurobb.nckalender.remote
 
+import de.lulurobb.nckalender.remote.dav.DavClient
+import de.lulurobb.nckalender.remote.dav.OkHttpDavClient
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
 import de.lulurobb.nckalender.remote.github.GitHubReleasesApi
 import de.lulurobb.nckalender.remote.github.OkHttpGitHubReleasesApi
@@ -7,6 +9,7 @@ import de.lulurobb.nckalender.remote.http.HostPolicy
 import de.lulurobb.nckalender.remote.http.HttpTimeouts
 import de.lulurobb.nckalender.remote.http.OkHttpFactory
 import de.lulurobb.nckalender.remote.http.RemoteCredentials
+import de.lulurobb.nckalender.remote.http.UserAgent
 import de.lulurobb.nckalender.remote.login.AppPasswordApi
 import de.lulurobb.nckalender.remote.login.AppPasswordClient
 import de.lulurobb.nckalender.remote.login.LoginFlowApi
@@ -15,6 +18,7 @@ import de.lulurobb.nckalender.remote.login.StatusApi
 import de.lulurobb.nckalender.remote.login.StatusClient
 import de.lulurobb.nckalender.remote.login.WipeApi
 import de.lulurobb.nckalender.remote.login.WipeClient
+import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.remote.login.parseHttpsBase
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -40,6 +44,10 @@ class RemoteApiFactory internal constructor(
 ) {
     /** @param userAgent from [de.lulurobb.nckalender.remote.http.UserAgent.build], sent with every request. */
     constructor(userAgent: String) : this(OkHttpClient(), userAgent, GITHUB_API, GitHubHostPolicy, Instant::now)
+
+    init {
+        require(UserAgent.isValid(userAgent)) { "User-Agent must be printable ASCII" }
+    }
 
     private val http = OkHttpFactory(base, userAgent)
 
@@ -67,9 +75,26 @@ class RemoteApiFactory internal constructor(
         return AppPasswordClient(http.nextcloud(base, credentials, timeouts), base)
     }
 
+    /**
+     * CalDAV client for the account at [baseUrl] with Basic authentication for that server only (7.1). [xmlParsers] is the
+     * platform parser on Android and kxml2 in tests. Default time limits: [HttpTimeouts.BACKGROUND]; pass
+     * [HttpTimeouts.INTERACTIVE] for the setup discovery and manual actions.
+     *
+     * @throws IllegalArgumentException when [baseUrl] is not an https address.
+     */
+    fun davClient(
+        baseUrl: String,
+        credentials: RemoteCredentials,
+        xmlParsers: XmlParserFactory,
+        timeouts: HttpTimeouts = HttpTimeouts.BACKGROUND,
+    ): DavClient {
+        val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
+        return OkHttpDavClient(http.nextcloud(base, credentials, timeouts), base, xmlParsers)
+    }
+
     /** Update check at GitHub; redirects only to the hosts of [GitHubHostPolicy]. */
     fun gitHubReleasesApi(timeouts: HttpTimeouts = HttpTimeouts.INTERACTIVE): GitHubReleasesApi =
-        OkHttpGitHubReleasesApi(http.github(timeouts, githubHosts), githubApi)
+        OkHttpGitHubReleasesApi(http.github(timeouts, githubHosts), githubApi, githubHosts, now)
 
     private companion object {
         val GITHUB_API: HttpUrl = "https://api.github.com/".toHttpUrl()

@@ -14,6 +14,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.time.Instant
 
 /** OkHttp implementation of [LoginFlowApi]. Built by `RemoteApiFactory`. */
@@ -57,14 +58,19 @@ internal class LoginFlowClient(
             .post(FormBody.Builder().add("token", pollToken).build())
             .header("Accept", "application/json")
             .build()
-        return client.perform(request) { response ->
+        return client.perform(request, protectSuccess = true) { response ->
             if (response.code == 404) return@perform DavResult.Ok(LoginPollResult.Pending)
             if (!response.isSuccessful) return@perform DavResult.Failed(failureOf(response))
-            val body = response.readJsonObject() ?: return@perform protocol(ProtocolIssue.UNREADABLE)
-            val server = body.stringOrNull("server") ?: return@perform protocol(ProtocolIssue.MISSING_FIELD)
+            // From here on the answer is the one-time delivery: every problem is terminal, nothing is retried.
+            val body = try {
+                response.readJsonObject()
+            } catch (_: IOException) {
+                return@perform protocol(ProtocolIssue.ANSWER_LOST)
+            } ?: return@perform protocol(ProtocolIssue.UNREADABLE)
             val loginName = body.stringOrNull("loginName") ?: return@perform protocol(ProtocolIssue.MISSING_FIELD)
             val appPassword = body.stringOrNull("appPassword") ?: return@perform protocol(ProtocolIssue.MISSING_FIELD)
-            if (server.toHttpUrlOrNull()?.isHttps != true) return@perform protocol(ProtocolIssue.INSECURE_URL)
+            // The server field is display-only: an unusable value does not throw the credentials away.
+            val server = body.stringOrNull("server")?.takeIf { it.toHttpUrlOrNull()?.isHttps == true }
             DavResult.Ok(LoginPollResult.Approved(LoginCredentials(server, loginName, appPassword)))
         }
     }

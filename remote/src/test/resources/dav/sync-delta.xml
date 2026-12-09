@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/standup.ics</d:href>
+  <d:propstat><d:prop><d:getetag>"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/new-event.ics</d:href>
+  <d:propstat><d:prop><d:getetag>"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/cancelled.ics</d:href>
+  <d:status>HTTP/1.1 404 Not Found</d:status>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/Gr%c3%bc%c3%9fe%40example.ics</d:href>
+  <d:status>HTTP/1.1 404 Not Found</d:status>
+ </d:response>
+ <d:sync-token>{{SYNC}}45</d:sync-token>
+</d:multistatus>
