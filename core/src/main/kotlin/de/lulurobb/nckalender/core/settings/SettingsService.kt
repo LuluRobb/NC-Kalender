@@ -82,9 +82,6 @@ class SettingsService(
     fun setHourHeightDp(value: Int) =
         update { it.copy(hourHeightDp = value.coerceIn(MIN_HOUR_HEIGHT_DP, MAX_HOUR_HEIGHT_DP)) }
 
-    /** GE-02: the "tap to create" hint was seen once, never shown again. */
-    fun markDraftHintDone() = update { it.copy(draftHintDone = true) }
-
     /** UP-01, epoch milliseconds, null = never checked. */
     fun setLastUpdateCheckAt(epochMillis: Long?) = update { it.copy(lastUpdateCheckAt = epochMillis) }
 

@@ -148,7 +148,7 @@ internal class CalendarSelectionPart(
             current.config = config
             return current
         }
-        return WeekGestureMachine(config, settings.draftHintDone).also { machine = it }
+        return WeekGestureMachine(config).also { machine = it }
     }
 
     private fun run(input: GestureInput, geometry: GridGeometry, machine: WeekGestureMachine): GestureResult {
@@ -158,7 +158,6 @@ internal class CalendarSelectionPart(
             when (effect) {
                 is GestureEffect.ShowSelection -> show(effect.selection)
                 is GestureEffect.CommitChange -> commit(effect, time.zone)
-                GestureEffect.DraftHintDone -> platform.updateSettings { if (it.draftHintDone) it else it.copy(draftHintDone = true) }
                 is GestureEffect.Page -> pageBy(effect.delta)
                 else -> ui += effect
             }

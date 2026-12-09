@@ -41,8 +41,6 @@ data class AppSettings(
     val lastView: CalendarView = CalendarView.WORK_WEEK,
     /** AN-08, 14..160. */
     val hourHeightDp: Int = 60,
-    /** GE-02: the "tap to create" hint on drafts was seen. */
-    val draftHintDone: Boolean = false,
     /** UP-01, epoch milliseconds. */
     val lastUpdateCheckAt: Long? = null,
     /** A remote wipe happened and the user has not been told yet. */

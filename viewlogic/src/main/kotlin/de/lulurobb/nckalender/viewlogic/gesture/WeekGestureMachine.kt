@@ -38,7 +38,7 @@ import kotlin.math.hypot
  * - a second finger zooms, also with a selection, but never while a drag is running;
  * - a selection ends by [GestureInput.EndSelection] or by a tap elsewhere and then saves a change.
  */
-class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = false) {
+class WeekGestureMachine(var config: GestureConfig) {
 
     private enum class DragKind { CREATE, MOVE, HANDLE_TOP, HANDLE_BOTTOM, BAR_MOVE, BAR_START, BAR_END }
 
@@ -84,12 +84,11 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
 
     private var selection: ActiveSelection? = null
     private var touch: Touch = Touch.Idle
-    private var hintDone: Boolean = draftHintDone
     private var lastTap: LastTap? = null
     private var autoSpeed: Float = 0f
 
     val state: GestureState
-        get() = GestureState(selection, phaseOf(touch), hintDone)
+        get() = GestureState(selection, phaseOf(touch))
 
     private fun phaseOf(t: Touch): TouchPhase = when (t) {
         Touch.Idle -> TouchPhase.IDLE
@@ -393,7 +392,7 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 s0 = s0.coerceIn(0, 1440 - minLength)
                 e0 = e0.coerceIn(s0 + minLength, 1440)
                 val edge = if (d.moved) (if (minute < d.m0) s0 else e0) else null
-                ActiveSelection.Draft(g.days[d.col0], d.col0, s0, e0, showHint = !hintDone, dragging = true, edgeMinute = edge)
+                ActiveSelection.Draft(g.days[d.col0], d.col0, s0, e0, dragging = true, edgeMinute = edge)
             }
             DragKind.MOVE -> when {
                 !d.moved -> null
@@ -677,10 +676,6 @@ class WeekGestureMachine(var config: GestureConfig, draftHintDone: Boolean = fal
                 val day = sel.day
                 val start = day.atStartOfDay().plusMinutes(sel.startMinute.toLong())
                 val end = day.atStartOfDay().plusMinutes(minOf(sel.endMinute, 1439).toLong())
-                if (!hintDone) {
-                    hintDone = true
-                    r.add(GestureEffect.DraftHintDone)
-                }
                 r.add(GestureEffect.OpenNewForm(start, end, allDay = false))
             }
             is ActiveSelection.Event -> openAfterEnd(r, sel.ref)

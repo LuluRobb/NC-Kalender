@@ -221,10 +221,10 @@ internal object FakeSelections {
     private val WED: LocalDate = LocalDate.of(2026, 12, 9)
 
     fun draft(layout: WeekGridLayout): ActiveSelection =
-        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60, showHint = false, dragging = false, edgeMinute = null)
+        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60, dragging = false, edgeMinute = null)
 
     fun draftDragging(layout: WeekGridLayout): ActiveSelection =
-        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60 + 45, showHint = true, dragging = true, edgeMinute = 15 * 60 + 45)
+        ActiveSelection.Draft(WED, layout.days.indexOf(WED), 14 * 60, 15 * 60 + 45, dragging = true, edgeMinute = 15 * 60 + 45)
 
     private fun gridEvent(layout: WeekGridLayout, title: String) = layout.events.first { it.occurrence.title == title }
 

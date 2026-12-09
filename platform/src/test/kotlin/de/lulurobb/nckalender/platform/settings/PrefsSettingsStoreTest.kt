@@ -28,7 +28,6 @@ class PrefsSettingsStoreTest {
         syncInterval = SyncInterval.MIN_15,
         lastView = CalendarView.MONTH,
         hourHeightDp = 80,
-        draftHintDone = true,
         lastUpdateCheckAt = 1_765_000_000_000L,
         wipeNoticePending = true,
         teardownPending = true,
@@ -151,7 +150,7 @@ class PrefsSettingsStoreTest {
         val written = SettingsMapping.toValues(custom)
 
         assertEquals(1, written[SettingsMapping.VERSION_KEY])
-        assertEquals(15, written.size)
+        assertEquals(14, written.size)
     }
 
     @Test

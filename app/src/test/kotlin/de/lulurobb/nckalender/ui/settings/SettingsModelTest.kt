@@ -62,10 +62,10 @@ class SettingsModelTest {
 
     @Test
     fun `a setting change keeps the other settings`() = withModel { model, platform ->
-        platform.updateSettings { it.copy(hourHeightDp = 80, draftHintDone = true) }
+        platform.updateSettings { it.copy(hourHeightDp = 80, defaultDurationMinutes = 90) }
         model.setWeekStart(WeekStart.SATURDAY)
         assertEquals(80, platform.settings.value.hourHeightDp)
-        assertTrue(platform.settings.value.draftHintDone)
+        assertEquals(90, platform.settings.value.defaultDurationMinutes)
     }
 
     @Test

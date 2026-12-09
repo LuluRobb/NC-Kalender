@@ -107,12 +107,11 @@ class SettingsServiceTest {
     fun `last view theme and one-time flags are stored`() {
         service.setLastView(CalendarView.MONTH)
         service.setThemeMode(ThemeMode.DARK)
-        service.markDraftHintDone()
         service.setLastUpdateCheckAt(1_700_000_000_000)
         service.setWipeNoticePending(true)
         assertEquals(
             AppSettings(
-                lastView = CalendarView.MONTH, themeMode = ThemeMode.DARK, draftHintDone = true,
+                lastView = CalendarView.MONTH, themeMode = ThemeMode.DARK,
                 lastUpdateCheckAt = 1_700_000_000_000, wipeNoticePending = true,
             ),
             service.settings.value,

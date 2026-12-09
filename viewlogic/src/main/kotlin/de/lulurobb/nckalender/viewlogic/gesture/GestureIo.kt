@@ -100,9 +100,6 @@ sealed interface GestureEffect {
         val isRecurring: Boolean,
         val oldTime: EventTime,
     ) : GestureEffect
-
-    /** The hint "Tippen zum Anlegen" was used: the form was opened from a draft once, persist it (GE-02). */
-    data object DraftHintDone : GestureEffect
 }
 
 /** Effects in order plus whether the machine claims the event: the adapter then calls `consume()` (9.7). */
@@ -136,8 +133,7 @@ data class EventSlot(
 sealed interface ActiveSelection {
 
     /**
-     * A new event not yet saved. [showHint] shows "Tippen zum Anlegen". [edgeMinute] is the dragged edge for the
-     * time pill. [day] is the date of the draft; [column] is the column of that day in the geometry of the last
+     * A new event not yet saved. [edgeMinute] is the dragged edge for the time pill. [day] is the date of the draft; [column] is the column of that day in the geometry of the last
      * update and only meant for drawing.
      */
     data class Draft(
@@ -145,7 +141,6 @@ sealed interface ActiveSelection {
         val column: Int,
         val startMinute: Int,
         val endMinute: Int,
-        val showHint: Boolean,
         val dragging: Boolean,
         val edgeMinute: Int?,
     ) : ActiveSelection
@@ -209,7 +204,6 @@ sealed interface ActiveSelection {
 data class GestureState(
     val selection: ActiveSelection?,
     val phase: TouchPhase,
-    val draftHintDone: Boolean,
 ) {
     val hasSelection: Boolean get() = selection != null
 }

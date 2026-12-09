@@ -40,7 +40,7 @@ class WeekGestureSelectionTest {
         assertEquals(
             listOf(
                 GestureEffect.Haptic(HapticKind.LONG_PRESS),
-                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 675, showHint = true, dragging = true, edgeMinute = null)),
+                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 675, dragging = true, edgeMinute = null)),
             ),
             result.effects,
         )
@@ -57,13 +57,13 @@ class WeekGestureSelectionTest {
         assertEquals(
             listOf(
                 GestureEffect.Haptic(HapticKind.TICK),
-                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, showHint = true, dragging = true, edgeMinute = 720)),
+                GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, dragging = true, edgeMinute = 720)),
             ),
             move.effects,
         )
         val up = rig.up(rig.x(0), rig.y(11, 50), 500)
         assertEquals(
-            listOf<GestureEffect>(GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, showHint = true, dragging = false, edgeMinute = null))),
+            listOf<GestureEffect>(GestureEffect.ShowSelection(ActiveSelection.Draft(WeekRig.monday, 0, 615, 720, dragging = false, edgeMinute = null))),
             up.effects,
         )
         assertEquals(TouchPhase.IDLE, rig.phase)
@@ -90,7 +90,7 @@ class WeekGestureSelectionTest {
     }
 
     @Test
-    fun `GE-02 tapping the draft opens the form with its range and uses up the hint`() {
+    fun `GE-02 tapping the draft opens the form with its range`() {
         val rig = WeekRig()
         rig.longPress(rig.x(0), rig.y(10, 29))
         rig.up(rig.x(0), rig.y(10, 29), 450)
@@ -99,20 +99,11 @@ class WeekGestureSelectionTest {
         assertEquals(
             listOf(
                 GestureEffect.ShowSelection(null),
-                GestureEffect.DraftHintDone,
                 GestureEffect.OpenNewForm(LocalDateTime.of(2026, 12, 7, 10, 15), LocalDateTime.of(2026, 12, 7, 11, 15), false),
             ),
             tap.effects,
         )
-        assertTrue(rig.machine.state.draftHintDone)
         assertNull(rig.selection)
-        // the next draft shows no hint and the form does not report it again
-        rig.longPress(rig.x(0), rig.y(8), 2000)
-        assertFalse(draft(rig).showHint)
-        rig.up(rig.x(0), rig.y(8), 2450)
-        rig.take()
-        val again = rig.tap(rig.x(0), rig.y(8, 30), 3000)
-        assertFalse(again.effects.contains(GestureEffect.DraftHintDone))
     }
 
     @Test
@@ -137,12 +128,12 @@ class WeekGestureSelectionTest {
         rig.down(rig.x(0), rig.y(10, 30), 1000)
         rig.move(rig.x(2), rig.y(14, 30), 1050)
         rig.up(rig.x(2), rig.y(14, 30), 1100)
-        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 900, showHint = true, dragging = false, edgeMinute = null), rig.selection)
+        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 900, dragging = false, edgeMinute = null), rig.selection)
         // bottom handle down to 16:00
         rig.down(rig.x(2), rig.y(15), 2000)
         rig.move(rig.x(2), rig.y(16), 2050)
         rig.up(rig.x(2), rig.y(16), 2100)
-        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 960, showHint = true, dragging = false, edgeMinute = null), rig.selection)
+        assertEquals(ActiveSelection.Draft(WeekRig.wednesday, 2, 840, 960, dragging = false, edgeMinute = null), rig.selection)
         // top handle up to 13:00
         rig.down(rig.x(2), rig.y(14), 3000)
         rig.move(rig.x(2), rig.y(13), 3050)

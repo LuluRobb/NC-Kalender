@@ -27,7 +27,6 @@ internal object SettingsMapping {
     const val KEY_SYNC_INTERVAL = "sync_interval"
     const val KEY_LAST_VIEW = "last_view"
     const val KEY_HOUR_HEIGHT = "hour_height_dp"
-    const val KEY_DRAFT_HINT_DONE = "draft_hint_done"
     const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
     const val KEY_WIPE_NOTICE_PENDING = "wipe_notice_pending"
     const val KEY_TEARDOWN_PENDING = "teardown_pending"
@@ -52,7 +51,6 @@ internal object SettingsMapping {
             syncInterval = enumOr(values[KEY_SYNC_INTERVAL], d.syncInterval),
             lastView = enumOr(values[KEY_LAST_VIEW], d.lastView),
             hourHeightDp = (values[KEY_HOUR_HEIGHT] as? Int)?.coerceIn(HOUR_HEIGHT_RANGE) ?: d.hourHeightDp,
-            draftHintDone = values[KEY_DRAFT_HINT_DONE] as? Boolean ?: d.draftHintDone,
             lastUpdateCheckAt = (values[KEY_LAST_UPDATE_CHECK] as? Long) ?: (values[KEY_LAST_UPDATE_CHECK] as? Int)?.toLong(),
             wipeNoticePending = values[KEY_WIPE_NOTICE_PENDING] as? Boolean ?: d.wipeNoticePending,
             teardownPending = values[KEY_TEARDOWN_PENDING] as? Boolean ?: d.teardownPending,
@@ -72,7 +70,6 @@ internal object SettingsMapping {
         KEY_SYNC_INTERVAL to settings.syncInterval.name,
         KEY_LAST_VIEW to settings.lastView.name,
         KEY_HOUR_HEIGHT to settings.hourHeightDp,
-        KEY_DRAFT_HINT_DONE to settings.draftHintDone,
         KEY_LAST_UPDATE_CHECK to settings.lastUpdateCheckAt,
         KEY_WIPE_NOTICE_PENDING to settings.wipeNoticePending,
         KEY_TEARDOWN_PENDING to settings.teardownPending,

@@ -240,25 +240,16 @@ class CalendarSelectionTest {
     }
 
     @Test
-    fun `tapping a draft opens the form and the hint is stored for good`() = withEnv(block(1, 9)) { env ->
+    fun `tapping a draft opens the form with its range`() = withEnv(block(1, 9)) { env ->
         env.longPress(FREE)
-        val draft = assertIs<ActiveSelection.Draft>(env.model.selection.value)
-        assertTrue(draft.showHint)
+        assertIs<ActiveSelection.Draft>(env.model.selection.value)
         env.up(FREE, 450)
         // The draft stands from 12:00 to 13:00 on Tuesday: its middle is y = 406.
         val middle = Offset2(155f, 406f)
         env.down(middle, 1000)
         val result = env.up(middle, 1040)
         assertTrue(result.effects.any { it is GestureEffect.OpenNewForm })
-        assertTrue(env.platform.settings.value.draftHintDone)
         assertNull(env.model.selection.value)
-    }
-
-    @Test
-    fun `a stored hint is not shown on the next draft`() = withEnv(block(1, 9)) { env ->
-        env.platform.updateSettings { it.copy(draftHintDone = true) }
-        env.longPress(FREE)
-        assertFalse(assertIs<ActiveSelection.Draft>(env.model.selection.value).showHint)
     }
 
     @Test

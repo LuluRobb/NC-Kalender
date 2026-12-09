@@ -20,7 +20,6 @@ class AppSettingsTest {
         assertEquals(SyncInterval.HOUR_1, settings.syncInterval)
         assertEquals(CalendarView.WORK_WEEK, settings.lastView)
         assertEquals(60, settings.hourHeightDp)
-        assertEquals(false, settings.draftHintDone)
         assertNull(settings.lastUpdateCheckAt)
         assertEquals(false, settings.wipeNoticePending)
         assertEquals(false, settings.teardownPending)

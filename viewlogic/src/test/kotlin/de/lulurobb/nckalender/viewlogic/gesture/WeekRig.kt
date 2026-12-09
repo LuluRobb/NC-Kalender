@@ -23,7 +23,6 @@ class WeekRig(
     var scrollY: Float = 0f,
     var viewport: Float = 1500f,
     var hourHeight: Float = 60f,
-    hintDone: Boolean = false,
     defaultDuration: Int = 60,
 ) {
     var weekShift = 0
@@ -31,7 +30,7 @@ class WeekRig(
     /** First of the five visible days before [weekShift]; Thursday 26 March 2026 puts the clock change into view. */
     var firstDay: LocalDate = date(2026, 12, 7)
     val metrics: GridMetrics = GridMetrics.fromDensity(1f)
-    val machine = WeekGestureMachine(GestureConfig.fromDensity(1f, defaultDuration), hintDone)
+    val machine = WeekGestureMachine(GestureConfig.fromDensity(1f, defaultDuration))
     val log = ArrayList<GestureEffect>()
 
     val days: List<LocalDate> get() = (0..4).map { firstDay.plusDays(it + 7L * weekShift) }
