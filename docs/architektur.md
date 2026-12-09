@@ -613,7 +613,7 @@ data class AppSettings(
     val syncInterval: SyncInterval = SyncInterval.HOUR_1,                                // SY-06
     val lastView: CalendarView = CalendarView.WORK_WEEK,                                 // AN-06
     val hourHeightDp: Int = 60,                                                          // AN-08, 14..160
-    val draftHintDone: Boolean = false,                                                  // GE-02
+    // draftHintDone (GE-02) removed on 2026-12-09: the hint "Tippen zum Anlegen" is no longer shown
     val lastUpdateCheckAt: Long? = null,                                                 // UP-01, epoch ms
     val wipeNoticePending: Boolean = false,                                              // remote wipe happened (7.2)
 )
@@ -1704,11 +1704,12 @@ Zurück ist eine reine Funktion `backAction(state): BackAction` in `state/BackDi
 4. Auswahl oder Entwurf in Arbeitswoche/Woche: Auswahl beenden (Entwurf verwerfen, geänderten Termin speichern, ggf. Serienfrage, GE-02, GE-03).
 5. Unterbildschirm auf dem Stapel: entfernen (Formular mit Änderungen: Dialog "Änderungen verwerfen?").
 6. Tagesansicht: zurück zum Monat des gezeigten Tages, dieser Tag ausgewählt (AN-05).
-7. Einstellungs-Unterseite: zurück zur Einstellungs-Wurzel.
-8. Tab Einstellungen: Tab Kalender.
-9. Sonst: kein eigener Handler, Android schickt die App in den Hintergrund (auch Predictive Back).
+7. Konto-Bildschirm (Einstellungen > Konto), der aus der Seitenleiste geöffnet wurde (Flag `accountFromDrawer`): zurück direkt zum Kalender (Tab Kalender), nicht zur Einstellungs-Wurzel. Über den Tab Einstellungen geöffnet gilt Regel 8.
+8. Einstellungs-Unterseite: zurück zur Einstellungs-Wurzel.
+9. Tab Einstellungen: Tab Kalender.
+10. Sonst: kein eigener Handler, Android schickt die App in den Hintergrund (auch Predictive Back).
 
-Ein einziger `BackHandler` in `AppRoot`, aktiv solange `backAction` nicht Regel 9 ist. Tabs, Seitenleiste, Plus-Button und Ansichtswechsel beenden eine bestehende Auswahl vorher wie Regel 4 (Dummy `guardSel`).
+Ein einziger `BackHandler` in `AppRoot`, aktiv solange `backAction` nicht Regel 10 ist. Tabs, Seitenleiste, Plus-Button und Ansichtswechsel beenden eine bestehende Auswahl vorher wie Regel 4 (Dummy `guardSel`).
 
 **App geht in den Hintergrund mit Auswahl (GE-03, M8, Annahme 14.1 Nr. 5):** Bei `ON_STOP` wird ein Entwurf verworfen und ein geänderter **Einzeltermin** sofort gespeichert. Ein geänderter **Serientermin** wird nicht gespeichert (die Serienfrage WH-05 kann im Hintergrund nicht erscheinen): Auswahl und geänderte Zeit bleiben im `AppController` (überlebt Hintergrund und Konfigurationswechsel), und bei `ON_START` erscheint die Serienfrage. Wurde der Prozess inzwischen beendet, ist die ungespeicherte Gestenänderung verloren (es wurde nichts gespeichert).
 
@@ -1718,7 +1719,7 @@ Ein einziger `BackHandler` in `AppRoot`, aktiv solange `backAction` nicht Regel 
 - Bereitgestellt über `CompositionLocal`s und den Zugriff `NcTheme.colors`, `NcTheme.type` usw. (wie `MaterialTheme.colorScheme`).
 - Zusätzlich ein abgeleitetes Material-3-`ColorScheme`, damit Material-Bausteine (Schalter, Textfeld-Cursor, Fortschritt) passen: `primary = accentFill`, `onPrimary = onAccent`, `primaryContainer = accentSoft`, `onPrimaryContainer = accent`, `background`/`surface = bg`, `surfaceContainer* = group`, `onSurface = label`, `onSurfaceVariant = label2`, `outline = outline`, `outlineVariant = sep`, `error = danger`, `inverseSurface = inverse`, `inverseOnSurface = onInverse`, `inversePrimary = inverseAccent`.
 - Tokens ohne Material-Rolle (`bar`, `barSolid`, `glassSolid`, `grid`, `gridHalf`, `fill`, `fill2`, `fill3`, `press`, `label3`, `dayCircle`, `dayInk`, `now`, `warning`, `positive`, `pastFade`) gibt es nur in `NcColors`. Eigene Bausteine benutzen immer `NcTheme`, nie Material-Rollen direkt.
-- Gedrückt-Rückmeldung als graue Zustandsfläche `press` für 100 ms, kein Wellen-Effekt (eigene `Indication`, `DESIGN.md` 1 Leitsatz 4).
+- Gedrückt-Rückmeldung als Material-Ripple (geändert 09.12.2026, `DESIGN.md` 1 Leitsatz 4 und 12.5): auf allen anklickbaren Elementen, Gedrückt-Anteil 10 % (hell) bzw. 12 % (dunkel) der Inhaltsfarbe, 24 % auf gefüllten Flächen (gefüllter Button, Plus-Button, gewählter Chip, Aktion der Snackbar); runde Elemente (Icon-Buttons, Farbkreise, Wochentagskreise, Schalter-Knopf, Zähler-Knöpfe) mit rundem, ungebundenem Ripple (`FilledRipple`, `RippleConventionTest` prüft die Konvention); der Fokus zeigt sich am Fokusring. Das Token `press` bleibt für den Dummy und einzelne Flächen.
 - Farbrechnung (Mischen, Kontrast, `inkFor` für DA-06, Abschwächen vergangener Termine um 35 %) als reine Funktionen in `viewlogic.color.ColorMath`, getestet auf der JVM.
 
 ### 9.4 Durchscheinende Leisten (DA-01, Haze)
@@ -1828,7 +1829,7 @@ Wichtigste Übergänge:
 | Gedrückt | 400 ms auf beschreibbarem Balken | Balken-Auswahl mit Punkten links und rechts (GE-09) |
 | Gedrückt | Loslassen auf Termin, keine Auswahl | `OpenDetail` (GE-04) |
 | Gedrückt | Loslassen auf anderem Termin bei Auswahl | Auswahl beenden (speichern), nichts öffnen (GE-04) |
-| Gedrückt | Loslassen auf ausgewähltem Termin | `OpenDetail`; auf dem Entwurf: `OpenNewForm` mit seinem Zeitraum, Hinweis "Tippen zum Anlegen" danach nie wieder (GE-02) |
+| Gedrückt | Loslassen auf ausgewähltem Termin | `OpenDetail`; auf dem Entwurf: `OpenNewForm` mit seinem Zeitraum, kein Hinweistext mehr (entfallen 09.12.2026, GE-02) |
 | Gedrückt | Loslassen auf freier Zeit mit Auswahl/Entwurf | Auswahl beenden (GE-01) |
 | Gedrückt | Loslassen auf freier Zeit ohne Auswahl | Warten auf zweiten Tipp: zweiter Tipp innerhalb 300 ms und 24 dp auf freier Zeit = `OpenNewForm` an der Stelle (GE-15), sonst nichts |
 | Auswahl | Down auf Block oder Ziehpunkt, dann Bewegung | Ziehen ohne erneutes langes Drücken: Verschieben (auch auf andere sichtbare Tage), Beginn oder Ende (mindestens 15 Minuten); Balken um ganze Tage, Punkte ändern Beginn- oder Endtag (mindestens 1 Tag, GE-12) |
@@ -2016,7 +2017,7 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 | AN-18 | `backAction` | 06, 19b, 22a | |
 | AN-19 | `AgendaBuilder`, Tagesliste | 05, 20 | |
 | GE-01 | `WeekGestureMachine` | 09, 19b | |
-| GE-02 | Entwurf, Hinweis `draftHintDone` | 09, 19b | |
+| GE-02 | Entwurf (der Hinweis `draftHintDone` ist entfallen) | 09, 19b | |
 | GE-03 | Auswahl, Ziehen, `CommitChange`, Serienfrage, Hintergrund-Regel, Rückgängig (`EventService`) | 09, 15, 19b, 23a | G (Greifbarkeit), E (Hintergrund, Rückgängig) |
 | GE-04 | `OpenDetail` | 09, 19b, 23a | |
 | GE-05 | `MonthGestureMachine` | 09, 20 | |
@@ -2055,7 +2056,7 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 | WH-07 | `RecurrenceInfo.Custom` | 07, 10a, 23b | |
 | KA-01 | Kalenderliste, `kind`, `share_kind` | 08, 12, 13a, 22b | E (Gruppen), S |
 | KA-02 | `calendar.hidden` | 12, 22b | |
-| KA-03 | `calendar.color_override`, Farb-Sheet | 12, 22b | E (auch am Server?) |
+| KA-03 | `calendar.color_override`, Farbwahl in den Kalender-Einstellungen mit dem Schalter "Farbe auch auf dem Server ändern" (Farb-Sheet entfernt, 15.3) | 12, 22b | Server: PROPPATCH bestätigt (b2) |
 | KA-07 | Seitenleiste | 22b | E (Gruppen) |
 | ER-01 | `AlarmCodec`, Erinnerungs-Chips | 10a, 23b | |
 | ER-02 | Standarderinnerungen im neuen Formular | 15, 23b, 25a | |
@@ -2284,8 +2285,8 @@ Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` al
 - Abhängig: 06, 09, 18 (Reihenfolge). Parallel: nein.
 
 **AP-19b Arbeitswoche und Woche: Gesten**
-- Ziel: Gesten-Adapter 9.7 (Initial-Durchgang, Verbrauchen, langes Drücken, Doppeltippen, Wischen, Pinch auch mit Auswahl, automatisches Scrollen, Vibration), Entwurf und Auswahl mit Ziehpunkten, volle Spaltenbreite beim Ziehen, Zeitpille, Hinweis "Tippen zum Anlegen", `CalendarModel` Auswahlteil (Speichern beim Beenden je Grund, Hintergrund-Regel 9.2, Serienfrage mit `allowedScopes`, Snackbar mit Rückgängig).
-- Tests: `CalendarModel` (jeder `EndReason`, Serienfrage und Abbrechen, Hintergrund mit Einzel- und Serientermin, Rückgängig, nur lesbar und Einladung); Galerie (Entwurf mit Hinweis, Auswahl, Ziehen).
+- Ziel: Gesten-Adapter 9.7 (Initial-Durchgang, Verbrauchen, langes Drücken, Doppeltippen, Wischen, Pinch auch mit Auswahl, automatisches Scrollen, Vibration), Entwurf und Auswahl mit Ziehpunkten, volle Spaltenbreite beim Ziehen, Zeitpille (der Hinweis "Tippen zum Anlegen" ist inzwischen entfallen), `CalendarModel` Auswahlteil (Speichern beim Beenden je Grund, Hintergrund-Regel 9.2, Serienfrage mit `allowedScopes`, Snackbar mit Rückgängig).
+- Tests: `CalendarModel` (jeder `EndReason`, Serienfrage und Abbrechen, Hintergrund mit Einzel- und Serientermin, Rückgängig, nur lesbar und Einladung); Galerie (Entwurf, Auswahl, Ziehen).
 - Fertig: `:app:testDebugUnitTest` und `:app:assembleDebug` grün.
 - Abhängig: 19a. Parallel: nein.
 
@@ -2308,7 +2309,7 @@ Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` al
 - Abhängig: 21. Parallel: nein.
 
 **AP-22b Seitenleiste, Farbe, Konfliktdialog, Notizen**
-- Ziel: Seitenleiste KA-07 (Kontokopf, Gruppen "Eigene Kalender"/"Geteilt" nach `kind`/`share_kind`, Farbpunkt mit Farb-Sheet KA-03, Schalter KA-02, Hinweistext, Eintrag ".ics-Datei importieren" mit Dateiauswahl), Konfliktdialog (7.7), Notizen einmal als Snackbar.
+- Ziel: Seitenleiste KA-07 (Kontokopf, Gruppen "Eigene Kalender"/"Geteilt" nach `kind`/`share_kind`, Farbpunkt (nur Anzeige; das Farb-Sheet ist inzwischen entfernt, 15.3), Schalter KA-02, Stift zu den Kalender-Einstellungen, Eintrag ".ics-Datei importieren" mit Dateiauswahl), Konfliktdialog (7.7), Notizen einmal als Snackbar.
 - Tests: Seitenleisten-Modell (Gruppierung, Ein-/Ausblenden), Konfliktmodell (alle Wahlen, mehrere Konflikte nacheinander), Notiz nur einmal.
 - Fertig: `:app:testDebugUnitTest` und `:app:assembleDebug` grün.
 - Abhängig: 22a. Parallel: nein.
@@ -2366,7 +2367,7 @@ Nr. 1 bis 9 sind Entscheidungen des Orchestrators (P1 bis P8), die übrigen Anna
 |---|---|---|
 | 1 | KA-07: Gruppenfreigaben sind beim Empfänger nicht von Einzelfreigaben zu unterscheiden. Soll die Überschrift "Gruppen" im MVP entfallen? | Keine Überschrift "Gruppen" im MVP, alle Freigaben unter "Geteilt". Das Modell führt `ShareKind` (`UNKNOWN`), damit die Überschrift zurückkommen kann, sobald ein Test am echten Server ein verlässliches Merkmal zeigt (Offen Server). |
 | 2 | ER-07: Mit `USE_EXACT_ALARM` gibt es in Android keinen Schalter für genaue Alarme. Reicht die Zeile mit "Erlaubt"? Ist ein Hinweis auf Samsungs "Nie schlafende Apps" gewünscht? | Berechtigungsseite und Einstellungen zeigen die Zeile "Genaue Alarme" mit "Erlaubt"; "Öffnen" nur, wenn `canScheduleExactAlarms()` `false` liefert. Keine Akku-Zeile für Samsung im MVP. |
-| 3 | KA-03: Soll die Farbänderung auch im Webkalender gelten (bei geteilten Kalendern nur für einen selbst)? | Nur auf diesem Gerät (wie KA-02), geht offline. Später ohne Umbau auf den Server erweiterbar. |
+| 3 | KA-03: Soll die Farbänderung auch im Webkalender gelten (bei geteilten Kalendern nur für einen selbst)? | Ursprünglich nur auf diesem Gerät. **Seit 09.12.2026 wählbar:** In den Kalender-Einstellungen eigener, beschreibbarer Kalender gibt es den Schalter "Farbe auch auf dem Server ändern" (bei jedem Öffnen an, nicht gespeichert); an setzt die Farbe am Server (PROPPATCH) und verwirft die Geräte-Farbe, offline oder bei Fehler bleibt sie auf dem Gerät. Fremde und Abo-Kalender: nur auf dem Gerät (15.3). |
 | 4 | Was passiert mit Änderungen, die der Server endgültig ablehnt? | Nichts wird still verworfen. Kalender gelöscht oder Schreibrecht entzogen: Die betroffenen wartenden Änderungen werden aus der Warteschlange entfernt, eine einmalige Meldung nennt die Anzahl, die Sync-Details zeigen sie bis zur Bestätigung. Einzelnes Objekt abgewiesen: Die lokale Fassung bleibt, gilt als nicht hochgeladen, steht als Fehler in den Sync-Details (mit "Erneut versuchen" und "Server-Fassung übernehmen"), der Rest synchronisiert weiter. |
 | 5 | GE-03: Die App geht in den Hintergrund, während ein Serientermin per Geste geändert ist. | Einzeltermine werden gespeichert, wie GE-03 sagt. Bei Serienterminen bleiben Auswahl und ungespeicherte Änderung erhalten und die Serienfrage (WH-05) erscheint bei der Rückkehr; wurde der Prozess beendet, ist die ungespeicherte Gestenänderung verloren (es war nichts gespeichert). |
 | 6 | "Rückgängig" nach einer Änderung, die schon hochgeladen ist? | Funktioniert, solange die Snackbar sichtbar ist, auch nach dem Hochladen: Es ist eine neue Änderung, die die vorige Fassung wiederherstellt (bei Löschen: neu anlegen mit gleicher UID). |
@@ -2541,3 +2542,16 @@ Das Schema der Datenbank ist unverändert (Schema 2, `1.sqm`); sobald ein Stand 
 - Nach einer ersten leeren Abo-Liste und einer langen Reihe fehlgeschlagener Lesevorgänge entfernt eine spätere leere Liste die Termine schon bei einer einzigen Beobachtung (die Markierung hat kein Höchstalter; stimmig mit der 10-Minuten-Regel).
 
 **Einrichtung auf einem neuen Rechner:** In `local.properties` muss `sdk.dir` mit Schrägstrichen stehen (`C:/Users/<Name>/AppData/Local/Android/Sdk`); die Schreibweise mit maskierten Rückwärtsstrichen ließ Gradle scheitern.
+
+### 15.3 Rückmeldungsrunde zur App (09.12.2026)
+
+Der Projektinhaber hat die App auf dem Emulator-Stand angesehen und Änderungen verlangt. Sie sind umgesetzt (Commits `d569aa4`, `8a428d9`, `13b347f`, `f5ff42d`, `606c0cf`, `d35c849`, `f3382ae`, `cb4d665`, `c9b62ee`, `912cfaa`, `3502f62`, `044c6bd`, `0d5e6dd`, `4a20f41`, `1399efa`, `eb1721d`, `b47d778`; 17 Commits), jeweils mit Tests und Durchsicht, Befunde behoben. Review abgeschlossen auch für `1399efa` und `eb1721d`: kein Blocker, der eine wichtige Befund (der zugängliche Name des Zurücksetzen-Knopfs muss die sichtbare Beschriftung enthalten, WCAG 2.5.3) und die kleinen Befunde sind in `b47d778` behoben. Die Design-Folgen stehen in `klickdummy/DESIGN.md` 12.5 (der HTML-Dummy ist nicht nachgezogen).
+
+- **Navigation (AN-18):** Neue Zurück-Regel 7 in 9.2: Wurde Einstellungen > Konto über den Kontokopf der Seitenleiste geöffnet (`accountFromDrawer`), führt Zurück direkt zum Kalender; über den Tab Einstellungen bleibt es bei der Einstellungs-Wurzel. `BackDispatchTest` und `AppControllerTest` decken beide Wege ab.
+- **Kalenderfarbe (KA-03, KA-08, KA-06):** In den Kalender-Einstellungen gibt es für eigene, beschreibbare Kalender den Schalter "Farbe auch auf dem Server ändern", bei jedem Öffnen an (nicht gespeichert). An: Die Farbe wird per PROPPATCH am Server gesetzt und die Geräte-Farbe (`calendar.color_override`) verworfen. Offline oder bei Fehler: Die Farbe bleibt auf dem Gerät, dazu der Hinweis aus KA-06. Die zuletzt gewählte Farbe gilt, je Kalender gibt es eine Warteschlange. "Zurücksetzen" ist ein kleiner Textknopf. Der Knopf behält die sichtbare Beschriftung "Zurücksetzen" (englisch "Reset") als zugänglichen Namen (WCAG 2.5.3, Beschriftung im Namen); "Ursprüngliche Farbe wiederherstellen" ist die Klick-Beschreibung (`NcTextButton` hat dafür `onClickLabel`). Ein kleiner Drehkreis am Titelende, an der ersten Titelzeile ausgerichtet und mit Fortschrittssemantik, zeigt das Speichern. Der Speicher-Job startet erst, nachdem die Farbe abgelegt ist; eine wartende Änderung für einen gelöschten Kalender verwirft ihre Farbe.
+- **Zeile der Seitenleiste (KA-07):** [Farbpunkt][Name][Stift][Schalter]. Tippen auf die Zeile schaltet die Sichtbarkeit, der Stift öffnet die Kalender-Einstellungen (auch bei nur lesbaren, geteilten und Abo-Kalendern). Das Farb-Sheet (Tippen auf den Farbpunkt) ist entfernt; die Glocke ist aus der Seitenleiste entfernt, Änderungsbenachrichtigungen (ER-08) werden in den Kalender-Einstellungen geschaltet. Bedienhilfe: ein Schalter-Knoten "<Name> anzeigen, <Hinweis>" plus getrennt der Stift (`DrawerRowInstrumentedTest`).
+- **Rückmeldung beim Drücken:** Material-Ripple statt grauer Zustandsfläche (9.3, `DESIGN.md` Leitsatz 4); `RippleConventionTest` prüft die Konvention. Im Emulator nicht per Screenshot festhaltbar, Handprüfung.
+- **Weniger Text (606c0cf, 3502f62):** Rund 21 Hinweistexte entfernt (z. B. "Wird beim Verlassen des Feldes gespeichert", die Erklärungen zur Sichtbarkeit, der Hinweis der Seitenleiste zu ausgeblendeten Kalendern, der Hinweis "Tippen zum Anlegen" samt Logik und der Einstellung `draftHintDone`, GE-02), rund 60 Texte gekürzt. Wortwahl: "Sync" statt "Abgleich", "Version" statt "Fassung". `draftHintDone` ist aus `AppSettings` entfernt, ohne Schemaänderung (die Einstellung lag nicht in der Datenbank-Migration `1.sqm`).
+- **Fehlerbehebung API-Stufe:** Zwei Aufrufe der API-Stufe 34 (`LocalDate.ofInstant`, `LocalDate.EPOCH`) wären auf Android 13 (minSdk 33) abgestürzt und sind ersetzt. `ApiLevelRulesTest` sperrt solche Aufrufe, die reinen JVM-Module werden mit `-Xjdk-release=17` übersetzt.
+- **Teststand (nach `b47d778`):** 3384 Tests, 0 fehlgeschlagen, 0 übersprungen. Je Modul: `:model` 47, `:ical` 481, `:remote` 357, `:store` 106, `:viewlogic` 292, `:core` 910, `:platform` 199, `:app` 973, `:servercheck` 19.
+- **Emulator und Lint:** Screenshots der Debug-Galerie auf dem eigenen AVD `nck_api36` (API 36, Pixel 8, 2048 MB, am 09.12.2026 angelegt): keine Layoutprobleme, das Ripple ist nicht aufnehmbar. Lint: 0 Fehler der Art NewApi (zuletzt vor `4a20f41` gelaufen, danach nicht erneut). Bestehende Lint-Fehler (nicht aus dieser Runde): 3 in `:app` (Maskierung in `local.properties`, Übersetzung der Debug-Galerie, `exported` im Debug-Manifest) und 4 falsche MissingPermission-Meldungen in `:platform`.
