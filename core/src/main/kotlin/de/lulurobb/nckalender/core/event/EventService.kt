@@ -14,6 +14,7 @@ import de.lulurobb.nckalender.core.store.QueuePosition
 import de.lulurobb.nckalender.core.store.StoredObject
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.ical.alarm.AlarmCodec
+import de.lulurobb.nckalender.ical.event.AttendeeLines
 import de.lulurobb.nckalender.ical.event.EditResult
 import de.lulurobb.nckalender.ical.event.EventContent
 import de.lulurobb.nckalender.ical.event.EventEditor
@@ -36,10 +37,12 @@ import de.lulurobb.nckalender.model.ComponentType
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.event.Attendee
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.EventVisibility
+import de.lulurobb.nckalender.model.event.InvitationAnswer
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
@@ -93,6 +96,15 @@ enum class ScopeIntent { EDIT, DELETE }
  * all following" that splits a series writes the new series into the chosen calendar and leaves the old one where it is: new series
  * first, then the old one with its queue row moved to the end (6.7 step 5, 7.6); a split is refused as well while the old object is in
  * conflict.
+ *
+ * **Attendees (TN-01, TN-03, TN-04).** The form's attendees ([EventFields.attendees], null = unchanged) are merged like the other fields and
+ * written by the editor; the first attendee of an event brings the user as `ORGANIZER` (the first address of `calendar-user-address-set`, the
+ * display name as `CN`), and the server mails the invitations (implicit scheduling; the app never sends mail and never sets
+ * `x-nc-scheduling: false` for own events). Adding attendees without a known user address is refused ([ChangeRejection.SCOPE_NOT_ALLOWED]):
+ * without an organizer the server would not invite anybody. [answerInvitation] is the one change allowed on an invitation: it sets the
+ * user's `PARTSTAT` on the whole series and queues the object like any edit (works offline, SY-04); the server sends the REPLY to the
+ * organizer. Editing and deleting an invitation stay refused. An imported foreign invitation (`suppress_scheduling`) cannot be answered: the
+ * server would not reach its organizer, so it stays read-only.
  *
  * **Default reminders (ER-02, 8.7).** Only [newEventFields] and [fieldsForInsert] put the default reminder (ES-05, ES-06) into the
  * form; [createEvent] writes the reminders it gets, so the user can remove it (one of the wrong kind for the event is converted to the
@@ -331,6 +343,15 @@ class EventService(
         write { now, zone -> runPlanned { planDelete(ref, scope, now, zone) } }
 
     /**
+     * Answers the invitation [ref] with [answer] (TN-03): the user's `PARTSTAT` on the whole series (MVP: one answer for all occurrences),
+     * `DTSTAMP` now, `SEQUENCE` unchanged, queued as a PUT (offline too, SY-04); the server sends the REPLY. `Saved(null)` (no undo) also when
+     * the answer was given already. Refused with [ChangeRejection.READ_ONLY]: not an invitation (an own event, the user not an attendee, no
+     * user address known), a calendar that does not allow changes, an imported foreign invitation; `NOT_FOUND` for an unknown occurrence.
+     */
+    suspend fun answerInvitation(ref: OccurrenceRef, answer: InvitationAnswer): ChangeResult =
+        write { now, zone -> runPlanned { planAnswer(ref, answer, now, zone) } }
+
+    /**
      * Takes back the change of [token] (GE-03, 9.9, 14.1 Nr. 6): see the class description. `Saved(null)` if it worked;
      * `Rejected(NOT_FOUND)` if the token is unknown, used or expired, an object is not as the change left it, or the old state
      * cannot be restored (the calendar is gone, the address is taken again); `Rejected(READ_ONLY)` if a right was revoked meanwhile;
@@ -471,6 +492,7 @@ class EventService(
             recurrence = RecurrenceChoice.Unchanged,
             color = content.color,
             visibility = content.visibility,
+            attendees = content.attendees,
         )
 
     /** One occurrence as read: [content] as the editor sees it, [inherited] as the detail shows it (an override takes missing fields from the series). */
@@ -508,9 +530,13 @@ class EventService(
             NewEventBuilder.Problem.END_BEFORE_START -> return reject(ChangeRejection.END_BEFORE_START)
             NewEventBuilder.Problem.RECURRENCE_NOT_WRITABLE, NewEventBuilder.Problem.REMINDER_DOES_NOT_FIT_EVENT -> return reject(ChangeRejection.SCOPE_NOT_ALLOWED)
         }
+        val attendees = fields.attendees.orEmpty()
+        val organizer = organizerIdentity()
+        if (attendees.isNotEmpty() && organizer == null) return reject(ChangeRejection.SCOPE_NOT_ALLOWED)
         val event = builder.build(usable, now, zone)
+        val text = AttendeeLines.withAttendees(event.text, attendees, organizer, userAddresses())
         val id = store.transaction {
-            val created = store.insertLocalObject(calendar.info.id, calendar.hrefFor(event.fileName), event.uid, event.text, DerivedColumns.of(event.text, userAddresses()), now)
+            val created = store.insertLocalObject(calendar.info.id, calendar.hrefFor(event.fileName), event.uid, text, DerivedColumns.of(text, userAddresses()), now)
             store.database.accountQueries.updateLastUsedCalendar(calendar.href)
             created
         }
@@ -554,7 +580,11 @@ class EventService(
 
         fun planWrite(commit: (StoredObject) -> Outcome): Plan = Plan.Write(obj.id, obj.localVersion, text, commit)
 
-        return when (val result = editor.apply(text, ref.recurrenceKey, effective, scope, now, zone, addresses)) {
+        val organizer = organizerIdentity()
+        val addsAttendees = effective.attendees?.let { AttendeeLines.delta(occurrence.content.attendees, it).second.isNotEmpty() } == true
+        if (addsAttendees && organizer == null && occurrence.content.organizer == null) return done(ChangeRejection.SCOPE_NOT_ALLOWED)
+
+        return when (val result = editor.apply(text, ref.recurrenceKey, effective, scope, now, zone, addresses, organizer)) {
             is EditResult.Rejected -> done(result.reason)
             EditResult.Unchanged ->
                 if (destination == null) Plan.Done(saved(emptyList(), null)) else planWrite { moveObject(it, text, text, source, destination, now, addresses) }
@@ -587,6 +617,7 @@ class EventService(
             recurrence = user.recurrence,
             color = pick(base.color, user.color, current.color),
             visibility = pick(base.visibility, user.visibility, current.visibility),
+            attendees = pick(base.attendees, user.attendees, current.attendees),
         )
 
     private fun <T> pick(base: T, user: T, current: T): T = if (user == base) current else user
@@ -650,6 +681,38 @@ class EventService(
 
     private fun expectAfterDelete(id: ObjectId, outcome: DeleteOutcome): Expect.Deleted =
         Expect.Deleted(if (outcome == DeleteOutcome.TOMBSTONED) store.storedObject(id)?.localVersion else null)
+
+    // ---- answer (TN-03) ----
+
+    private fun planAnswer(ref: OccurrenceRef, answer: InvitationAnswer, now: Instant, zone: ZoneId): Plan {
+        val obj = store.storedObject(ref.objectId)
+        if (obj == null || obj.deleted || obj.component != ComponentType.VEVENT) return done(ChangeRejection.NOT_FOUND)
+        val calendar = store.calendar(obj.calendarId) ?: return done(ChangeRejection.NOT_FOUND)
+        if (!calendar.rights.canModify || obj.suppressScheduling) return done(ChangeRejection.READ_ONLY)
+        val text = readText(obj.id) ?: return done(ChangeRejection.NOT_FOUND)
+        val addresses = userAddresses()
+        if (addresses.isEmpty()) return done(ChangeRejection.READ_ONLY)
+        val parsed = parse(text, zone) ?: return done(ChangeRejection.NOT_FOUND)
+        val occurrence = occurrenceOf(parsed, ref.recurrenceKey, zone, addresses) ?: return done(ChangeRejection.NOT_FOUND)
+        if (!occurrence.content.isInvitation) return done(ChangeRejection.READ_ONLY)
+        val answered = AttendeeLines.answer(text, answer.status, addresses, now) ?: return done(ChangeRejection.READ_ONLY)
+        if (answered == text) return Plan.Done(saved(emptyList(), null))
+        return Plan.Write(obj.id, obj.localVersion, text) { current ->
+            val written = store.applyLocalEdit(current.id, answered, DerivedColumns.of(answered, addresses), now, QueuePosition.KEEP)
+            if (written == LocalEditResult.WRITTEN) saved(listOf(current.id), null) else reject(ChangeRejection.NOT_FOUND)
+        }
+    }
+
+    /**
+     * TN-01: the user as organizer: the first address of `calendar-user-address-set` and the display name as `CN`; null if the account has
+     * no address (then nobody can be invited).
+     */
+    private fun organizerIdentity(): Attendee? {
+        val row = store.database.accountQueries.selectAccount().executeAsOneOrNull() ?: return null
+        val address = row.user_addresses.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        val key = Attendee.keyOf(address).takeIf { it.isNotEmpty() } ?: return null
+        return Attendee(address = key, name = row.display_name?.trim()?.takeIf { it.isNotEmpty() })
+    }
 
     // ---- delete ----
 

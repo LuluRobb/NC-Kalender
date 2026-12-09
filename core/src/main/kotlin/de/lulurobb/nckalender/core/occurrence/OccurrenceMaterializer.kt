@@ -373,16 +373,19 @@ class OccurrenceMaterializer(
         }
 
     /**
-     * TE-05: rebuilds the event objects whose text has a COLOR line but whose rows carry no colour (rows written before schema
-     * version 2). Cheap when there is nothing to do; call it once at start. Returns the number of objects rebuilt.
+     * TE-05: one full pass for rows written before schema version 2: reads the text of every event object through the content source
+     * (also objects kept in a file) and rebuilds those that have a `COLOR` property (with or without parameters, at any level). The caller
+     * persists that the pass is done and does not call it again. Returns the number of objects rebuilt.
      */
     fun backfillEventColors(): Int {
         var count = 0
-        for (batch in occurrences.objectsMissingEventColor().executeAsList().chunked(REBUILD_BATCH)) {
+        for (batch in objects.selectEventObjectIds().executeAsList().chunked(REBUILD_BATCH)) {
+            val hits = batch.filter { id -> readContent(ObjectId(id))?.let { COLOR_LINE.containsMatchIn(it) } == true }
+            if (hits.isEmpty()) continue
             val done: Int = database.transactionWithResult {
                 val window = windowOrCreate()
                 val addresses = userAddresses()
-                batch.count { rebuildFromStore(ObjectId(it), window, addresses) }
+                hits.count { rebuildFromStore(ObjectId(it), window, addresses) }
             }
             count += done
         }
@@ -499,6 +502,8 @@ class OccurrenceMaterializer(
     companion object {
         /** The window grows at most this many years before and after the current month (5.3). A view stops paging there. */
         const val LIMIT_YEARS: Long = 10
+
+        private val COLOR_LINE = Regex("(?im)^COLOR[;:]")
 
         /** Objects per transaction in [rebuildAll]. */
         private const val REBUILD_BATCH = 50

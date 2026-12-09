@@ -44,7 +44,7 @@ internal object SearchScenarios {
         Scenario("search-empty", "Suche", "Suche: leeres Feld mit Hinweis") { Fixed(query = "", state = null) },
         Scenario("search-short", "Suche", "Suche: ein Zeichen (zu kurz)") { Fixed(query = "z", state = null) },
         Scenario("search-hits", "Suche", "Suche: Treffer nach Tagen, vergangene abgeschwächt") {
-            Fixed(query = "zahn", state = SearchState("zahn", SearchLogic.limit(hits().sortedBy { start(it) }, startOfToday())))
+            Fixed(query = "zahn", state = SearchState("zahn", SearchLogic.limit(hits().sortedBy { start(it) }, startOfToday(), zone)))
         },
         Scenario("search-none", "Suche", "Suche: keine Treffer") {
             Fixed(query = "qwxyz", state = SearchState("qwxyz", de.lulurobb.nckalender.model.search.SearchResult.EMPTY))

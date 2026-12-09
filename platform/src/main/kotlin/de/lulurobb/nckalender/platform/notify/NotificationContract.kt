@@ -24,6 +24,16 @@ object NotificationContract {
 
     /** Id of the reminder notification channel. */
     const val CHANNEL_REMINDERS = "reminders"
+
+    /** Id of the channel of the change notifications in shared calendars (ER-08), default importance. */
+    const val CHANNEL_CHANGES = "changes"
+
+    /**
+     * Tap on the notification of a deleted event (ER-08): the day view of the date in [EXTRA_EPOCH_DAY] (a `Long`). Same action
+     * and extra as the widget contract (`WidgetContract` in `:app`), which reads it; `:platform` cannot see `:app`.
+     */
+    const val ACTION_OPEN_DAY = "de.lulurobb.nckalender.OPEN_DAY"
+    const val EXTRA_EPOCH_DAY = "de.lulurobb.nckalender.extra.EPOCH_DAY"
 }
 
 /** What a tap on a reminder notification asks the app to open (see [NotificationContract]). */

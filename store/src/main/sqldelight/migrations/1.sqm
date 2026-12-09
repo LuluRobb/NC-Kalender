@@ -1,4 +1,12 @@
--- Migration 1 to 2 (stage 2). Every statement is independent and additive; other packages append below.
+-- Migration 1 to 2 (stage 2). Schema version 1 is released; version 2 is not installed on any device yet. This file stays open for further
+-- additive statements (independent of each other) until a build with schema version 2 is installed on a device. From then on it is frozen
+-- and every new schema change goes to a new file 2.sqm (version 3).
 
 -- S2-1, TE-05: own colour of an event (COLOR as written); the rows written before get it by a one-time rebuild at start.
 ALTER TABLE occurrence ADD COLUMN event_color TEXT;
+
+-- S2-7, ER-08: change notifications per calendar (device-local, default off), like hidden.
+ALTER TABLE calendar ADD COLUMN notify_changes INTEGER NOT NULL DEFAULT 0;
+
+-- S2-5, FR-04: the subscribed ICS address (cs:source) of a SUBSCRIPTION calendar, shown in its settings; NULL for other calendars.
+ALTER TABLE calendar ADD COLUMN subscription_source TEXT;

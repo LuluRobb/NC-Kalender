@@ -232,6 +232,15 @@ class AppController(
     /** KA-04: the "Neuer Kalender" dialog (drawer entry, KA-07); the drawer closes. */
     fun openNewCalendar() = push(InAppScreen.NewCalendar)
 
+    /** FR-01, FR-02: "Freigaben" of an own calendar (from its settings). */
+    fun openShares(id: de.lulurobb.nckalender.model.CalendarId) = push(InAppScreen.Shares(id))
+
+    /** FR-01: "Teilen mit", the search for users and groups (from "Freigaben"). */
+    fun openShareSearch(id: de.lulurobb.nckalender.model.CalendarId) = push(InAppScreen.ShareSearch(id))
+
+    /** FR-05: the "Abonnement hinzufügen" dialog (drawer entry, KA-07); the drawer closes. */
+    fun openAddSubscription() = push(InAppScreen.AddSubscription)
+
     private fun push(screen: InAppScreen) {
         val current = mutableState.value
         if (current.route is AppRoute.Setup && !(current.screensOverRelogin && current.account != null)) return

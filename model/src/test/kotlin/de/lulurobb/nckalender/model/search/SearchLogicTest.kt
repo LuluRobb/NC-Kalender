@@ -42,8 +42,8 @@ class SearchLogicTest {
     }
 
     @Test
-    fun `no upcoming hit gives index -1`() {
-        assertEquals(-1, SearchLogic.limit(listOf(hit(1, 1, 5)), today).firstUpcomingIndex)
+    fun `no upcoming hit scrolls to the latest hit`() {
+        assertEquals(1, SearchLogic.limit(listOf(hit(1, 1, 5), hit(2, 2, 5)), today).firstUpcomingIndex)
     }
 
     @Test
@@ -64,5 +64,26 @@ class SearchLogicTest {
         val result = SearchLogic.limit(past + future, today, maxHits = 8, maxPast = 3)
         assertEquals(8, result.hits.size)
         assertEquals(7, result.firstUpcomingIndex)
+    }
+
+    @Test
+    fun `an empty list has no scroll index`() {
+        assertEquals(-1, SearchLogic.limit(emptyList(), today).firstUpcomingIndex)
+    }
+
+    @Test
+    fun `an all-day event of today counts as upcoming in the device zone`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val startOfToday = java.time.LocalDate.of(2026, 6, 1).atStartOfDay(zone).toInstant()
+        val allDay = Occurrence(
+            OccurrenceRef(ObjectId(9), ""), CalendarId(1), "T", null,
+            EventTime.AllDay(java.time.LocalDate.of(2026, 6, 1), java.time.LocalDate.of(2026, 6, 1)), 0, false, false, false,
+        )
+        assertEquals(1, SearchLogic.limit(listOf(hit(1, 1, 5), allDay), startOfToday, zone).firstUpcomingIndex)
+    }
+
+    @Test
+    fun `decomposed and composed umlauts match each other`() {
+        assertTrue(SearchLogic.matches(SearchLogic.normalize("\u00fcbung"), "U\u0308bung", null, null))
     }
 }

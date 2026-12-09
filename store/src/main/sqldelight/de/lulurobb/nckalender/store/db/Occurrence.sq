@@ -89,13 +89,6 @@ VALUES (:objectId, :recurrenceKey, :calendarId, :startUtc, :endUtc, :allDay, :st
 setOccurrenceColor:
 UPDATE occurrence SET event_color = :eventColor WHERE object_id = :objectId AND recurrence_key = :recurrenceKey;
 
--- TE-05 (named without "select": it only filters by the raw text, it does not return it): event objects whose text has a COLOR line but whose rows carry no colour yet (rows written before schema version 2). The
--- caller rebuilds them once; objects without any colour are not listed.
-objectsMissingEventColor:
-SELECT obj.id FROM calendar_object obj
-WHERE obj.component = 'VEVENT' AND obj.deleted = 0 AND obj.ics LIKE '%' || char(10) || 'COLOR:%'
-  AND NOT EXISTS (SELECT 1 FROM occurrence r WHERE r.object_id = obj.id AND r.event_color IS NOT NULL);
-
 -- 5.3 rule 4: objects to expand again after a zone change.
 selectZoneDependentObjectIds:
 SELECT DISTINCT object_id FROM occurrence WHERE zone_dependent = 1;
@@ -107,15 +100,20 @@ upsertExpansionWindow:
 INSERT INTO expansion_window(id, from_utc, to_utc, zone_id) VALUES (1, :fromUtc, :toUtc, :zoneId)
 ON CONFLICT(id) DO UPDATE SET from_utc = excluded.from_utc, to_utc = excluded.to_utc, zone_id = excluded.zone_id;
 
--- SU-01: every occurrence of the visible calendars with the text fields to search (title and location as in selectInRange,
--- the description of the object). LIKE is only ASCII case-insensitive, so the matching is done by the caller on each row
--- (use the mapper form and keep only the hits, so the descriptions are not all held in memory). Ordered by start.
-selectSearchCandidates:
-SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
-       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location, obj.description,
-       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation
+-- SU-01: one row per VEVENT object of the visible calendars with the stored text fields of the master and the span of the
+-- series (the search matches per object, not per occurrence). has_override = 1 when an override row exists, so the object
+-- text must be read for the own texts of the overrides. LIKE is only ASCII case-insensitive, so the caller matches.
+selectSearchObjects:
+SELECT obj.id, obj.calendar_id, obj.summary, obj.location, obj.description, obj.first_start_utc, obj.last_end_utc, obj.updated_at,
+       obj.state, obj.is_recurring, obj.is_invitation, c.color_override, c.server_color, c.can_modify,
+       CASE WHEN EXISTS (SELECT 1 FROM occurrence r WHERE r.object_id = obj.id AND r.is_override = 1) THEN 1 ELSE 0 END AS has_override
+FROM calendar_object obj
+JOIN calendar c ON c.id = obj.calendar_id
+WHERE c.hidden = 0 AND obj.deleted = 0 AND obj.component = 'VEVENT';
+
+-- SU-01: the occurrence rows of the matching objects (the own title and location of an override, NULL = inherited).
+selectSearchRows:
+SELECT o.object_id, o.recurrence_key, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       o.summary AS own_summary, o.location AS own_location, o.is_override, o.event_color
 FROM occurrence o
-JOIN calendar c ON c.id = o.calendar_id
-JOIN calendar_object obj ON obj.id = o.object_id
-WHERE c.hidden = 0 AND obj.deleted = 0
-ORDER BY o.start_utc, o.end_utc DESC, o.object_id, o.recurrence_key;
+WHERE o.object_id IN :objectIds;

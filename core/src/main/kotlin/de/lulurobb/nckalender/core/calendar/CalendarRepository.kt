@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.toStoredColor
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
+import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.ComponentType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -53,6 +54,21 @@ class CalendarRepository(
             }
             if (changed == true) reminders.allChanged()
             changed != null
+        }
+
+    /**
+     * Switches the change notifications of a shared or group calendar on or off on this device (ER-08, default off).
+     * An own calendar never notifies (nobody else writes there by default), so it is refused.
+     * @return false if the calendar does not exist or is an own calendar.
+     */
+    suspend fun setNotifyChanges(id: CalendarId, enabled: Boolean): Boolean =
+        withContext(store.ioDispatcher) {
+            store.transaction {
+                val current = store.database.calendarQueries.selectCalendarById(id.value).executeAsOneOrNull()
+                val allowed = current != null && current.kind != CalendarKind.OWN.name
+                if (allowed) store.database.calendarQueries.updateCalendarNotifyChanges(enabled, id.value)
+                allowed
+            }
         }
 
     /**

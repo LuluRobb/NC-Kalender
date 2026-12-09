@@ -5,12 +5,15 @@ import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.model.event.Attendee
+import de.lulurobb.nckalender.model.event.AttendeeStatus
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.EventColors
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.EventVisibility
+import de.lulurobb.nckalender.model.event.InvitationAnswer
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
@@ -89,6 +92,12 @@ data class DetailView(
     val eventColor: Int? = null,
     /** TE-06 */
     val visibility: EventVisibility = EventVisibility.PUBLIC,
+    /** TN-02: the organizer first, then the attendees with their answers; empty without attendees. */
+    val attendees: List<Attendee> = emptyList(),
+    /** TN-03: the invitation can be answered here (the segmented button instead of the read-only notice). */
+    val canAnswer: Boolean = false,
+    /** TN-03: the own answer the segmented button shows; null or NEEDS_ACTION = none chosen yet. */
+    val ownAnswer: AttendeeStatus? = null,
 ) {
     val isRecurring: Boolean get() = recurrence !is RecurrenceInfo.None
 }
@@ -210,6 +219,36 @@ class DetailModel(
         channel.trySend(DetailEffect.ShareText)
     }
 
+    /**
+     * TN-03: answers the invitation with [answer] (the whole series). The snackbar says "Antwort gesendet", or offline "Antwort wird
+     * gesendet, sobald der Server erreichbar ist" (the answer waits in the queue, SY-04); a refusal is its reason. The same answer again
+     * and a second tap while one runs do nothing.
+     */
+    fun answer(answer: InvitationAnswer) {
+        val view = state.value.view ?: return
+        if (!view.canAnswer || view.ownAnswer == answer.status || !busy.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            try {
+                val result = try {
+                    platform.answerInvitation(ref, answer)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    messages.post(UiMessage.ChangeFailed)
+                    return@launch
+                }
+                val message = if (result is ChangeResult.Saved) {
+                    UiMessage.InvitationAnswered(queued = platform.syncOverview.value.offline)
+                } else {
+                    result.toMessage(ChangeKind.CHANGED)
+                }
+                messages.post(message)
+            } finally {
+                busy.update { false }
+            }
+        }
+    }
+
     /** "Termin löschen": a series asks the scope, a single event asks for confirmation (TE-11). */
     fun onDelete() {
         val view = state.value.view ?: return
@@ -311,6 +350,9 @@ class DetailModel(
                 organizerName = detail.organizerName?.trim()?.ifEmpty { null },
                 eventColor = EventColors.displayArgb(detail.color),
                 visibility = detail.visibility,
+                attendees = detail.attendees,
+                canAnswer = detail.isInvitation && detail.canAnswer,
+                ownAnswer = detail.ownAnswer,
             )
         }
 

@@ -16,10 +16,12 @@ import de.lulurobb.nckalender.ical.text.IcsParser
 import de.lulurobb.nckalender.ical.text.IcsWriter
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.ComponentType
+import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.remote.dav.FetchedObject
 import de.lulurobb.nckalender.store.db.SelectObjectByHref
 import java.time.Instant
+import java.time.LocalDate
 
 /** What applying downloads did (collected over one calendar or one run). */
 internal class ApplyTally {
@@ -33,6 +35,12 @@ internal class ApplyTally {
 
     /** `href` and ETag of each unreadable object, to tell the user once per version (M5). */
     val unreadableKeys = ArrayList<String>()
+
+    /** ER-08: true when created, changed and deleted events are to be captured in [detected] (a calendar with notifications on, a real delta). */
+    var captureChanges = false
+
+    /** ER-08: the events the download created, changed or deleted (only VEVENT, only while [captureChanges]). */
+    internal val detected = ArrayList<DetectedChange>()
 }
 
 /**
@@ -77,6 +85,7 @@ internal class ObjectApplier(
                 val id = store.insertServerObject(calendarId, fetched.href, uid, component, etag, text, ObjectDerived(), now)
                 tally.written++
                 tally.changed.add(id)
+                detect(id, uid, component, ChangeKind.CREATED, tally)
             } else if (row.etag == null || row.etag != etag) {
                 applyToExisting(row, uid, component, etag, text, tally)
             }
@@ -101,6 +110,7 @@ internal class ObjectApplier(
             if (written) {
                 tally.written++
                 tally.changed.add(id)
+                detect(id, uid, component, ChangeKind.CHANGED, tally)
             }
             return written
         }
@@ -131,7 +141,7 @@ internal class ObjectApplier(
             val row = objects.selectObjectByHref(calendarId.value, href).executeAsOneOrNull() ?: return@transaction
             val id = ObjectId(row.id)
             when (row.state.toObjectState()) {
-                ObjectState.CLEAN -> remove(id, tally)
+                ObjectState.CLEAN -> removeNoting(id, row.uid, row.component, tally)
                 ObjectState.PENDING ->
                     when {
                         row.deleted -> remove(id, tally)
@@ -150,6 +160,36 @@ internal class ObjectApplier(
                 }
             }
         }
+    }
+
+    /** A deletion by the server: the title and time are read first, the row is gone afterwards (ER-08). */
+    private fun removeNoting(id: ObjectId, uid: String, component: String, tally: ApplyTally) {
+        val gone = if (tally.captureChanges && component == ComponentType.VEVENT.name) snapshot(id, uid, ChangeKind.DELETED) else null
+        if (store.removeObject(id)) {
+            tally.changed.add(id)
+            if (gone != null) tally.detected.add(gone)
+        }
+    }
+
+    /** ER-08: notes an event the server created or changed; the derived columns and occurrences are written already (the store listener runs in the same transaction). */
+    private fun detect(id: ObjectId, uid: String, component: ComponentType, kind: ChangeKind, tally: ApplyTally) {
+        if (!tally.captureChanges || component != ComponentType.VEVENT) return
+        tally.detected.add(snapshot(id, uid, kind))
+    }
+
+    private fun snapshot(id: ObjectId, uid: String, kind: ChangeKind): DetectedChange {
+        val title = objects.selectObjectById(id.value).executeAsOneOrNull()?.summary.orEmpty()
+        val rows = store.database.occurrenceQueries.selectOccurrencesOfObject(id.value).executeAsList()
+        val now = time.now().toEpochMilli()
+        val pick = rows.firstOrNull { it.end_utc >= now } ?: rows.firstOrNull()
+        val eventTime = pick?.let {
+            if (it.all_day) {
+                EventTime.AllDay(LocalDate.ofEpochDay(it.start_day), LocalDate.ofEpochDay(it.end_day))
+            } else {
+                EventTime.Timed(Instant.ofEpochMilli(it.start_utc), Instant.ofEpochMilli(it.end_utc), it.zone_id)
+            }
+        }
+        return DetectedChange(id, uid, kind, title, eventTime, pick?.recurrence_key.orEmpty())
     }
 
     private fun remove(id: ObjectId, tally: ApplyTally) {

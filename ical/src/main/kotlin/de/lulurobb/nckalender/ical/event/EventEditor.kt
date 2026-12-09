@@ -12,6 +12,7 @@ import de.lulurobb.nckalender.ical.text.IcsWriter
 import de.lulurobb.nckalender.ical.value.IcsDateTime
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.Attendee
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
@@ -56,7 +57,10 @@ internal fun openEngine(
  * - `DTSTAMP` and `LAST-MODIFIED` are set to now on every changed component, `SEQUENCE` plus one if time or
  *   recurrence changed (a missing one becomes 1)
  * - reminders: removed ones are deleted, new ones appended as DISPLAY alarms, all others untouched
- * - never touched: attendees, organizer, attachments, class, colour, categories, X- properties, VTIMEZONE, unknown components
+ * - attendees (TN-01, only if [EventFields.attendees] is not null): removed lines are deleted, new ones appended, the others stay
+ *   untouched ([AttendeeLines]); the first attendee brings the `ORGANIZER` of the user, the last one takes an own organizer with it; a change
+ *   of a whole series goes to the overrides as a delta. `SEQUENCE` stays
+ * - never touched: attendees and organizer otherwise, attachments, categories, X- properties, VTIMEZONE, unknown components
  * - [EventFields.calendarId] is not used (moving between calendars is a delete and a create of the caller)
  *
  * Scopes for a series (6.7): THIS creates an override (or changes the existing one), the recurrence of the form is
@@ -94,6 +98,8 @@ class EventEditor(
      * @param fields the form values (the zone of a timed time is ignored: it comes from the stored event)
      * @param scope for a series; ignored for single events
      * @param userAddresses the addresses of the account: an invitation cannot be edited (14.1 Nr. 7); pass an empty list only if the account has none
+     * @param organizer TN-01: the user as `ORGANIZER` (mail address and display name), written when the first attendee is added to an event
+     *   without organizer; null writes none
      */
     fun apply(
         ics: String,
@@ -103,8 +109,11 @@ class EventEditor(
         now: Instant,
         deviceZone: ZoneId,
         userAddresses: Collection<String>,
+        organizer: Attendee? = null,
     ): EditResult {
         val engine = openEngine(resolver, reader, newUid, ics, deviceZone, now, nanoClock) ?: return EditResult.Rejected(ChangeRejection.NOT_FOUND)
+        engine.organizer = organizer
+        engine.userAddresses = userAddresses
         return try {
             run(engine, recurrenceKey, fields, scope, deviceZone, userAddresses)
         } catch (refused: EditEngine.Refused) {
@@ -178,6 +187,7 @@ class EventEditor(
             val newStart = target.property("DTSTART")?.let { startOf(it) }
             recurrenceChanged = engine.applyRecurrence(target, choice, old.recurrence, newStart)
         }
+        if (series && target === engine.parsed.master && engine.applyAttendeesToOverrides(old.attendees, fields.attendees)) changed = true
         if (!changed && !recurrenceChanged) return EditResult.Unchanged
         engine.touch(target, bumpSequence = timeChanged || recurrenceChanged || locationChanged)
         return EditResult.Changed(engine.text())

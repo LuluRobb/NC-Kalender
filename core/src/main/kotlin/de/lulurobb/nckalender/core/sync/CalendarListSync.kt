@@ -14,6 +14,7 @@ import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
 import de.lulurobb.nckalender.remote.dav.RemoteRights
+import de.lulurobb.nckalender.remote.dav.RemoteSubscription
 import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.store.db.Calendar
@@ -40,6 +41,7 @@ internal class CalendarListSync(
     private val store: LocalStore,
     private val accounts: AccountRepository,
     private val time: TimeSource,
+    private val subscriptionStrategy: SubscriptionStrategy = SubscriptionPolicy.STRATEGY,
 ) {
     private val calendars get() = store.database.calendarQueries
     private val objects get() = store.database.calendarObjectQueries
@@ -97,6 +99,11 @@ internal class CalendarListSync(
             remote[calendar.href] = calendar
             store.transaction<Unit> { upsert(calendar, old, index, account, state, plausible) }
         }
+        for ((index, subscription) in listing.subscriptions.withIndex()) {
+            val calendar = subscriptionCalendar(dav, subscription, state)
+            remote[subscription.href] = calendar.first
+            store.transaction<Unit> { upsertSubscription(subscription, calendar.first, calendar.second, listing.calendars.size + index) }
+        }
         // M7: only a plausible list that is not empty while calendars exist locally may count a calendar as missing, and a
         // list from which most calendars vanish at once is not believed (m14).
         val vanished = localBefore.count { it.href !in remote }
@@ -146,6 +153,61 @@ internal class CalendarListSync(
         ) {
             state.calendarsReset++
         }
+    }
+
+    /**
+     * FR-04, TE-14: the calendar of a subscription and whether its events can be synced. With [SubscriptionStrategy.SERVER_CACHE]
+     * the server's cached copy is read (webcal caching header); if the server answers with a plain subscription, or the
+     * strategy is [SubscriptionStrategy.LIST_ONLY], the subscription is listed without events. A failure that does not end
+     * the run makes this run partial and leaves the subscription without a download this time (stored events stay).
+     * Whatever the server says, a subscription is never writable.
+     */
+    private suspend fun subscriptionCalendar(dav: DavClient, subscription: RemoteSubscription, state: RunState): Pair<RemoteCalendar, Boolean> {
+        val cached = if (subscriptionStrategy != SubscriptionStrategy.SERVER_CACHE) {
+            null
+        } else {
+            when (val result = dav.subscriptionCalendar(subscription.href)) {
+                is DavResult.Ok -> result.value
+                is DavResult.Failed -> {
+                    if (result.failure.endsRun()) throw RunAbort(result.failure)
+                    state.partial(result.failure.toProblem() ?: SyncProblem.PROTOCOL)
+                    null
+                }
+            }
+        }
+        val calendar = RemoteCalendar(
+            href = subscription.href,
+            displayName = subscription.displayName ?: cached?.displayName,
+            ctag = cached?.ctag,
+            syncToken = cached?.syncToken,
+            components = cached?.components.orEmpty(),
+            colorRgb = subscription.colorRgb ?: cached?.colorRgb,
+            order = subscription.order ?: cached?.order,
+            rights = RemoteRights.NONE,
+            ownerPrincipal = null,
+            ownerDisplayName = null,
+            readOnlyFlag = true,
+        )
+        return calendar to (cached != null)
+    }
+
+    private fun upsertSubscription(subscription: RemoteSubscription, calendar: RemoteCalendar, syncable: Boolean, index: Int) {
+        val canEvent = calendar.components.isEmpty() || "VEVENT" in calendar.components
+        calendars.upsertCalendar(
+            href = calendar.href,
+            displayName = calendar.displayName?.takeIf { it.isNotBlank() } ?: fallbackName(calendar.href),
+            serverColor = calendar.colorRgb?.let { 0xFF000000L or (it.toLong() and 0xFFFFFFL) },
+            sortOrder = (calendar.order ?: (ORDER_FALLBACK + index)).toLong(),
+            kind = CalendarKind.SUBSCRIPTION.name,
+            shareKind = ShareKind.NONE.name,
+            ownerDisplayName = null,
+            canCreate = false,
+            canModify = false,
+            canDelete = false,
+            components = calendar.components.sorted().joinToString(","),
+            syncEnabled = syncable && canEvent,
+        )
+        calendars.updateCalendarSubscriptionSource(subscription.source, calendar.href)
     }
 
     /** Counts the calendars that are not in a trustworthy list and removes the ones missing twice and for a day (M7, m14). */

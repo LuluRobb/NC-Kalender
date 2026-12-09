@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Freigaben (FR-01, FR-02, DESIGN 6.1, 6.4) -->
+    <string name="shares_section">Freigaben</string>
+    <string name="shares_entry">Personen und Gruppen</string>
+    <string name="shares_entry_note">Mit wem dieser Kalender geteilt ist</string>
+    <string name="shares_title">Freigaben</string>
+    <string name="shares_add">Person oder Gruppe hinzufügen</string>
+    <string name="shares_empty">Noch mit niemandem geteilt.</string>
+    <string name="shares_retry">Erneut versuchen</string>
+    <string name="shares_type_user">Nutzer</string>
+    <string name="shares_type_group">Gruppe</string>
+    <string name="shares_read_only">Nur lesen</string>
+    <string name="shares_read_write">Lesen und schreiben</string>
+    <string name="shares_remove">Freigabe entfernen</string>
+    <string name="shares_access_title">Berechtigung</string>
+    <string name="shares_access_cd">Berechtigung von %1$s: %2$s, ändern</string>
+    <string name="sharesearch_title">Teilen mit</string>
+    <string name="sharesearch_placeholder">Name von Person oder Gruppe</string>
+    <string name="sharesearch_clear_cd">Suche leeren</string>
+    <string name="sharesearch_hint">Mindestens zwei Zeichen eingeben.</string>
+    <string name="sharesearch_searching">Wird gesucht …</string>
+    <string name="sharesearch_none">Niemand gefunden.</string>
+    <string name="msg_shared_with">Mit %1$s geteilt</string>
+    <string name="msg_share_not_applied">Mit %1$s konnte nicht geteilt werden</string>
+
+    <!-- Abonnements (FR-04, FR-05, DESIGN 5.6, 6.1, 6.6) -->
+    <string name="drawer_group_subscriptions">Abonnements</string>
+    <string name="drawer_subscription">Abonnement</string>
+    <string name="drawer_add_subscription">Abonnement hinzufügen</string>
+    <string name="subsettings_kind">Abonnement</string>
+    <string name="subsettings_read_only">Abonnements sind nur lesbar.</string>
+    <string name="subsettings_remove">Abonnement entfernen</string>
+    <string name="subremove_title">Abonnement entfernen?</string>
+    <string name="subremove_text">„%1$s“ wird in Nextcloud entfernt, auch im Webkalender. Die Termine verschwinden von diesem Gerät.</string>
+    <string name="subremove_confirm">Entfernen</string>
+    <string name="addsub_title">Abonnement hinzufügen</string>
+    <string name="addsub_add">Hinzufügen</string>
+    <string name="addsub_address">Adresse</string>
+    <string name="addsub_address_placeholder">https- oder webcal-Adresse der ICS-Datei</string>
+    <string name="addsub_address_invalid">Bitte eine https- oder webcal-Adresse eingeben.</string>
+    <string name="addsub_name_placeholder">Name des Abonnements</string>
+    <string name="addsub_note">Das Abonnement wird in Nextcloud angelegt und ist auch im Webkalender sichtbar.</string>
+    <string name="msg_subscription_added">Abonnement hinzugefügt</string>
+    <string name="msg_subscription_removed">Abonnement entfernt</string>
+</resources>

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
@@ -36,6 +37,7 @@ import de.lulurobb.nckalender.ui.components.NcDrawerAccountHeader
 import de.lulurobb.nckalender.ui.components.NcDrawerItem
 import de.lulurobb.nckalender.ui.components.NcDrawerNote
 import de.lulurobb.nckalender.ui.components.NcDrawerSectionHeader
+import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcSeparator
 import de.lulurobb.nckalender.ui.components.NcSwitch
 import de.lulurobb.nckalender.ui.components.ncFocusRing
@@ -60,8 +62,8 @@ fun AppController.openAccountSettings() {
  *
  * - A row has a colour dot (tap: the colour sheet, KA-03), the name with "nur lesen" below for a read only calendar,
  *   and a switch (KA-02). Since stage 2 a tap on the name opens the calendar settings (KA-08) and the switch is a control
- *   of its own ("<name> anzeigen"); the dot is a button with the colour name in its description. The bell (ER-08) is
- *   added by its own package.
+ *   of its own ("<name> anzeigen"); the dot is a button with the colour name in its description. A shared or group calendar
+ *   has a bell (ER-08) before the switch: on in the accent colour, off struck through; it toggles the change notifications.
  * - "Neuer Kalender" (KA-04) opens the full-screen dialog of the same name; the drawer closes.
  * - The account head opens the account settings ([openAccountSettings]).
  * - [onImportFile] is the request to open the system file picker (IM-05); the drawer closes first. The picker itself
@@ -76,7 +78,13 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
     }
     for (group in state.groups) {
         NcDrawerSectionHeader(
-            stringResource(if (group.kind == DrawerGroupKind.OWN) R.string.drawer_group_own else R.string.drawer_group_shared),
+            stringResource(
+                when (group.kind) {
+                    DrawerGroupKind.OWN -> R.string.drawer_group_own
+                    DrawerGroupKind.SHARED -> R.string.drawer_group_shared
+                    DrawerGroupKind.SUBSCRIPTIONS -> R.string.drawer_group_subscriptions
+                },
+            ),
             Modifier.semantics { heading() },
         )
         for (calendar in group.calendars) {
@@ -84,6 +92,7 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
                 DrawerCalendarRow(
                     calendar = calendar,
                     onVisibleChange = { model.setVisible(calendar.id, it) },
+                    onNotifyChange = { model.setNotify(calendar.id, it) },
                     onOpenSettings = { controller.openCalendarSettings(calendar.id) },
                     onColor = { controller.showSheet(colorSheet(model, calendar.id, sheetTitle, controller::closeSheet)) },
                 )
@@ -96,6 +105,12 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
         icon = NcIcons.Add,
         text = stringResource(R.string.drawer_new_calendar),
         onClick = controller::openNewCalendar,
+    )
+    // FR-05: "Abonnement hinzufügen" opens the full-screen dialog of the same name.
+    NcDrawerItem(
+        icon = NcIcons.Link,
+        text = stringResource(R.string.drawer_add_subscription),
+        onClick = controller::openAddSubscription,
     )
     NcDrawerItem(
         icon = NcIcons.File,
@@ -115,6 +130,7 @@ fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onI
 private fun DrawerCalendarRow(
     calendar: DrawerCalendar,
     onVisibleChange: (Boolean) -> Unit,
+    onNotifyChange: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onColor: () -> Unit,
 ) {
@@ -124,6 +140,7 @@ private fun DrawerCalendarRow(
     val dotDescription = stringResource(R.string.drawer_color_dot_cd, calendar.name, colorName)
     val settingsDescription = stringResource(R.string.drawer_open_settings_cd, calendar.name)
     val switchDescription = stringResource(R.string.drawer_visible_cd, calendar.name)
+    val bellState = stringResource(if (calendar.notifyChanges) R.string.drawer_bell_state_on else R.string.drawer_bell_state_off)
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = NcTheme.dimens.listRow).padding(start = 12.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -150,9 +167,21 @@ private fun DrawerCalendarRow(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (calendar.readOnly) {
+            if (calendar.subscription) {
+                Text(stringResource(R.string.drawer_subscription), style = NcTheme.type.label, color = colors.label2)
+            } else if (calendar.readOnly) {
                 Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.label, color = colors.label2)
             }
+        }
+        // ER-08: the bell of a shared or group calendar; on: accent, off: struck through and quiet.
+        if (calendar.canNotify) {
+            NcIconButton(
+                icon = if (calendar.notifyChanges) NcIcons.Bell else NcIcons.BellOff,
+                contentDescription = stringResource(if (calendar.notifyChanges) R.string.drawer_bell_on_cd else R.string.drawer_bell_off_cd, calendar.name),
+                onClick = { onNotifyChange(!calendar.notifyChanges) },
+                tint = if (calendar.notifyChanges) colors.accent else colors.label3,
+                modifier = Modifier.semantics { stateDescription = bellState },
+            )
         }
         // KA-02: the switch alone toggles the visibility.
         NcSwitch(

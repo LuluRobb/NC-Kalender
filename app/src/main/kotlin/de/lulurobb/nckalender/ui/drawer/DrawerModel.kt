@@ -11,8 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-/** The two groups of the drawer (KA-07, DESIGN 5.6). Group shares cannot be told apart, so all shares are [SHARED]. */
-enum class DrawerGroupKind { OWN, SHARED }
+/**
+ * The groups of the drawer (KA-07, DESIGN 5.6). Group shares cannot be told apart, so all shares are [SHARED]; subscriptions
+ * (FR-04) have their own group.
+ */
+enum class DrawerGroupKind { OWN, SHARED, SUBSCRIPTIONS }
 
 /** The account head of the drawer: initials for the avatar, the name and the server without scheme. */
 data class DrawerAccount(val initials: String, val name: String, val server: String)
@@ -28,6 +31,12 @@ data class DrawerCalendar(
     /** KA-02, this device only. */
     val hidden: Boolean,
     val hasColorOverride: Boolean,
+    /** FR-04: a subscription; the row says "Abonnement" instead of "nur lesen". */
+    val subscription: Boolean = false,
+    /** ER-08: the bell is shown (shared and group calendars only). */
+    val canNotify: Boolean = false,
+    /** ER-08: change notifications are on for this calendar (this device only, default off). */
+    val notifyChanges: Boolean = false,
 )
 
 class DrawerGroup(val kind: DrawerGroupKind, val calendars: List<DrawerCalendar>)
@@ -35,21 +44,25 @@ class DrawerGroup(val kind: DrawerGroupKind, val calendars: List<DrawerCalendar>
 /** What the drawer shows: the account head and the non-empty groups in the order own, shared. */
 data class DrawerState(val account: DrawerAccount?, val groups: List<DrawerGroup>) {
 
-    /** The calendar with [id] in any group, null when it is not listed (gone, or a subscription). */
+    /** The calendar with [id] in any group, null when it is not listed (gone). */
     fun calendar(id: CalendarId): DrawerCalendar? = groups.firstNotNullOfOrNull { group -> group.calendars.firstOrNull { it.id == id } }
 }
 
 /**
  * Builds the drawer content from the platform state (KA-07): own calendars under "Eigene Kalender", every shared
- * calendar (user or group share, [CalendarInfo.shareKind] is not needed) under "Geteilt". Subscriptions are not
- * shown in the MVP (FR-04 is stage 2). Inside a group the order of the server counts ([CalendarInfo.order]), then the
+ * calendar (user or group share, [CalendarInfo.shareKind] is not needed) under "Geteilt", subscriptions under
+ * "Abonnements" (FR-04). Inside a group the order of the server counts ([CalendarInfo.order]), then the
  * name. Empty groups are left out.
  */
 fun buildDrawerState(account: AccountView?, calendars: List<CalendarInfo>): DrawerState {
     val sorted = calendars.sortedWith(compareBy<CalendarInfo> { it.order }.thenBy { it.displayName.lowercase() })
     val groups = buildList {
         for (kind in DrawerGroupKind.entries) {
-            val wanted = if (kind == DrawerGroupKind.OWN) CalendarKind.OWN else CalendarKind.SHARED
+            val wanted = when (kind) {
+                DrawerGroupKind.OWN -> CalendarKind.OWN
+                DrawerGroupKind.SHARED -> CalendarKind.SHARED
+                DrawerGroupKind.SUBSCRIPTIONS -> CalendarKind.SUBSCRIPTION
+            }
             val rows = sorted.filter { it.kind == wanted }.map { it.toRow() }
             if (rows.isNotEmpty()) add(DrawerGroup(kind, rows))
         }
@@ -62,8 +75,11 @@ private fun CalendarInfo.toRow() = DrawerCalendar(
     name = displayName,
     color = color,
     readOnly = rights.readOnly,
+    subscription = kind == CalendarKind.SUBSCRIPTION,
     hidden = hidden,
     hasColorOverride = colorOverride != null,
+    canNotify = kind == CalendarKind.SHARED,
+    notifyChanges = notifyChanges,
 )
 
 private fun AccountView.toHead(): DrawerAccount {
@@ -97,6 +113,9 @@ class DrawerModel(private val platform: AppPlatform, scope: CoroutineScope) {
 
     /** The switch of a row: [visible] true shows the calendar in the views (KA-02). */
     fun setVisible(id: CalendarId, visible: Boolean) = platform.setCalendarHidden(id, !visible)
+
+    /** The bell of a shared or group calendar (ER-08): [enabled] true switches the change notifications on. */
+    fun setNotify(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
 
     /** A colour of the colour sheet (KA-03); applies on this device only. */
     fun setColor(id: CalendarId, color: Int) = platform.setCalendarColor(id, color)

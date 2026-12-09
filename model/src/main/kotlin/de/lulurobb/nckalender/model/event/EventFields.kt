@@ -17,6 +17,11 @@ data class EventFields(
     val color: String? = null,
     /** TE-06: the `CLASS` of the event. */
     val visibility: EventVisibility = EventVisibility.PUBLIC,
+    /**
+     * TN-01: the attendees (`ATTENDEE` lines) as the form shows them; null = leave the stored attendees as they are (every caller that does
+     * not edit attendees). Lines are compared by [Attendee.key]: removed ones are deleted, new ones appended, all others stay untouched (TE-13).
+     */
+    val attendees: List<Attendee>? = null,
 )
 
 /** TE-06: who sees what in a shared calendar; `CLASS` PUBLIC (also when missing or unknown), CONFIDENTIAL, PRIVATE. */
@@ -57,4 +62,13 @@ data class EventDetail(
     val color: String? = null,
     /** TE-06 */
     val visibility: EventVisibility = EventVisibility.PUBLIC,
+    /** TN-02: the organizer first (if any, [Attendee.isOrganizer]), then the attendees in the order of the event; empty without attendees. */
+    val attendees: List<Attendee> = emptyList(),
+    /**
+     * TN-03: the user may answer this invitation here (attendee, not organizer, writable calendar, not an imported foreign invitation whose
+     * organizer the server cannot reach). Edit and delete stay refused (TN-04).
+     */
+    val canAnswer: Boolean = false,
+    /** TN-03: the user's own answer to an invitation (the `PARTSTAT` of the user's attendee line), null if not invited. */
+    val ownAnswer: AttendeeStatus? = null,
 )

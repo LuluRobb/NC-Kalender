@@ -57,6 +57,33 @@ internal object CalendarParsing {
         return response.property(DavNs.NC, "deleted-at")?.trimmedText == null
     }
 
+    /** FR-04: a subscription is a child with `cs:subscribed` in `resourcetype` (listing without webcal caching). */
+    fun isSubscription(response: DavResponse): Boolean {
+        val type = response.property(DavNs.DAV, "resourcetype") ?: return false
+        return type.has(DavNs.CS, "subscribed") && !type.has(DavNs.NC, "deleted-calendar")
+    }
+
+    fun subscription(response: DavResponse, href: String): RemoteSubscription = RemoteSubscription(
+        href = HrefNormalizer.asCollection(href),
+        displayName = response.property(DavNs.DAV, "displayname")?.trimmedText,
+        source = response.property(DavNs.CS, "source")?.hrefOrText(),
+        colorRgb = colorRgb(response.property(DavNs.IC, "calendar-color")?.text),
+        order = response.property(DavNs.IC, "calendar-order")?.text?.trim()?.toIntOrNull(),
+        refreshRate = response.property(DavNs.IC, "refreshrate")?.trimmedText,
+    )
+
+    /** FR-02: the entries of `oc:invite`; entries without an href are skipped. */
+    fun shares(invite: XmlElement?): List<RemoteShare> =
+        invite?.children(DavNs.OC, "user").orEmpty().mapNotNull { user ->
+            val principal = user.hrefText ?: return@mapNotNull null
+            val access = user.child(DavNs.OC, "access")
+            RemoteShare(
+                principal = principal,
+                commonName = user.child(DavNs.OC, "common-name")?.trimmedText,
+                readWrite = access?.has(DavNs.OC, "read-write") == true,
+            )
+        }
+
     /** [href] is the canonical collection href of [response] (the caller has checked it). */
     fun calendar(response: DavResponse, href: String): RemoteCalendar {
         val flag = readOnlyFlag(response)

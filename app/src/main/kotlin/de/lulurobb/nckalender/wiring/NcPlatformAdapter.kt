@@ -235,6 +235,12 @@ class NcPlatformAdapter(
 
     override suspend fun shareIcs(ref: OccurrenceRef): String? = service { nc.eventQueries.shareIcs(ref) }
 
+    override suspend fun searchAttendees(query: String): de.lulurobb.nckalender.model.event.AttendeeSearchResult =
+        service { nc.attendeeSearch.search(query) }
+
+    override suspend fun answerInvitation(ref: OccurrenceRef, answer: de.lulurobb.nckalender.model.event.InvitationAnswer): ChangeResult =
+        service { nc.eventService.answerInvitation(ref, answer) }
+
     override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> =
         service { nc.eventService.allowedScopes(ref, dayShift, purpose.toScopeIntent()) }
 
@@ -269,6 +275,8 @@ class NcPlatformAdapter(
 
     override fun setCalendarColor(id: CalendarId, color: Int?) = launchWhenReady { nc.calendars.setColorOverride(id, color) }
 
+    override fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) = launchWhenReady { nc.calendars.setNotifyChanges(id, enabled) }
+
     // ---- calendar management (KA-04 to KA-06, KA-08) ----
 
     override suspend fun createCalendar(name: String, color: Int): CalendarActionResult = service { nc.calendarAdmin.create(name, color) }
@@ -281,6 +289,28 @@ class NcPlatformAdapter(
     override suspend fun calendarDeleteInfo(id: CalendarId): CalendarDeleteInfo? = service { nc.calendarAdmin.deleteInfo(id) }
 
     override suspend fun deleteCalendar(id: CalendarId): CalendarActionResult = service { nc.calendarAdmin.delete(id) }
+
+    // ---- sharing and subscriptions (FR-01, FR-02, FR-04, FR-05) ----
+
+    override suspend fun calendarShares(id: CalendarId): de.lulurobb.nckalender.model.SharesResult =
+        service { nc.calendarSharing.shares(id) }
+
+    override suspend fun searchSharees(id: CalendarId, term: String): de.lulurobb.nckalender.model.ShareeSearchResult =
+        service { nc.calendarSharing.search(id, term) }
+
+    override suspend fun shareCalendar(id: CalendarId, candidate: de.lulurobb.nckalender.model.ShareeCandidate): de.lulurobb.nckalender.model.SharesResult =
+        service { nc.calendarSharing.share(id, candidate) }
+
+    override suspend fun setShareAccess(id: CalendarId, principal: String, readWrite: Boolean): de.lulurobb.nckalender.model.SharesResult =
+        service { nc.calendarSharing.setAccess(id, principal, readWrite) }
+
+    override suspend fun removeShare(id: CalendarId, principal: String): de.lulurobb.nckalender.model.SharesResult =
+        service { nc.calendarSharing.unshare(id, principal) }
+
+    override suspend fun addSubscription(address: String, name: String, color: Int): CalendarActionResult =
+        service { nc.subscriptions.add(address, name, color) }
+
+    override suspend fun removeSubscription(id: CalendarId): CalendarActionResult = service { nc.subscriptions.remove(id) }
 
     // ---- import ----
 

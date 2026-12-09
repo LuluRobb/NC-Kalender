@@ -14,6 +14,8 @@
     <string name="calsettings_color_to_server">Farbe auch auf dem Server ändern</string>
     <string name="calsettings_color_to_server_note">Die Farbe gilt sonst nur auf diesem Gerät.</string>
     <string name="calsettings_visible">Anzeigen</string>
+    <string name="calsettings_notify">Bei Änderungen durch andere benachrichtigen</string>
+    <string name="calsettings_notify_note">Benachrichtigungen kommen erst nach dem nächsten Abgleich.</string>
     <string name="calsettings_visible_note">Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.</string>
     <string name="calsettings_shared_by">Geteilt von %1$s</string>
     <string name="calsettings_shared">Geteilt</string>

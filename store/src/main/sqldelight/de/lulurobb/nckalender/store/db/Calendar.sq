@@ -22,7 +22,9 @@ CREATE TABLE calendar (
   force_full_sync INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
   missing_count INTEGER NOT NULL DEFAULT 0, -- consecutive plausible listings without this calendar (M7)
   last_full_sync_at INTEGER,
-  last_synced_at INTEGER
+  last_synced_at INTEGER,
+  notify_changes INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- ER-08, this device only, default off. Added with schema version 2 (migrations/1.sqm)
+  subscription_source TEXT               -- FR-04, cs:source of a SUBSCRIPTION, NULL otherwise. Added with schema version 2 (migrations/1.sqm)
 );
 
 selectAllCalendars:
@@ -81,6 +83,14 @@ DELETE FROM calendar WHERE id = :id;
 -- KA-02
 updateCalendarHidden:
 UPDATE calendar SET hidden = :hidden WHERE id = :id;
+
+-- FR-04: the subscribed address of a subscription, set by the calendar list sync after the upsert.
+updateCalendarSubscriptionSource:
+UPDATE calendar SET subscription_source = :source WHERE href = :href;
+
+-- ER-08
+updateCalendarNotifyChanges:
+UPDATE calendar SET notify_changes = :notifyChanges WHERE id = :id;
 
 -- KA-03, NULL removes the override.
 updateCalendarColorOverride:

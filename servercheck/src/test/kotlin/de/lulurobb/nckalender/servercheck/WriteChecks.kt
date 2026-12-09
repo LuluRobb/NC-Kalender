@@ -19,6 +19,9 @@ import de.lulurobb.nckalender.model.event.RecurrenceSpec
 import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
+import de.lulurobb.nckalender.remote.dav.MkcalendarOutcome
+import de.lulurobb.nckalender.remote.dav.PrincipalType
+import de.lulurobb.nckalender.remote.dav.ShareSet
 import de.lulurobb.nckalender.remote.dav.Precondition
 import de.lulurobb.nckalender.remote.dav.PutOutcome
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
@@ -312,29 +315,30 @@ class WriteChecks {
 
     private fun encoded(id: String) = URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20")
 
-    /** Candidate for :remote. Sets (true read-write, false read-only) or removes (null) the share of user2 (CalDAV sharing POST). */
-    private fun shareBody(readWrite: Boolean?): String {
-        val href = "<d:href>principal:principals/users/${encoded(s2().userId)}</d:href>"
-        val inner = when (readWrite) {
-            null -> "<o:remove>$href</o:remove>"
-            true -> "<o:set>$href<o:summary>nck-check</o:summary><o:read-write/></o:set>"
-            false -> "<o:set>$href<o:summary>nck-check</o:summary></o:set>"
-        }
-        return "<?xml version=\"1.0\" encoding=\"utf-8\"?><o:share xmlns:d=\"DAV:\" xmlns:o=\"http://owncloud.org/ns\">$inner</o:share>"
+    private fun user2Principal() = "principal:principals/users/${encoded(s2().userId)}"
+
+    /**
+     * Sets (true read-write, false read-only) or removes (null) the share of user2 with the app's own request
+     * (`DavClient.updateShares`, FR-01, FR-02).
+     */
+    private fun shareUser2(readWrite: Boolean?) {
+        val set = if (readWrite == null) emptyList() else listOf(ShareSet(user2Principal(), readWrite))
+        val remove = if (readWrite == null) listOf(user2Principal()) else emptyList()
+        runBlocking { s1().dav.updateShares(calHref, set, remove) }.need("Freigabe (POST oc:share)")
     }
 
-    /** Candidate for :remote. Reads oc:invite of the calendar: pairs of principal href and access (read or read-write). */
+    /**
+     * Reads oc:invite with the app's parser (`DavClient.shares`): pairs of principal and access (read or read-write). The same
+     * PROPFIND is also sent raw once, for the record.
+     */
     private fun invites(): List<Pair<String, String>> {
         val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><oc:invite/></d:prop></d:propfind>"
         val a = s1().raw.call("PROPFIND", calHref, body, mapOf("Depth" to "0"))
         expect(a.status == 207, "oc:invite HTTP ${a.status}")
         lastInviteAnswer = a
         lastInviteBody = body
-        return Xml.parse(a.body).all(Ns.OC, "user").map { u ->
-            val href = u.first(Ns.DAV, "href")?.textContent?.trim().orEmpty()
-            val access = u.first(Ns.OC, "access")?.kids()?.firstOrNull()?.localName.orEmpty()
-            href to access
-        }
+        return runBlocking { s1().dav.shares(calHref) }.need("oc:invite (App-Parser)")
+            .map { it.principal to if (it.readWrite) "read-write" else "read" }
     }
 
     private fun isUser2(href: String) = href.endsWith("/" + s2().userId) || href.endsWith("/" + encoded(s2().userId))
@@ -360,10 +364,12 @@ class WriteChecks {
     fun `b11 share read only`() = step("b11", "Teilen an user2 nur lesen (POST, oc:invite, Sicht von user2)") {
         begin(); needCalendar()
         shareStage = "ro"
-        val body = shareBody(false)
-        val a = s1().raw.call("POST", calHref, body)
-        record("b11-share-read-only", "POST", calHref, body, a)
-        expect(a.status == 200, "Freigabe HTTP ${a.status}")
+        // FR-01: the app's principal search must find user2 (by user id, display name or e-mail).
+        val term = s2().principal.displayName?.takeIf { it.length >= 2 } ?: s2().userId
+        val hits = runBlocking { s1().dav.searchPrincipals(term) }.need("principal-property-search")
+        expect(hits.any { isUser2(it.principal) }, "principal-property-search findet user2 nicht (${hits.size} Treffer)")
+        add("Suche findet user2, Treffer ${hits.size}, davon Gruppen ${hits.count { it.type == PrincipalType.GROUP }}")
+        shareUser2(false)
         val list = invites()
         record("b11-invite-read-only", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
         val mine = list.firstOrNull { isUser2(it.first) } ?: throw ServerCheckError("user2 fehlt in oc:invite (stilles 200 bei unbekanntem Nutzer?)")
@@ -378,10 +384,7 @@ class WriteChecks {
     fun `b12 share read write`() = step("b12", "Teilen an user2 lesen und schreiben, user2 schreibt") {
         begin(); needCalendar()
         shareStage = "rw"
-        val body = shareBody(true)
-        val a = s1().raw.call("POST", calHref, body)
-        record("b12-share-read-write", "POST", calHref, body, a)
-        expect(a.status == 200, "Freigabe HTTP ${a.status}")
+        shareUser2(true)
         val list = invites()
         record("b12-invite-read-write", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
         val mine = list.firstOrNull { isUser2(it.first) } ?: throw ServerCheckError("user2 fehlt in oc:invite")
@@ -402,32 +405,31 @@ class WriteChecks {
     fun `b13 unshare`() = step("b13", "Freigabe entfernen") {
         begin(); needCalendar()
         shareStage = "gone"
-        val body = shareBody(null)
-        val a = s1().raw.call("POST", calHref, body)
-        record("b13-unshare", "POST", calHref, body, a)
-        expect(a.status == 200, "HTTP ${a.status}")
+        shareUser2(null)
         val list = invites()
         record("b13-invite-after-unshare", "PROPFIND", calHref, lastInviteBody, lastInviteAnswer!!)
         expect(list.none { isUser2(it.first) }, "user2 steht noch in oc:invite")
         expect(sharedCopy() == null, "user2 sieht den Kalender noch")
         add("user2 entfernt, Kalender fuer user2 verschwunden")
+        // FR-01: an unknown user is skipped silently (200), only the re-read of oc:invite shows it.
+        val ghost = "principal:principals/users/nck-check-unknown-$stamp"
+        runBlocking { s1().dav.updateShares(calHref, listOf(ShareSet(ghost, false)), emptyList()) }.need("Freigabe an unbekannten Nutzer")
+        val after = runBlocking { s1().dav.shares(calHref) }.need("oc:invite")
+        expect(after.none { it.principal.endsWith("nck-check-unknown-$stamp") }, "unbekannter Nutzer steht in oc:invite")
+        add("unbekannter Nutzer: Antwort ok, nicht in oc:invite (stilles Ueberspringen bestaetigt)")
     }
 
     // ---------------------------------------------------------------- b14: subscription
 
     @Test
     @Order(14)
-    fun `b14 subscription`() = step("b14", "Abonnement anlegen (MKCOL cs:subscribed) und auflisten") {
+    fun `b14 subscription`() = step("b14", "Abonnement anlegen (App: MKCOL cs:subscribed), auflisten, Server-Cache lesen") {
         begin()
         val url = Env.config!!.subscriptionUrl ?: skip("subscriptionUrl nicht gesetzt")
         val subSlug = "nck-check-sub-$stamp"
         val path = s1().calendarPath(subSlug)
-        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:mkcol xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:ic=\"http://apple.com/ns/ical/\" xmlns:oc=\"http://owncloud.org/ns\"><d:set><d:prop>" +
-            "<d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype><d:displayname>$subSlug</d:displayname><ic:calendar-color>#44AA66</ic:calendar-color>" +
-            "<oc:calendar-enabled>1</oc:calendar-enabled><cs:source><d:href>${xmlEscape(url)}</d:href></cs:source></d:prop></d:set></d:mkcol>"
-        val a = s1().raw.call("MKCOL", path, body)
-        record("b14-subscription-create", "MKCOL", path, body, a)
-        expect(a.status == 201, "HTTP ${a.status}")
+        val created = runBlocking { s1().dav.createSubscription(path, subSlug, 0x44AA66, url) }.need("MKCOL Abo (App)")
+        expect(created == MkcalendarOutcome.Created, "MKCOL Abo: $created")
         subHref = path
         val list = s1().raw.call("PROPFIND", s1().home, ReadChecksBodies.LIST, mapOf("Depth" to "1"))
         record("b14-subscription-list", "PROPFIND", s1().home, ReadChecksBodies.LIST, list, bodyFilter = { xml ->
@@ -435,12 +437,36 @@ class WriteChecks {
                 r.first(Ns.DAV, "href")?.textContent.orEmpty() + " | types=" + r.first(Ns.DAV, "resourcetype")?.kids()?.joinToString("+") { it.localName }
             }
         })
-        val mine = Xml.parse(list.body).all(Ns.DAV, "response").firstOrNull { it.textContent.contains(subSlug) }
-            ?: throw ServerCheckError("Abo fehlt in der Kalenderliste")
-        val types = mine.first(Ns.DAV, "resourcetype")?.kids()?.map { it.localName }.orEmpty()
-        expect("subscribed" in types, "resourcetype ohne subscribed: $types")
+        // FR-04: the app's listing (without the caching header) reports it as a subscription with its address.
         val listing = runBlocking { s1().dav.calendars(s1().home) }.need("calendars")
-        add("Abo angelegt, resourcetype $types, App-Parser nimmt es als Kalender auf: " + listing.calendars.any { it.href.trimEnd('/') == path.trimEnd('/') })
+        val mine = listing.subscriptions.firstOrNull { it.href.trimEnd('/') == path.trimEnd('/') }
+            ?: throw ServerCheckError("Abo fehlt in listing.subscriptions (als Kalender gelistet: ${listing.calendars.any { it.href.trimEnd('/') == path.trimEnd('/') }})")
+        expect(mine.source == url, "cs:source weicht ab")
+        add("Abo angelegt und als Abonnement gelistet, refreshrate=${mine.refreshRate}")
+        // Strategy probe (SubscriptionStrategy): with X-NC-CalDAV-Webcal-Caching: On the server serves its cached copy as a calendar.
+        val headers = mapOf("Depth" to "0", "X-NC-CalDAV-Webcal-Caching" to "On")
+        val cachedRaw = s1().raw.call("PROPFIND", path, ReadChecksBodies.LIST, headers)
+        record("b14-subscription-cached", "PROPFIND", path, ReadChecksBodies.LIST, cachedRaw, bodyFilter = { xml ->
+            Xml.parse(xml).all(Ns.DAV, "response").joinToString("\n") { r ->
+                r.first(Ns.DAV, "href")?.textContent.orEmpty() + " | types=" + r.first(Ns.DAV, "resourcetype")?.kids()?.joinToString("+") { it.localName } +
+                    " | sync-token=" + (r.first(Ns.SABRE, "sync-token")?.textContent != null) +
+                    " | privileges=" + r.all(Ns.DAV, "privilege").joinToString(",") { it.kids().firstOrNull()?.localName.orEmpty() }
+            }
+        })
+        val cached = runBlocking { s1().dav.subscriptionCalendar(path) }.need("PROPFIND Abo mit Caching-Header")
+        if (cached == null) {
+            add("ERGEBNIS: Server liefert mit Caching-Header KEINEN Kalender -> SubscriptionPolicy.STRATEGY auf LIST_ONLY stellen")
+            throw ServerCheckError("Server-Cache des Abos nicht lesbar (SERVER_CACHE geht nicht)")
+        }
+        expect(!cached.rights.canCreate && !cached.rights.canModify && !cached.rights.canDelete, "Abo ist beschreibbar: ${cached.rights}")
+        val delta = runBlocking { s1().dav.syncCollection(path, null) }.need("sync-collection auf dem Abo")
+        add("ERGEBNIS: SERVER_CACHE geht (Kalender, nur lesen, sync-token=${cached.syncToken != null}, Termine jetzt ${delta.changed.size}; " +
+            "der Server laedt die Adresse im Hintergrund, 0 direkt nach dem Anlegen ist moeglich)")
+        // Removing a subscription is the app's DELETE of the collection (cleanup does it again as a safety net).
+        val removed = runBlocking { s1().dav.deleteCalendar(path) }.need("DELETE Abo (App)")
+        expect(removed == DeleteOutcome.Deleted, "DELETE Abo: $removed")
+        subHref = null
+        add("Abo mit DELETE entfernt")
     }
 
     // ---------------------------------------------------------------- b15: scheduling

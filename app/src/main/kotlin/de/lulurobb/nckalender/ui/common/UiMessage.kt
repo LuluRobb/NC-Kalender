@@ -107,11 +107,26 @@ sealed interface UiMessage {
     /** Sharing an event (TE-10) is not possible: the event is gone or the file could not be written. */
     data object ShareFailed : UiMessage
 
+    /** TN-03: "Antwort gesendet", or [queued] "Antwort wird gesendet, sobald der Server erreichbar ist" (DESIGN 6.9). */
+    data class InvitationAnswered(val queued: Boolean) : UiMessage
+
     /** KA-04: "Kalender angelegt". */
     data object CalendarCreated : UiMessage
 
     /** KA-05: "Kalender gelöscht". */
     data object CalendarDeleted : UiMessage
+
+    /** FR-01: "Mit <name> geteilt" (DESIGN 6.4). */
+    data class SharedWith(val name: String) : UiMessage
+
+    /** FR-01, FR-02: the server answered but the share list does not show the change ("konnte nicht geteilt werden"). */
+    data class ShareNotApplied(val name: String) : UiMessage
+
+    /** FR-05: "Abonnement hinzugefügt". */
+    data object SubscriptionAdded : UiMessage
+
+    /** FR-04: "Abonnement entfernt". */
+    data object SubscriptionRemoved : UiMessage
 
     companion object {
         const val PLAIN_MILLIS: Long = 4_000
@@ -153,7 +168,12 @@ fun UiMessage.text(): String = when (this) {
     UiMessage.RejectedActionFailed -> stringResource(R.string.msg_rejected_action_failed)
     UiMessage.CalendarCreated -> stringResource(R.string.msg_calendar_created)
     UiMessage.CalendarDeleted -> stringResource(R.string.msg_calendar_deleted)
+    is UiMessage.SharedWith -> stringResource(R.string.msg_shared_with, name)
+    is UiMessage.ShareNotApplied -> stringResource(R.string.msg_share_not_applied, name)
+    UiMessage.SubscriptionAdded -> stringResource(R.string.msg_subscription_added)
+    UiMessage.SubscriptionRemoved -> stringResource(R.string.msg_subscription_removed)
     UiMessage.ShareFailed -> stringResource(R.string.share_failed)
+    is UiMessage.InvitationAnswered -> stringResource(if (queued) R.string.att_answer_queued else R.string.att_answer_sent)
 }
 
 @Composable

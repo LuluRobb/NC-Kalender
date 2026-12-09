@@ -228,6 +228,8 @@ class EventReader(
             isCancelled = isCancelled(source),
             color = source.property("COLOR")?.value?.trim()?.takeIf { it.isNotEmpty() },
             visibility = EventVisibility.fromIcs(source.property("CLASS")?.value),
+            attendees = AttendeeLines.attendees(source, userAddresses, fallback = parsed.master),
+            organizer = AttendeeLines.organizer(source, userAddresses, fallback = parsed.master),
         )
     }
 

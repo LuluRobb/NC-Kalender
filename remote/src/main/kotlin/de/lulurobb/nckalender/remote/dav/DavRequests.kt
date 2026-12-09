@@ -22,7 +22,7 @@ internal object DavRequests {
 <d:propfind $allNamespaces><d:prop>
 <d:resourcetype/><d:displayname/><cs:getctag/><sb:sync-token/><c:supported-calendar-component-set/>
 <ic:calendar-color/><ic:calendar-order/><d:current-user-privilege-set/><oc:owner-principal/>
-<nc:owner-displayname/><oc:read-only/><nc:deleted-at/>
+<nc:owner-displayname/><oc:read-only/><nc:deleted-at/><cs:source/><ic:refreshrate/>
 </d:prop></d:propfind>"""
 
     val rights: String = """$DECL
@@ -65,6 +65,43 @@ internal object DavRequests {
         return """$DECL
 <d:propertyupdate $allNamespaces><d:set><d:prop>$name$color</d:prop></d:set></d:propertyupdate>"""
     }
+
+    /** FR-02: the shares of a calendar (owner view). */
+    val invite: String = """$DECL
+<d:propfind $allNamespaces><d:prop><oc:invite/></d:prop></d:propfind>"""
+
+    /**
+     * FR-01, FR-02: body of the sharing `POST` (prototyp-ergebnisse 7). `oc:read-write` only for read and write; without it
+     * the share is read only. No `oc:summary` (optional, the web calendar does not send one either).
+     */
+    fun share(set: List<ShareSet>, remove: List<String>): String {
+        val sets = set.joinToString("") { s ->
+            "<oc:set><d:href>${escape(s.principal)}</d:href>" + (if (s.readWrite) "<oc:read-write/>" else "") + "</oc:set>"
+        }
+        val removes = remove.joinToString("") { "<oc:remove><d:href>${escape(it)}</d:href></oc:remove>" }
+        return """$DECL
+<oc:share $allNamespaces>$sets$removes</oc:share>"""
+    }
+
+    /** FR-01: user and group search by display name or e-mail address, as the Nextcloud web calendar does it. */
+    fun principalSearch(term: String): String {
+        val match = escape(term)
+        return """$DECL
+<d:principal-property-search $allNamespaces test="anyof">
+<d:property-search><d:prop><d:displayname/></d:prop><d:match>$match</d:match></d:property-search>
+<d:property-search><d:prop><sb:email-address/></d:prop><d:match>$match</d:match></d:property-search>
+<d:prop><d:displayname/><c:calendar-user-type/><sb:email-address/></d:prop>
+<d:apply-to-principal-collection-set/>
+</d:principal-property-search>"""
+    }
+
+    /** FR-05: body of the `MKCOL` of a subscription (cdav-library `createSubscribedCollection`, prototyp-ergebnisse 9.7). */
+    fun mkcolSubscription(displayName: String, colorRgb: Int, source: String): String = """$DECL
+<d:mkcol $allNamespaces><d:set><d:prop>
+<d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype>
+<d:displayname>${escape(displayName)}</d:displayname><ic:calendar-color>${colorValue(colorRgb)}</ic:calendar-color>
+<oc:calendar-enabled>1</oc:calendar-enabled><cs:source><d:href>${escape(source)}</d:href></cs:source>
+</d:prop></d:set></d:mkcol>"""
 
     private fun escape(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

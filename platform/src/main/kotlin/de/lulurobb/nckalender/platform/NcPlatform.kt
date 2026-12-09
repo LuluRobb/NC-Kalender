@@ -26,6 +26,7 @@ import de.lulurobb.nckalender.core.occurrence.OccurrenceMaterializer
 import de.lulurobb.nckalender.core.reminder.AlarmScheduler
 import de.lulurobb.nckalender.core.reminder.PermissionReader
 import de.lulurobb.nckalender.core.reminder.ReminderNotifier
+import de.lulurobb.nckalender.core.sync.ChangeNotifier
 import de.lulurobb.nckalender.core.reminder.ReminderPlanner
 import de.lulurobb.nckalender.core.reminder.ReminderService
 import de.lulurobb.nckalender.core.reminder.chainListeners
@@ -65,6 +66,7 @@ import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
 import de.lulurobb.nckalender.platform.install.UpdateCache
 import de.lulurobb.nckalender.platform.keystore.KeystoreCredentialStore
 import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
+import de.lulurobb.nckalender.platform.notify.AndroidChangeNotifier
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
@@ -192,6 +194,9 @@ class NcPlatform private constructor(
     /** Reminder notifications in the channel "Erinnerungen" (ER-03, ER-04, 8.4). Creates the channel on first use. */
     val reminderNotifier: ReminderNotifier by lazy { AndroidReminderNotifier(appContext, time) }
 
+    /** Change notifications of shared calendars in the channel "Änderungen in geteilten Kalendern" (ER-08, DESIGN 6.12). Creates the channel on first use. */
+    val changeNotifier: ChangeNotifier by lazy { AndroidChangeNotifier(appContext, time) }
+
     /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
     val apkInstaller: ApkInstaller by lazy { PackageInstallerApkInstaller(appContext) }
 
@@ -289,6 +294,7 @@ class NcPlatform private constructor(
             uploads = QueueUploader(store, time, reader),
             appVersion = PlatformUserAgent.installedVersion(appContext),
             versionStore = PrefsSyncVersionStore(appContext),
+            changeNotifier = changeNotifier,
         )
     }
 
@@ -377,11 +383,49 @@ class NcPlatform private constructor(
         )
     }
 
+    /** Sharing of own calendars with users and groups (FR-01, FR-02). Online only; it does not wait for a sync run. */
+    val calendarSharing: de.lulurobb.nckalender.core.calendar.CalendarSharingService by lazy {
+        de.lulurobb.nckalender.core.calendar.CalendarSharingService(
+            store = store,
+            accounts = accounts,
+            auth = accountService,
+            davFactory = RemoteDavClientFactory(remoteApis, xmlParsers),
+            connectivity = connectivity,
+            scheduler = syncScheduler,
+        )
+    }
+
+    /** Add and remove subscriptions on the server (FR-04, FR-05). Online only, inside the sync gate (7.1). */
+    val subscriptions: de.lulurobb.nckalender.core.calendar.SubscriptionService by lazy {
+        de.lulurobb.nckalender.core.calendar.SubscriptionService(
+            store = store,
+            accounts = accounts,
+            auth = accountService,
+            davFactory = RemoteDavClientFactory(remoteApis, xmlParsers),
+            connectivity = connectivity,
+            reminders = reminderService,
+            scheduler = syncScheduler,
+            gate = coordinator,
+            time = time,
+        )
+    }
+
+    /** The attendee search of the event form (TN-01): Nextcloud users and contacts, online only, read only. */
+    val attendeeSearch: de.lulurobb.nckalender.core.event.AttendeeSearch by lazy {
+        de.lulurobb.nckalender.core.event.AttendeeSearch(
+            accounts = accounts,
+            auth = accountService,
+            davFactory = RemoteDavClientFactory(remoteApis, xmlParsers),
+            contactsFactory = de.lulurobb.nckalender.core.event.RemoteContactSearchFactory(remoteApis, xmlParsers),
+            connectivity = connectivity,
+        )
+    }
+
     /** The queries of the views and the event detail (AN-04, TE-14). */
     val eventQueries: EventQueries by lazy { EventQueries(store, materializer, reader, time) }
 
     /** The search over all events (SU-01, SU-02). */
-    val eventSearch: de.lulurobb.nckalender.core.search.EventSearch by lazy { de.lulurobb.nckalender.core.search.EventSearch(store) }
+    val eventSearch: de.lulurobb.nckalender.core.search.EventSearch by lazy { de.lulurobb.nckalender.core.search.EventSearch(store, reader) { time.zone() } }
 
     private val chooser: DefaultCalendarChooser by lazy { DefaultCalendarChooser(store) }
 
@@ -470,9 +514,13 @@ class NcPlatform private constructor(
         openDatabase = { withContext(Dispatchers.IO) { store.database } },
         refreshReminders = {
             withContext(Dispatchers.IO) {
-                // S2-1 TE-05: rows written before schema version 2 get their event colour once.
+                // S2-1 TE-05: rows written before schema version 2 get their event colour in one full pass; a marker file ends it for good.
                 try {
-                    materializer.backfillEventColors()
+                    val marker = java.io.File(appContext.noBackupFilesDir, "event_color_backfill.done")
+                    if (!marker.exists()) {
+                        materializer.backfillEventColors()
+                        marker.writeText("done")
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

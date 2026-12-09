@@ -124,6 +124,8 @@ data class FormState(
     val colorIndex: Int? = null,
     /** TE-06 */
     val visibility: EventVisibility = EventVisibility.PUBLIC,
+    /** TE-06 is offered only for events in calendars of the user (kind OWN); elsewhere the field is hidden and the value stays as it is. */
+    val visibilityOffered: Boolean = true,
     /** TE-04: matching earlier locations while typing, at most 5; empty when there is nothing to offer. */
     val locationSuggestions: List<String> = emptyList(),
     val saving: Boolean = false,
@@ -174,7 +176,10 @@ class FormModel(
     private val suggestions = MutableStateFlow<List<String>>(emptyList())
     private var suggestionJob: Job? = null
 
-    val state: StateFlow<FormState> = combine(draft, recurrence.state, platform.calendars, suggestions) { d, r, calendars, hints -> build(d, r, calendars, hints) }
+    /** TN-01: the attendee field and its search dialog. */
+    val attendees: AttendeeModel = AttendeeModel(platform, scope)
+
+    val state: StateFlow<FormState> = combine(draft, recurrence.state, platform.calendars, suggestions, attendees.state) { d, r, calendars, hints, _ -> build(d, r, calendars, hints) }
         .stateIn(scope, SharingStarted.Eagerly, build(draft.value, recurrence.state.value, platform.calendars.value, suggestions.value))
 
     init {
@@ -273,6 +278,7 @@ class FormModel(
                     base = fields
                     val choice = fields.recurrence
                     if (choice is RecurrenceChoice.Set) recurrence.loadSpec(choice.spec, loaded.startDate) else recurrence.load(RecurrenceInfo.None, loaded.startDate)
+                    attendees.load(fields.attendees)
                     initial = loaded.snapshot()
                     draft.value = loaded
                 }
@@ -292,6 +298,7 @@ class FormModel(
                         platform.eventDetail(t.ref).firstOrNull()?.recurrence ?: RecurrenceInfo.None
                     }
                     recurrence.load(info, loaded.startDate)
+                    attendees.load(fields.attendees)
                     initial = loaded.snapshot()
                     draft.value = loaded
                 }
@@ -372,6 +379,7 @@ class FormModel(
             color = d.color,
             colorIndex = EventColors.paletteIndexOf(d.color),
             visibility = d.visibility,
+            visibilityOffered = selected?.kind == CalendarKind.OWN,
             locationSuggestions = hints,
             saving = d.saving,
             dirty = isDirty(d),
@@ -379,7 +387,7 @@ class FormModel(
     }
 
     private fun isDirty(d: Draft): Boolean =
-        d.loaded && !d.notFound && (d.snapshot() != initial || (editScope != SeriesScope.THIS && recurrence.changed))
+        d.loaded && !d.notFound && (d.snapshot() != initial || (editScope != SeriesScope.THIS && recurrence.changed) || attendees.changed)
 
     /** "Alle Termine" of a series whose rule the form cannot show: moving the dates would break the rule (spec 6.7, 14.1 Nr. 13). */
     private fun datesLocked(r: RecurrenceState): Boolean = editScope == SeriesScope.ALL && r.isCustom
@@ -585,10 +593,13 @@ class FormModel(
             location = untouched(d.location, base?.location),
             reminders = d.reminders,
             color = d.color,
-            visibility = d.visibility,
+            visibility = if (visibilityOffered(d.calendarId)) d.visibility else base?.visibility ?: EventVisibility.PUBLIC,
             recurrence = if (editScope == SeriesScope.THIS) RecurrenceChoice.Unchanged else recurrence.choice(isNew),
+            attendees = attendees.result(isNew),
         )
     }
+
+    private fun visibilityOffered(calendar: CalendarId?): Boolean = platform.calendars.value.firstOrNull { it.id == calendar }?.kind == CalendarKind.OWN
 
     /** [value] of an optional text field: the base text itself while it is unchanged, else trimmed (blank = none). */
     private fun untouched(value: String, base: String?): String? =

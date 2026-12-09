@@ -16,6 +16,11 @@ import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupError
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.event.Attendee
+import de.lulurobb.nckalender.model.event.AttendeeCandidate
+import de.lulurobb.nckalender.model.event.AttendeeSearchResult
+import de.lulurobb.nckalender.model.event.AttendeeSource
+import de.lulurobb.nckalender.model.event.AttendeeStatus
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.ConflictChoice
@@ -23,6 +28,7 @@ import de.lulurobb.nckalender.model.event.ConflictView
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.EventColors
+import de.lulurobb.nckalender.model.event.InvitationAnswer
 import de.lulurobb.nckalender.model.event.LocationSuggestions
 import de.lulurobb.nckalender.model.event.LocationUse
 import de.lulurobb.nckalender.model.event.RecurrenceChoice
@@ -200,7 +206,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
                 val sorted = list
                     .filter { SearchLogic.matches(needle, it.title, it.location, detailMap[it.ref]?.description) }
                     .sortedBy { instants(it.time).first }
-                SearchLogic.limit(sorted, time.today().atStartOfDay(time.zone).toInstant())
+                SearchLogic.limit(sorted, time.today().atStartOfDay(time.zone).toInstant(), time.zone)
             }
         }
 
@@ -242,6 +248,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
             recurrence = RecurrenceChoice.Unchanged,
             color = detail.color,
             visibility = detail.visibility,
+            attendees = detail.attendees.filter { !it.isOrganizer },
         )
     }
 
@@ -270,6 +277,37 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     /** Fake of the share file: a minimal calendar with the event. */
     override suspend fun shareIcs(ref: OccurrenceRef): String? =
         details.value[ref]?.let { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:fake-${ref.objectId.value}\r\nSUMMARY:${it.title}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" }
+
+    /** TN-01: the people [searchAttendees] finds (name or address contains the query); [attendeeSearchOffline] true answers offline. */
+    var attendeeDirectory: List<AttendeeCandidate> = emptyList()
+    var attendeeSearchOffline: Boolean = false
+    val attendeeQueries = mutableListOf<String>()
+    val answeredInvitations = mutableListOf<Pair<OccurrenceRef, InvitationAnswer>>()
+
+    override suspend fun searchAttendees(query: String): AttendeeSearchResult {
+        attendeeQueries += query
+        if (attendeeSearchOffline) return AttendeeSearchResult.OFFLINE
+        val text = query.trim()
+        if (text.length < 2) return AttendeeSearchResult.EMPTY
+        val hits = attendeeDirectory.filter { it.address.contains(text, ignoreCase = true) || it.name.orEmpty().contains(text, ignoreCase = true) }
+        return AttendeeSearchResult(users = hits.filter { it.source == AttendeeSource.USER }, contacts = hits.filter { it.source == AttendeeSource.CONTACT })
+    }
+
+    /** TN-03: sets the own answer in the detail (and the user's attendee row) of every occurrence of the object; queued like a change. */
+    override suspend fun answerInvitation(ref: OccurrenceRef, answer: InvitationAnswer): ChangeResult {
+        answeredInvitations += ref to answer
+        changeResult?.let { return it }
+        val detail = details.value[ref] ?: return ChangeResult.Rejected(ChangeRejection.NOT_FOUND)
+        if (!detail.canAnswer) return ChangeResult.Rejected(ChangeRejection.READ_ONLY)
+        details.value = details.value.mapValues { (key, d) ->
+            if (key.objectId != ref.objectId) d else d.copy(
+                ownAnswer = answer.status,
+                attendees = d.attendees.map { if (it.isUser && !it.isOrganizer) it.copy(status = answer.status) else it },
+            )
+        }
+        markPending()
+        return ChangeResult.Saved(null)
+    }
 
     override suspend fun allowedScopes(ref: OccurrenceRef, dayShift: Boolean, purpose: ScopePurpose): Set<SeriesScope> {
         scopePurposes += purpose
@@ -331,7 +369,15 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         uploadRejected = false,
         color = fields.color,
         visibility = fields.visibility,
+        attendees = peopleOf(fields.attendees.orEmpty(), null),
     )
+
+    /** TN-01: the detail rows of [attendees]: the user as organizer first (if there are attendees and no organizer yet). */
+    private fun peopleOf(attendees: List<Attendee>, organizer: Attendee?): List<Attendee> {
+        if (attendees.isEmpty()) return emptyList()
+        val head = organizer ?: Attendee(address = account.value?.loginName?.let { "$it@example.org" } ?: "ich@example.org", name = account.value?.displayName, status = AttendeeStatus.ACCEPTED, isOrganizer = true, isUser = true)
+        return listOf(head) + attendees
+    }
 
     private fun markPending(count: Int = 1) {
         syncOverview.value = syncOverview.value.let {
@@ -400,6 +446,7 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
                 time = if (key == ref) fields.time else detail.time,
                 color = fields.color,
                 visibility = fields.visibility,
+                attendees = fields.attendees?.let { peopleOf(it, detail.attendees.firstOrNull { a -> a.isOrganizer }) } ?: detail.attendees,
             )
         }
         markPending()
@@ -473,6 +520,10 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         }
     }
 
+    override fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) {
+        calendars.value = calendars.value.map { if (it.id == id && it.kind != CalendarKind.OWN) it.copy(notifyChanges = enabled) else it }
+    }
+
     // ---- calendar management (KA-04 to KA-08) ----
 
     /** What the next calendar actions answer; anything but DONE changes nothing (online only, KA-06). */
@@ -530,6 +581,87 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     override suspend fun deleteCalendar(id: CalendarId): CalendarActionResult {
         if (ownCalendar(id) == null) return CalendarActionResult.NO_PERMISSION
         return calendarAction("delete:${id.value}") { calendars.value = calendars.value.filterNot { it.id == id } }
+    }
+
+    // ---- sharing and subscriptions (FR-01, FR-02, FR-04, FR-05) ----
+
+    /** The shares per own calendar as the fake server holds them. */
+    val sharesByCalendar = mutableMapOf<CalendarId, List<de.lulurobb.nckalender.model.CalendarShare>>()
+
+    /** Who the sharee search can find (by name, case-insensitive). */
+    var shareeDirectory: List<de.lulurobb.nckalender.model.ShareeCandidate> = emptyList()
+
+    /** Principals the fake server skips silently when sharing (the result is "not applied"). */
+    val unknownSharees = mutableSetOf<String>()
+
+    /** Search terms in call order. */
+    val shareeSearches = mutableListOf<String>()
+
+    private fun sharesResult(id: CalendarId, notApplied: Boolean = false) =
+        de.lulurobb.nckalender.model.SharesResult(calendarActionResult, if (calendarActionResult == CalendarActionResult.DONE) sharesByCalendar[id].orEmpty() else emptyList(), notApplied)
+
+    override suspend fun calendarShares(id: CalendarId): de.lulurobb.nckalender.model.SharesResult {
+        if (ownCalendar(id) == null) return de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION)
+        calendarActions += "shares:${id.value}"
+        calendarActionGate?.await()
+        return sharesResult(id)
+    }
+
+    override suspend fun searchSharees(id: CalendarId, term: String): de.lulurobb.nckalender.model.ShareeSearchResult {
+        shareeSearches += term
+        if (calendarActionResult != CalendarActionResult.DONE) return de.lulurobb.nckalender.model.ShareeSearchResult(calendarActionResult)
+        val text = term.trim().lowercase()
+        if (text.length < de.lulurobb.nckalender.model.ShareeSearchResult.MIN_LENGTH) return de.lulurobb.nckalender.model.ShareeSearchResult(CalendarActionResult.DONE)
+        return de.lulurobb.nckalender.model.ShareeSearchResult(CalendarActionResult.DONE, shareeDirectory.filter { text in it.name.lowercase() })
+    }
+
+    override suspend fun shareCalendar(id: CalendarId, candidate: de.lulurobb.nckalender.model.ShareeCandidate): de.lulurobb.nckalender.model.SharesResult {
+        if (ownCalendar(id) == null) return de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION)
+        val skipped = candidate.principal in unknownSharees
+        calendarAction("share:${id.value}:${candidate.principal}") {
+            if (!skipped) {
+                sharesByCalendar[id] = sharesByCalendar[id].orEmpty().filterNot { it.principal == candidate.principal } +
+                    de.lulurobb.nckalender.model.CalendarShare(candidate.principal, candidate.name, candidate.type, readWrite = false)
+            }
+        }
+        return sharesResult(id, notApplied = skipped)
+    }
+
+    override suspend fun setShareAccess(id: CalendarId, principal: String, readWrite: Boolean): de.lulurobb.nckalender.model.SharesResult {
+        if (ownCalendar(id) == null) return de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION)
+        calendarAction("access:${id.value}:$principal:$readWrite") {
+            sharesByCalendar[id] = sharesByCalendar[id].orEmpty().map { if (it.principal == principal) it.copy(readWrite = readWrite) else it }
+        }
+        return sharesResult(id)
+    }
+
+    override suspend fun removeShare(id: CalendarId, principal: String): de.lulurobb.nckalender.model.SharesResult {
+        if (ownCalendar(id) == null) return de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.NO_PERMISSION)
+        calendarAction("unshare:${id.value}:$principal") {
+            sharesByCalendar[id] = sharesByCalendar[id].orEmpty().filterNot { it.principal == principal }
+        }
+        return sharesResult(id)
+    }
+
+    override suspend fun addSubscription(address: String, name: String, color: Int): CalendarActionResult {
+        val source = de.lulurobb.nckalender.model.SubscriptionAddress.normalize(address) ?: return CalendarActionResult.FAILED
+        return calendarAction("subscribe:$source:$name") {
+            val list = calendars.value
+            val argb = color or OPAQUE
+            calendars.value = list + CalendarInfo(
+                id = CalendarId((list.maxOfOrNull { it.id.value } ?: 0L) + 1),
+                displayName = name.trim(), color = argb, serverColor = argb, colorOverride = null,
+                kind = CalendarKind.SUBSCRIPTION, shareKind = ShareKind.NONE, ownerName = null,
+                rights = CalendarRights(canCreate = false, canModify = false, canDelete = false),
+                components = setOf(ComponentType.VEVENT), hidden = false,
+                order = (list.maxOfOrNull { it.order } ?: 0) + 1, isServerDefault = false, subscriptionSource = source,
+            )
+        }
+    }
+
+    override suspend fun removeSubscription(id: CalendarId): CalendarActionResult {
+        if (calendars.value.none { it.id == id && it.kind == CalendarKind.SUBSCRIPTION }) return CalendarActionResult.NO_PERMISSION
+        return calendarAction("unsubscribe:${id.value}") { calendars.value = calendars.value.filterNot { it.id == id } }
     }
 
     override suspend fun previewImport(text: String, fileName: String?, calendarId: CalendarId?): ImportPreview {

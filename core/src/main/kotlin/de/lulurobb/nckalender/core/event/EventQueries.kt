@@ -44,7 +44,8 @@ import java.time.ZoneId
  *   zone: the zone of a timed occurrence is the zone of the event (TE-12).
  * - [detail] and [observeDetail] read the raw text of the object and parse it, so everything the form needs is there (title,
  *   description, location, reminders, recurrence). Edit and delete rights come from the calendar (TE-14) and are
- *   revoked for an invitation (14.1 Nr. 7). The detail does not depend on the occurrence row: an occurrence far outside the
+ *   revoked for an invitation (14.1 Nr. 7). The detail lists the organizer and the attendees with their answers (TN-02); an invitation that
+ *   the user can answer has `canAnswer` (TN-03: writable calendar, not an imported foreign invitation). The detail does not depend on the occurrence row: an occurrence far outside the
  *   window can be opened, too.
  *
  * [occurrencesIncomplete] tells the detail screen that rows of the object may be missing (the expander's limits, 5.3).
@@ -133,6 +134,7 @@ class EventQueries(
         val text: String,
         val addresses: List<String>,
         val zone: ZoneId,
+        val suppressScheduling: Boolean,
     )
 
     /**
@@ -151,7 +153,7 @@ class EventQueries(
         if (text == null) return null
         val addresses = database.accountQueries.selectAccount().executeAsOneOrNull()?.user_addresses.orEmpty()
             .lines().map { it.trim() }.filter { it.isNotEmpty() }
-        return Snapshot(calendar, obj.state, text, addresses, materializer.window()?.zone ?: time.zone())
+        return Snapshot(calendar, obj.state, text, addresses, materializer.window()?.zone ?: time.zone(), obj.suppressScheduling)
     }
 
     private fun load(ref: OccurrenceRef): EventDetail? {
@@ -172,7 +174,13 @@ class EventQueries(
                 hasConflict = snapshot.state == ObjectState.CONFLICT,
                 uploadRejected = snapshot.state == ObjectState.REJECTED,
             ).let { detail ->
-                if (detail.isInvitation) detail.copy(organizerName = organizerName(spec.source, parsed.master)) else detail
+                if (detail.isInvitation) {
+                    // TN-03: answering needs a writable calendar and an organizer the server's scheduling reaches (not an imported invitation).
+                    val canAnswer = detail.ownAnswer != null && snapshot.calendar.rights.canModify && !snapshot.suppressScheduling
+                    detail.copy(organizerName = organizerName(spec.source, parsed.master), canAnswer = canAnswer)
+                } else {
+                    detail
+                }
             }
         } catch (_: Exception) {
             // Unreadable text: no detail. A broken object never breaks the screen (SY-03).

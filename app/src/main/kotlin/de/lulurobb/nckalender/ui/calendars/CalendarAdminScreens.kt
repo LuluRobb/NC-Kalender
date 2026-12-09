@@ -95,6 +95,12 @@ fun CalendarSettingsRoute(
     slots: CalendarSettingsSlots = CalendarSettingsSlots(),
 ) {
     val flow = remember(id) { model.settings(id) }
+    // ER-08: the notification switch fills the slot of shared and group calendars unless a caller brings its own.
+    // FR-01, FR-02: the entry to "Freigaben" fills the slot of own calendars likewise.
+    val effective = CalendarSettingsSlots(
+        notifications = slots.notifications ?: { ChangeNotificationSwitch(it) { enabled -> model.setNotifyChanges(id, enabled) } },
+        shares = slots.shares ?: { SharesEntry(onOpen = { controller.openShares(id) }) },
+    )
     val state by flow.collectAsState(initial = model.current(id))
     val busy by model.busy.collectAsState()
     LaunchedEffect(state == null) { if (state == null) model.closeIfTop(InAppScreen.CalendarSettings(id)) }
@@ -109,7 +115,8 @@ fun CalendarSettingsRoute(
         onPushColor = { model.pushColorToServer(id) },
         onVisible = { model.setVisible(id, it) },
         onDelete = { model.requestDelete(id) },
-        slots = slots,
+        slots = effective,
+        onRemoveSubscription = { model.requestRemoveSubscription(id) },
     )
 }
 
@@ -137,9 +144,10 @@ fun CalendarSettingsScreen(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     slots: CalendarSettingsSlots = CalendarSettingsSlots(),
+    onRemoveSubscription: () -> Unit = {},
 ) {
     val colors = NcTheme.colors
-    val footer: Dp = if (state.own) FOOTER_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val footer: Dp = if (state.own || state.subscription) FOOTER_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Box(modifier.fillMaxSize()) {
         SettingsFrame(onBack, bottomBarHeight = footer) { padding ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).ncContentWidth().padding(padding)) {
@@ -147,6 +155,8 @@ fun CalendarSettingsScreen(
                 if (busy) BusyRow()
                 if (state.own) {
                     NameField(state, busy, onRename)
+                } else if (state.subscription) {
+                    SubscriptionInfo(state)
                 } else {
                     val owner = state.ownerName?.let { stringResource(R.string.calsettings_shared_by, it) }
                         ?: stringResource(R.string.calsettings_shared)
@@ -184,7 +194,23 @@ fun CalendarSettingsScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 )
                 // Slots of later packages (ER-08 for shared calendars, FR-01 to FR-03 for own ones).
-                if (state.own) slots.shares?.invoke(this, state) else slots.notifications?.invoke(this, state)
+                if (state.own) {
+                    slots.shares?.invoke(this, state)
+                } else if (!state.subscription) {
+                    slots.notifications?.invoke(this, state)
+                }
+            }
+        }
+        if (state.subscription) {
+            NcFooterBar(Modifier.align(Alignment.BottomCenter)) {
+                NcButton(
+                    text = stringResource(R.string.subsettings_remove),
+                    onClick = onRemoveSubscription,
+                    style = NcButtonStyle.OutlinedDestructive,
+                    wide = true,
+                    enabled = !busy,
+                    icon = NcIcons.Delete,
+                )
             }
         }
         if (state.own) {
@@ -202,11 +228,28 @@ fun CalendarSettingsScreen(
     }
 }
 
+/**
+ * ER-08: the switch "Bei Änderungen durch andere benachrichtigen" (default off) with its note, for the slot
+ * [CalendarSettingsSlots.notifications]; the setting is stored on this device only.
+ */
+@Composable
+fun ChangeNotificationSwitch(state: CalendarSettingsState, onChange: (Boolean) -> Unit) {
+    NcGroup(Modifier.padding(top = 24.dp)) {
+        NcSwitchRow(stringResource(R.string.calsettings_notify), checked = state.notifyChanges, onCheckedChange = onChange)
+    }
+    Text(
+        stringResource(R.string.calsettings_notify_note),
+        style = NcTheme.type.label,
+        color = NcTheme.colors.label2,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+    )
+}
+
 /** Footer bar without the system inset: 12 + 48 + 12 and the 1 px separator. */
 private val FOOTER_HEIGHT = 73.dp
 
 @Composable
-private fun BusyRow() {
+internal fun BusyRow() {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         NcSpinner(size = 16.dp)
         Text(
@@ -248,7 +291,7 @@ private fun NameField(state: CalendarSettingsState, busy: Boolean, onRename: (St
 /** The colour circles (KA-03): the palette, with the current colour first when it is not part of it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorChoice(current: Int, onPick: (Int) -> Unit) {
+internal fun ColorChoice(current: Int, onPick: (Int) -> Unit) {
     val names = stringArrayResource(R.array.drawer_color_names)
     val custom = stringResource(R.string.drawer_color_custom)
     FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp - CIRCLE_MARGIN, end = 16.dp).selectableGroup()) {
@@ -339,6 +382,22 @@ fun calendarPromptDialog(prompt: CalendarPrompt, model: CalendarAdminModel): App
                 buttons = listOf(NcDialogButton(stringResource(R.string.calerror_ok), actions.close)),
             )
         }
+        is CalendarPrompt.ConfirmUnsubscribe -> NcDialog(
+            title = stringResource(R.string.subremove_title),
+            text = stringResource(R.string.subremove_text, prompt.name),
+            onDismissRequest = actions.cancel,
+            buttons = listOf(
+                NcDialogButton(stringResource(R.string.caldelete_cancel), actions.cancel),
+                NcDialogButton(
+                    text = stringResource(R.string.subremove_confirm),
+                    onClick = {
+                        actions.close()
+                        model.confirmRemoveSubscription(prompt.id)
+                    },
+                    destructive = true,
+                ),
+            ),
+        )
         is CalendarPrompt.ConfirmDelete -> {
             val main = stringResource(R.string.caldelete_text, prompt.info.displayName)
             val pending = prompt.info.pendingChanges

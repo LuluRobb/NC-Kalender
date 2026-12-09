@@ -127,6 +127,9 @@ internal class RunAbort(val failure: RemoteFailure) : RuntimeException(null, nul
 /** Counters and flags of one run, filled by the phases and turned into the report at the end. */
 internal class RunState {
     val changed = LinkedHashSet<ObjectId>()
+
+    /** ER-08: what the download created, changed or deleted in calendars with notifications on, per calendar. */
+    val calendarChanges = ArrayList<CalendarChanges>()
     var downloaded = 0
     var uploaded = 0
     var newConflicts = 0

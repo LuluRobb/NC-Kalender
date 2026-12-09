@@ -37,4 +37,8 @@ data class CalendarInfo(
     val order: Int,
     /** TE-15. */
     val isServerDefault: Boolean,
+    /** ER-08: notify after a sync when someone else changed an event here; this device only, default off. */
+    val notifyChanges: Boolean = false,
+    /** FR-04: the subscribed ICS address of a [CalendarKind.SUBSCRIPTION], null for other calendars or when unknown. */
+    val subscriptionSource: String? = null,
 )

@@ -93,7 +93,16 @@ internal fun Calendar.toInfo(defaultCalendarHref: String?): CalendarInfo =
         hidden = hidden,
         order = sort_order.toInt(),
         isServerDefault = sameCollection(href, defaultCalendarHref),
+        notifyChanges = notify_changes,
+        subscriptionSource = subscription_source,
     )
+
+/**
+ * The colour a view shows for an occurrence (TE-05): the own colour of the event as the nearest palette colour, else the calendar colour
+ * (device choice, server colour, palette fallback). The one place for every list that maps rows to [Occurrence] (range query, search).
+ */
+internal fun occurrenceColor(eventColor: String?, colorOverride: Long?, serverColor: Long?, calendarId: Long): Int =
+    EventColors.displayArgb(eventColor) ?: colorOverride?.toArgb() ?: serverColor?.toArgb() ?: CalendarPalette.colorFor(calendarId)
 
 /**
  * One row of the range query as an [Occurrence].
@@ -114,7 +123,7 @@ internal fun SelectInRange.toOccurrence(): Occurrence =
         } else {
             EventTime.Timed(Instant.ofEpochMilli(start_utc), Instant.ofEpochMilli(end_utc), zone_id)
         },
-        color = EventColors.displayArgb(event_color) ?: color_override?.toArgb() ?: server_color?.toArgb() ?: CalendarPalette.colorFor(calendar_id),
+        color = occurrenceColor(event_color, color_override, server_color, calendar_id),
         isRecurring = is_recurring,
         readOnly = !can_modify || is_invitation,
         hasConflict = state == ObjectState.CONFLICT.name,

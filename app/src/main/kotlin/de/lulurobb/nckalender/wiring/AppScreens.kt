@@ -83,6 +83,9 @@ class AppScreens(
     /** Calendar settings, "Neuer Kalender" and deleting calendars (KA-04 to KA-08). */
     val calendarAdmin = CalendarAdminModel(controller.platform, controller, scope)
 
+    /** "Freigaben" and "Teilen mit" of own calendars (FR-01, FR-02). */
+    val shares = de.lulurobb.nckalender.ui.calendars.ShareModel(controller.platform, controller, scope)
+
     val settings: SettingsModels = settingsModels(controller.platform, scope)
 
     /** The import screen of a picked `.ics` file (IM-01 to IM-05). */

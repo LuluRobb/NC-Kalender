@@ -77,6 +77,21 @@ sealed interface AppRoute {
     data object NewCalendar : AppRoute {
         override val depth: Int get() = 2
     }
+
+    /** FR-01, FR-02: "Freigaben" of an own calendar (from its settings, DESIGN 6.4). */
+    data class Shares(val id: CalendarId) : AppRoute {
+        override val depth: Int get() = 2
+    }
+
+    /** FR-01: "Teilen mit", the sharee search (from "Freigaben"). */
+    data class ShareSearch(val id: CalendarId) : AppRoute {
+        override val depth: Int get() = 3
+    }
+
+    /** FR-05: the full-screen dialog "Abonnement hinzufügen" (drawer entry, KA-07, DESIGN 6.6). */
+    data object AddSubscription : AppRoute {
+        override val depth: Int get() = 2
+    }
 }
 
 /** A screen the user opened above the main view; the only navigation state kept by hand besides tab and page. */
@@ -89,6 +104,9 @@ sealed interface InAppScreen {
     data class LicenseDetail(val id: String) : InAppScreen
     data class CalendarSettings(val id: CalendarId) : InAppScreen
     data object NewCalendar : InAppScreen
+    data class Shares(val id: CalendarId) : InAppScreen
+    data class ShareSearch(val id: CalendarId) : InAppScreen
+    data object AddSubscription : InAppScreen
 
     /** The route of this screen. */
     fun toRoute(): AppRoute = when (this) {
@@ -100,6 +118,9 @@ sealed interface InAppScreen {
         is LicenseDetail -> AppRoute.LicenseDetail(id)
         is CalendarSettings -> AppRoute.CalendarSettings(id)
         NewCalendar -> AppRoute.NewCalendar
+        is Shares -> AppRoute.Shares(id)
+        is ShareSearch -> AppRoute.ShareSearch(id)
+        AddSubscription -> AppRoute.AddSubscription
     }
 }
 

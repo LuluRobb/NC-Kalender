@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.form
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -79,7 +80,19 @@ fun FormRoute(
             onLocationFocusLost = model::dismissLocationSuggestions,
         )
     }
-    FormScreen(state = state, texts = texts, today = today(), actions = actions, modifier = modifier)
+    val attendees by model.attendees.state.collectAsState()
+    val attendeeActions = remember(model) { AttendeeActions.of(model.attendees) }
+    Box(modifier) {
+        FormScreen(
+            state = state,
+            texts = texts,
+            today = today(),
+            actions = actions,
+            attendeeField = { AttendeeField(attendees, attendeeActions) },
+        )
+        // TN-01: the dialog "Teilnehmer hinzufügen" lies over the form (DESIGN 6.8).
+        if (attendees.pickerOpen) AttendeePickerScreen(attendees, attendeeActions)
+    }
 }
 
 /**

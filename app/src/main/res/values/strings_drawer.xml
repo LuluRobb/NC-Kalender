@@ -6,6 +6,10 @@
     <string name="drawer_group_shared">Geteilt</string>
     <string name="drawer_read_only">nur lesen</string>
     <string name="drawer_hint">Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät.</string>
+    <string name="drawer_bell_on_cd">Änderungsbenachrichtigungen für %1$s ausschalten</string>
+    <string name="drawer_bell_off_cd">Änderungsbenachrichtigungen für %1$s einschalten</string>
+    <string name="drawer_bell_state_on">An</string>
+    <string name="drawer_bell_state_off">Aus</string>
     <string name="drawer_import">.ics-Datei importieren</string>
 
     <!-- Colour of a calendar (KA-03) -->

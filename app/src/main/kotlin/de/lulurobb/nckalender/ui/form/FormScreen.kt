@@ -112,6 +112,8 @@ fun FormScreen(
     today: LocalDate,
     actions: FormActions,
     modifier: Modifier = Modifier,
+    /** TN-01: the attendee field (DESIGN 5.9 point 7), drawn after the location; null = none. */
+    attendeeField: (@Composable () -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -124,7 +126,7 @@ fun FormScreen(
             if (state.notFound) {
                 NcNotice(stringResource(R.string.event_not_found), Modifier.padding(top = 8.dp))
             } else if (state.loaded) {
-                FormFields(state, texts, today, actions, onPick = { picker = it })
+                FormFields(state, texts, today, actions, onPick = { picker = it }, attendeeField = attendeeField)
             }
             Spacer(Modifier.height(bottomInset + 32.dp))
         }
@@ -160,6 +162,7 @@ private fun FormFields(
     today: LocalDate,
     actions: FormActions,
     onPick: (PickerTarget) -> Unit,
+    attendeeField: (@Composable () -> Unit)? = null,
 ) {
     val colors = NcTheme.colors
     val titleLabel = stringResource(R.string.form_field_title)
@@ -272,9 +275,12 @@ private fun FormFields(
 
     LocationSuggestionList(state.location, state.locationSuggestions, actions.onLocationSuggestion)
 
+    // 7. Attendees (TN-01).
+    attendeeField?.invoke()
+
     // 7. Colour (TE-05) and visibility (TE-06).
     ColorField(state.color, state.colorIndex, actions.onColor)
-    VisibilityField(state.visibility, actions.onVisibility)
+    if (state.visibilityOffered) VisibilityField(state.visibility, actions.onVisibility)
 
     // 8. Description.
     NcTextField(

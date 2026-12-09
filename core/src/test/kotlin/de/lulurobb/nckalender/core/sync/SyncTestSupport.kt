@@ -52,7 +52,7 @@ class FakeConnectivity(initial: Boolean = true) : ConnectivityMonitor {
  * Everything of a sync test: real database, store, materializer (as in production), a [FakeDavServer], the engine, with an
  * account row for "user" and a calendar "work" on the server.
  */
-class SyncEnv(uploads: UploadPhase = UploadPhase.None, realUpload: Boolean = false) : AutoCloseable {
+class SyncEnv(uploads: UploadPhase = UploadPhase.None, realUpload: Boolean = false, changeNotifier: ChangeNotifier? = null) : AutoCloseable {
     val occ = OccEnv()
     val db get() = occ.db
     val store get() = occ.store
@@ -67,6 +67,7 @@ class SyncEnv(uploads: UploadPhase = UploadPhase.None, realUpload: Boolean = fal
     val engine = SyncEngine(
         occ.store, accounts, auth, factory, occ.reader, reminders, connectivity, occ.clock,
         if (realUpload) QueueUploader(occ.store, occ.clock, occ.reader) else uploads,
+        changeNotifier = changeNotifier,
     )
     val scheduler = RecordingScheduler()
     val conflicts = ConflictService(occ.store, occ.reader, reminders, scheduler, occ.clock)

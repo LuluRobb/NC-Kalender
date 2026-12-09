@@ -51,14 +51,15 @@ class DrawerModelTest {
     }
 
     @Test
-    fun `subscriptions are not shown in the MVP and empty groups are left out`() = withModel { model, platform ->
+    fun `FR-04 subscriptions have their own group and empty groups are left out`() = withModel { model, platform ->
         platform.calendars.value = listOf(
             testCalendar(1, "Persönlich"),
             testCalendar(2, "Schulferien", CalendarKind.SUBSCRIPTION, ShareKind.NONE, readOnly = true),
         )
         val state = model.state.value
-        assertEquals(listOf(DrawerGroupKind.OWN), state.groups.map { it.kind })
-        assertNull(state.calendar(CalendarId(2)))
+        assertEquals(listOf(DrawerGroupKind.OWN, DrawerGroupKind.SUBSCRIPTIONS), state.groups.map { it.kind })
+        assertTrue(state.calendar(CalendarId(2))!!.subscription)
+        assertNull(state.calendar(CalendarId(9)))
     }
 
     @Test

@@ -32,10 +32,15 @@ object ShareText {
 
 /**
  * Hands an event to the Android share sheet (TE-10): as text, or as an .ics file through the `FileProvider` of the app
- * (`<applicationId>.share`, cache folder `share`; every share first empties that folder, so no old events stay on the device).
+ * (`<applicationId>.share`, cache folder `share`; files older than 10 minutes are deleted with the next share and all at app start).
  */
 object EventShare {
     private const val DIRECTORY = "share"
+
+    /** Deletes every shared file (called at app start: the last share is gone with the process that made it). */
+    fun clearAll(context: Context) {
+        File(context.cacheDir, DIRECTORY).listFiles()?.forEach { it.delete() }
+    }
 
     /** The file name for [title]: letters, digits, "-" and "_" kept, every run of other characters becomes one "_", at most 40 characters, `.ics` appended. */
     fun fileName(title: String): String {
@@ -51,7 +56,8 @@ object EventShare {
     fun shareFile(context: Context, title: String, ics: String, chooserTitle: String): Boolean {
         val uri = try {
             val directory = File(context.cacheDir, DIRECTORY).apply { mkdirs() }
-            directory.listFiles()?.forEach { it.delete() }
+            val cutoff = System.currentTimeMillis() - KEEP_MILLIS
+            directory.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
             val file = File(directory, fileName(title))
             file.writeText(ics, Charsets.UTF_8)
             FileProvider.getUriForFile(context, context.packageName + ".share", file)
@@ -78,4 +84,7 @@ object EventShare {
     }
 
     private const val MAX_NAME = 40
+
+    /** A share deletes only files older than this, so a receiving app still reads the one shared just before. */
+    private const val KEEP_MILLIS = 10 * 60 * 1000L
 }

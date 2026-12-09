@@ -85,6 +85,7 @@ fun DetailRoute(
         },
         onResolveConflict = { currentHost.resolveConflict(model.ref) },
         onDuplicate = model::onDuplicate,
+        onAnswer = model::answer,
         onShare = {
             currentHost.showSheet(
                 shareSheet(

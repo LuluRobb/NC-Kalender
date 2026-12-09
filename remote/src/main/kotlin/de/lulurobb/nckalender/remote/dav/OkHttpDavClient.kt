@@ -4,7 +4,9 @@ import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.http.ProtocolIssue
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.remote.http.failureOf
+import de.lulurobb.nckalender.remote.http.objectOrNull
 import de.lulurobb.nckalender.remote.http.perform
+import de.lulurobb.nckalender.remote.http.readJsonObject
 import de.lulurobb.nckalender.remote.xml.DavNs
 import de.lulurobb.nckalender.remote.xml.DavResponse
 import de.lulurobb.nckalender.remote.xml.Multistatus
@@ -12,6 +14,8 @@ import de.lulurobb.nckalender.remote.xml.MultistatusReader
 import de.lulurobb.nckalender.remote.xml.TooLargeException
 import de.lulurobb.nckalender.remote.xml.XmlElement
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,6 +44,9 @@ internal class OkHttpDavClient(
     /** Scheme, host and port of the account; hrefs from the server are paths from the server root. */
     private val origin: HttpUrl = base.newBuilder().encodedPath("/").query(null).fragment(null).build()
     private val davRoot: HttpUrl = base.newBuilder().query(null).fragment(null).addPathSegments("remote.php/dav/").build()
+
+    private val activityUrl: HttpUrl =
+        base.newBuilder().query(null).fragment(null).addPathSegments("ocs/v2.php/apps/activity/api/v2/activity/calendar").build()
 
     /** Canonical href, or a [DavAbort] with `Protocol(INVALID_HREF)` for a dot segment. */
     private fun canon(href: String): String =
@@ -94,11 +101,12 @@ internal class OkHttpDavClient(
 
     override suspend fun calendars(homeHref: String): DavResult<CalendarListing> = guarded {
         val home = key(homeHref)
-        propfind(urlOf(homeHref), 1, DavRequests.calendarList) { ms ->
+        propfind(urlOf(homeHref), 1, DavRequests.calendarList, webcal = false) { ms ->
             var homeIncluded = false
             var serverError = false
             var unreadable = false
             val calendars = ArrayList<RemoteCalendar>()
+            val subscriptions = ArrayList<RemoteSubscription>()
             for (response in ms.responses) {
                 if (response.hasServerError) serverError = true
                 val href = canon(response.href)
@@ -109,9 +117,10 @@ internal class OkHttpDavClient(
                     response.status != null && response.status !in 200..299 -> unreadable = true
                     response.property(DavNs.DAV, "resourcetype") == null -> unreadable = true
                     CalendarParsing.isCalendar(response) -> calendars += CalendarParsing.calendar(response, href)
+                    CalendarParsing.isSubscription(response) -> subscriptions += CalendarParsing.subscription(response, href)
                 }
             }
-            DavResult.Ok(CalendarListing(calendars, homeIncluded, serverError, unreadable))
+            DavResult.Ok(CalendarListing(calendars, homeIncluded, serverError, unreadable, subscriptions))
         }
     }
 
@@ -310,7 +319,8 @@ internal class OkHttpDavClient(
 
     override suspend fun get(href: String): DavResult<FetchedObject?> = guarded {
         val normalized = canon(href)
-        val request = Request.Builder().url(urlOf(normalized)).get().header("Accept", "text/calendar").build()
+        val request = Request.Builder().url(urlOf(normalized)).get().header("Accept", "text/calendar")
+            .header(DavClient.WEBCAL_CACHING_HEADER, "On").build()
         client.perform(request) { response ->
             when {
                 response.code == 404 -> DavResult.Ok(null)
@@ -447,22 +457,142 @@ internal class OkHttpDavClient(
         }
     }
 
+    override suspend fun calendarActivity(limit: Int): DavResult<List<ActivityEntry>> = guarded {
+        val url = activityUrl.newBuilder()
+            .addQueryParameter("limit", limit.coerceIn(1, 200).toString())
+            .addQueryParameter("sort", "desc")
+            .addQueryParameter("format", "json")
+            .build()
+        val request = Request.Builder().url(url).get().header("OCS-APIRequest", "true").header("Accept", "application/json").build()
+        client.perform(request) { response ->
+            when {
+                response.code == 204 || response.code == 304 -> DavResult.Ok(emptyList())
+                !response.isSuccessful -> DavResult.Failed(failureOf(response))
+                else -> {
+                    val data = response.readJsonObject()?.objectOrNull("ocs")?.get("data")
+                    val list = when (data) {
+                        is JsonArray -> data
+                        is JsonObject -> data["activities"] as? JsonArray
+                        else -> null
+                    }
+                    if (list == null) failed(ProtocolIssue.UNREADABLE) else DavResult.Ok(list.mapNotNull(ActivityEntry::parse))
+                }
+            }
+        }
+    }
+
+    // ---- sharing and subscriptions (FR-01, FR-02, FR-04, FR-05) ----
+
+    override suspend fun shares(calendarHref: String): DavResult<List<RemoteShare>> = guarded {
+        val href = collectionHref(calendarHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        propfind(urlOf(href), 0, DavRequests.invite) { ms ->
+            val response = ms.responses.firstOrNull() ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
+            if (response.isNotFound) return@propfind DavResult.Failed(RemoteFailure.NotFound)
+            DavResult.Ok(CalendarParsing.shares(response.property(DavNs.OC, "invite")))
+        }
+    }
+
+    override suspend fun updateShares(calendarHref: String, set: List<ShareSet>, remove: List<String>): DavResult<Unit> = guarded {
+        val href = collectionHref(calendarHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val count = set.size + remove.size
+        val principals = set.map { it.principal } + remove
+        if (count == 0 || count > DavClient.MAX_SHARE_CHANGES || principals.any { !it.startsWith(SharePrincipal.PREFIX) || it.any(Char::isISOControl) }) {
+            return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        }
+        val request = Request.Builder().url(urlOf(href))
+            .post(DavRequests.share(set, remove).toRequestBody(XML))
+            .header("Accept", "application/xml")
+            .build()
+        client.perform(request) { response ->
+            if (response.isSuccessful) DavResult.Ok(Unit) else DavResult.Failed(failureOf(response))
+        }
+    }
+
+    override suspend fun searchPrincipals(term: String): DavResult<List<PrincipalMatch>> = guarded {
+        val text = term.filter { !it.isISOControl() }.trim()
+        if (text.isEmpty()) return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val request = xmlRequest(davRoot, "REPORT", 0, DavRequests.principalSearch(text), webcal = false)
+        client.perform(request) { response ->
+            if (response.code != 207) return@perform reportFailure(response)
+            val found = LinkedHashMap<String, PrincipalMatch>()
+            val read = streamMultistatus(response) { r ->
+                if (r.status != null && r.status !in 200..299) return@streamMultistatus
+                val principal = SharePrincipal.ofHref(r.href) ?: return@streamMultistatus
+                val type = SharePrincipal.typeOf(principal) ?: return@streamMultistatus
+                found.getOrPut(principal) {
+                    PrincipalMatch(
+                        principal = principal,
+                        displayName = r.property(DavNs.DAV, "displayname")?.trimmedText,
+                        type = type,
+                        email = r.property(DavNs.SABRE, "email-address")?.trimmedText,
+                    )
+                }
+            }
+            when (read) {
+                is DavResult.Failed -> read
+                is DavResult.Ok -> DavResult.Ok(found.values.toList())
+            }
+        }
+    }
+
+    override suspend fun subscriptionCalendar(subscriptionHref: String): DavResult<RemoteCalendar?> = guarded {
+        val href = collectionHref(subscriptionHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        propfind(urlOf(href), 0, DavRequests.calendarList, webcal = true) { ms ->
+            val wanted = key(href)
+            val response = ms.responses.firstOrNull { key(it.href) == wanted } ?: return@propfind failed(ProtocolIssue.MISSING_FIELD)
+            when {
+                response.isNotFound -> DavResult.Failed(RemoteFailure.NotFound)
+                CalendarParsing.isCalendar(response) -> DavResult.Ok(CalendarParsing.calendar(response, canon(response.href)))
+                else -> DavResult.Ok(null)
+            }
+        }
+    }
+
+    override suspend fun createSubscription(
+        subscriptionHref: String,
+        displayName: String,
+        colorRgb: Int,
+        source: String,
+    ): DavResult<MkcalendarOutcome> = guarded {
+        val href = collectionHref(subscriptionHref) ?: return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        if (source.isBlank() || source.any(Char::isISOControl)) return@guarded failed(ProtocolIssue.INVALID_REQUEST)
+        val request = Request.Builder().url(urlOf(href))
+            .method("MKCOL", DavRequests.mkcolSubscription(displayName, colorRgb, source).toRequestBody(XML))
+            .header("Accept", "application/xml")
+            .build()
+        client.perform(request) { response ->
+            when {
+                response.isSuccessful -> DavResult.Ok(MkcalendarOutcome.Created)
+                response.code == 405 || response.code == 409 -> DavResult.Ok(MkcalendarOutcome.NameTaken)
+                else -> DavResult.Failed(failureOf(response))
+            }
+        }
+    }
+
     /** A stored ETag that cannot go into a header: this one object cannot be written, the run goes on (per-object failure). */
     private fun unsendableEtag() = DavResult.Failed(RemoteFailure.Rejected(400))
 
     // ---- helpers ----
 
-    private fun xmlRequest(url: HttpUrl, method: String, depth: Int, body: String): Request =
-        Request.Builder().url(url).method(method, body.toRequestBody(XML)).header("Depth", depth.toString())
-            .header("Accept", "application/xml").build()
+    /**
+     * An XML request. [webcal] adds the webcal caching header (FR-04): every read may address a subscription, only the home
+     * listing must go without it (there a subscription would look like a plain calendar).
+     */
+    private fun xmlRequest(url: HttpUrl, method: String, depth: Int, body: String, webcal: Boolean = true): Request {
+        val builder = Request.Builder().url(url).method(method, body.toRequestBody(XML)).header("Depth", depth.toString())
+            .header("Accept", "application/xml")
+        if (webcal) builder.header(DavClient.WEBCAL_CACHING_HEADER, "On")
+        return builder.build()
+    }
 
     private suspend fun <T> propfind(
         url: HttpUrl,
         depth: Int,
         body: String,
+        webcal: Boolean = true,
         onOk: (Multistatus) -> DavResult<T>,
     ): DavResult<T> =
-        client.perform(xmlRequest(url, "PROPFIND", depth, body)) { response ->
+        client.perform(xmlRequest(url, "PROPFIND", depth, body, webcal)) { response ->
             if (response.code != 207) {
                 DavResult.Failed(if (response.isSuccessful) RemoteFailure.Protocol(ProtocolIssue.UNREADABLE) else failureOf(response))
             } else {

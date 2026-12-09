@@ -212,24 +212,23 @@ private fun HitList(
     val headerFormat = stringResource(R.string.search_day_header)
     val allDay = stringResource(R.string.calendar_agenda_all_day)
     val rangeFormat = stringResource(R.string.search_time_range)
+    val outsideHint = stringResource(R.string.search_outside_window)
     val withLocation = stringResource(R.string.calendar_agenda_sub_with_location)
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomBarHeight + 16.dp)) {
-        itemsIndexed(list.items, key = { index, item -> keyOf(item, index) }) { _, item ->
+        itemsIndexed(list.items, key = { index, _ -> list.keys[index] }) { _, item ->
             when (item) {
                 is SearchItem.Header -> DayHeader(item.day, weekdays, months, headerFormat)
-                is SearchItem.Hit -> HitRow(item.occurrence, zone, now, allDay, rangeFormat, withLocation, clock, onOpenDetail)
+                is SearchItem.Hit -> HitRow(
+                    item.occurrence, zone, now, allDay, rangeFormat, withLocation, clock,
+                    outsideHint.takeIf { item.occurrence.ref in state.result.outsideWindow }, onOpenDetail,
+                )
             }
         }
         if (state.result.truncated) {
             item(key = "truncated") { Message(stringResource(R.string.search_truncated)) }
         }
     }
-}
-
-private fun keyOf(item: SearchItem, index: Int): String = when (item) {
-    is SearchItem.Header -> "h" + item.day.toEpochDay()
-    is SearchItem.Hit -> "o" + item.occurrence.ref.objectId.value + "|" + item.occurrence.ref.recurrenceKey + "#" + index
 }
 
 /** The day heading (DESIGN 5.13): 14/500, `label-2`. */
@@ -257,6 +256,7 @@ private fun HitRow(
     rangeFormat: String,
     withLocation: String,
     clock: DateTimeFormatter,
+    outsideHint: String?,
     onOpenDetail: (OccurrenceRef) -> Unit,
 ) {
     val colors = NcTheme.colors
@@ -264,7 +264,8 @@ private fun HitRow(
         is EventTime.AllDay -> allDay
         is EventTime.Timed -> rangeFormat.formatDe(clock.format(t.start.atZone(zone)), clock.format(t.end.atZone(zone)))
     }
-    val sub = if (hit.location != null) withLocation.formatDe(time, hit.location) else time
+    val base = if (hit.location != null) withLocation.formatDe(time, hit.location) else time
+    val sub = if (outsideHint != null) withLocation.formatDe(base, outsideHint) else base
     val past = when (val t = hit.time) {
         is EventTime.Timed -> t.end <= now
         is EventTime.AllDay -> t.endInclusive.isBefore(now.atZone(zone).toLocalDate())

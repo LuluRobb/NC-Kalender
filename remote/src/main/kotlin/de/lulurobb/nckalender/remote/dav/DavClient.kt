@@ -114,6 +114,66 @@ interface DavClient {
     suspend fun deleteCalendar(calendarHref: String): DavResult<DeleteOutcome> =
         DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
 
+    // ---- sharing and subscriptions (FR-01, FR-02, FR-04, FR-05; stage 2). Default bodies as above. ----
+
+    /**
+     * `PROPFIND <calendarHref>` (Depth 0) for `oc:invite` (FR-02): the shares of an own calendar. Entries without an href
+     * are skipped; a missing property is an empty list (a sharee gets an empty list too). 404 `NotFound`.
+     */
+    suspend fun shares(calendarHref: String): DavResult<List<RemoteShare>> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `POST <calendarHref>` with an `oc:share` body (FR-01, FR-02): [set] adds or changes shares, [remove] lists principals
+     * to unshare (each a [SharePrincipal] string, sent unchanged). At most [MAX_SHARE_CHANGES] elements together and at
+     * least one, else `Protocol(INVALID_REQUEST)` without a request. Any 2xx is Ok, but the server silently skips unknown
+     * principals: read [shares] afterwards to learn what really happened. 403 `Forbidden` (not the owner, sharing off).
+     */
+    suspend fun updateShares(calendarHref: String, set: List<ShareSet>, remove: List<String>): DavResult<Unit> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `REPORT {base}/remote.php/dav/` (Depth 0) `principal-property-search` with `test="anyof"` over `d:displayname` and
+     * the sabre `email-address`, `apply-to-principal-collection-set` (the way the Nextcloud web calendar searches, FR-01).
+     * Only user and group principals come back, without duplicates, in the server's order. A blank [term] is
+     * `Protocol(INVALID_REQUEST)` without a request.
+     */
+    suspend fun searchPrincipals(term: String): DavResult<List<PrincipalMatch>> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `PROPFIND <subscriptionHref>` (Depth 0) with the header `X-NC-CalDAV-Webcal-Caching: On` (FR-04): Nextcloud then
+     * serves the subscription as a read-only calendar with the events it cached itself. Ok(calendar) when the answer is a
+     * calendar (`caldav:calendar` in `resourcetype`), Ok(null) when the server still answers with a plain subscription
+     * (the header had no effect), 404 `NotFound`.
+     *
+     * All read requests of this client that may address a subscription (sync-collection, calendar-query, multiget, GET,
+     * rights) carry the same header; only the home listing [calendars] does not, so subscriptions stay recognisable there.
+     */
+    suspend fun subscriptionCalendar(subscriptionHref: String): DavResult<RemoteCalendar?> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    /**
+     * `MKCOL <subscriptionHref>` (FR-05) with `resourcetype` `d:collection` + `cs:subscribed`, `d:displayname`,
+     * `ic:calendar-color` (see [DavRequests.colorValue]), `oc:calendar-enabled` 1 and `cs:source` (`d:href` with
+     * [source] as given). The href rules of [createCalendar] apply. 2xx [MkcalendarOutcome.Created]; 405 and 409
+     * [MkcalendarOutcome.NameTaken]; 403 `Forbidden` (also the server's limit of calendars plus subscriptions), 429
+     * `Throttled` (creation rate limit). Removing a subscription is [deleteCalendar].
+     */
+    suspend fun createSubscription(subscriptionHref: String, displayName: String, colorRgb: Int, source: String): DavResult<MkcalendarOutcome> =
+        DavResult.Failed(RemoteFailure.Protocol(ProtocolIssue.INVALID_REQUEST))
+
+    // ---- Activity API (ER-08, ER-09; stage 2). The default body keeps test fakes compiling and never touches a server. ----
+
+    /**
+     * `GET /ocs/v2.php/apps/activity/api/v2/activity/calendar?limit=<limit>&sort=desc` with `OCS-APIRequest: true`: the newest
+     * calendar events entries of the account's stream, newest first (one page, no paging). 200 gives the entries (an element
+     * that is no entry is skipped), 204 and 304 an empty list. `NotFound` (404) means the Activity app is not active, `Forbidden`
+     * (403) that the stream is not available; any other answer is a failure by status. The caller treats every failure as "author
+     * unknown" and never lets it fail a sync run.
+     */
+    suspend fun calendarActivity(limit: Int): DavResult<List<ActivityEntry>> = DavResult.Failed(RemoteFailure.NotFound)
+
     companion object {
         /** Hrefs per calendar-multiget request (prototyp-ergebnisse 2, assumption to be measured at the server). */
         const val MULTIGET_BATCH = 50
@@ -123,6 +183,12 @@ interface DavClient {
 
         /** Largest object body that [get] accepts (16 MiB). */
         const val MAX_OBJECT_BYTES = 16L * 1024 * 1024
+
+        /** Largest number of `set` plus `remove` elements in one sharing request (Nextcloud refuses more). */
+        const val MAX_SHARE_CHANGES = 10
+
+        /** Header that makes Nextcloud serve its cached subscription events over CalDAV (WebcalCaching plugin). */
+        const val WEBCAL_CACHING_HEADER = "X-NC-CalDAV-Webcal-Caching"
     }
 }
 
@@ -202,12 +268,14 @@ data class RemoteCalendar(
  * @property hasServerError some status in the answer was 5xx.
  * @property hasUnreadableEntry some child entry could not be classified (no readable `resourcetype`, or a non-2xx status
  *   other than 404): it might have been a calendar, so the list is not complete.
+ * @property subscriptions the subscriptions of the home (FR-04), in the server's order.
  */
 data class CalendarListing(
     val calendars: List<RemoteCalendar>,
     val homeIncluded: Boolean,
     val hasServerError: Boolean,
     val hasUnreadableEntry: Boolean = false,
+    val subscriptions: List<RemoteSubscription> = emptyList(),
 ) {
     /**
      * A readable multistatus (otherwise the call fails) that contains the home with status 200, no 5xx status and no
@@ -215,7 +283,8 @@ data class CalendarListing(
      */
     val isPlausible: Boolean get() = homeIncluded && !hasServerError && !hasUnreadableEntry
 
-    override fun toString(): String = "CalendarListing(calendars=${calendars.size}, plausible=$isPlausible)"
+    override fun toString(): String =
+        "CalendarListing(calendars=${calendars.size}, subscriptions=${subscriptions.size}, plausible=$isPlausible)"
 }
 
 /** An object address with its ETag exactly as the server sent it (with quotes). */

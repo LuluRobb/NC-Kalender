@@ -61,16 +61,40 @@ class EventComfortCoreTest {
     }
 
     @Test
-    fun `TE-05 rows written before the colour column get it by the one-time backfill`() = runTest {
-        withOcc { occ ->
-            val id = occ.server(eventText("c", *timed(10, "COLOR:seagreen")))
+    fun `TE-05 rows written before the colour column get it in one full pass, old events, parameters and file objects included`() = runTest {
+        withOcc(largeObjectBytes = 300) { occ ->
+            val id = occ.server(eventText("c", *timed(10, "COLOR;X-NAME=a:seagreen")))
+            val old = occ.server(eventText("o", "DTSTART:20150310T090000Z", "DTEND:20150310T100000Z", "SUMMARY:Old", "COLOR:crimson"))
+            val big = occ.server(eventText("b", *timed(11, "COLOR:teal", "X-FILL:" + "x".repeat(600))))
+            assertTrue(occ.store.storedObject(big)!!.largeContent)
             occ.server(eventText("p", *timed(12)))
-            occ.db.occurrenceQueries.objectsMissingEventColor().executeAsList().let { assertTrue(it.isEmpty(), "rows already carry the colour") }
             occ.env.driver.execute(null, "UPDATE occurrence SET event_color = NULL", 0)
-            assertEquals(listOf(id.value), occ.db.occurrenceQueries.objectsMissingEventColor().executeAsList())
-            assertEquals(1, occ.materializer.backfillEventColors())
-            assertEquals(0xFF23824A.toInt(), occ.queries.occurrencesOnce(march.first, march.second).first { it.ref.objectId == id }.color)
-            assertEquals(0, occ.materializer.backfillEventColors(), "nothing left to do")
+            assertEquals(3, occ.materializer.backfillEventColors())
+            val now = occ.queries.occurrencesOnce(march.first, march.second).associateBy { it.ref.objectId }
+            assertEquals(0xFF23824A.toInt(), now.getValue(id).color)
+            assertEquals(0xFF0F7C84.toInt(), now.getValue(big).color)
+            val past = occ.queries.occurrencesOnce(utc("2015-03-01T00:00:00Z"), utc("2015-04-01T00:00:00Z"))
+            assertEquals(0xFFD6336C.toInt(), past.single { it.ref.objectId == old }.color)
+        }
+    }
+
+    @Test
+    fun `TE-05 an override form shows the inherited colour and a change of the title does not copy it`() = runTest {
+        withEvents { e ->
+            val text = seriesIcs("ov-1", "FREQ=WEEKLY;COUNT=6", "COLOR:seagreen", "CLASS:PRIVATE").replace(
+                "END:VEVENT",
+                "END:VEVENT\r\nBEGIN:VEVENT\r\nUID:ov-1\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID;TZID=Europe/Berlin:20260112T100000\r\nDTSTART;TZID=Europe/Berlin:20260112T100000\r\nDTEND;TZID=Europe/Berlin:20260112T110000\r\nSUMMARY:Override\r\nEND:VEVENT",
+            )
+            val id = e.server(text)
+            val ref = e.ref(id, SECOND)
+            val form = assertNotNull(e.service.fieldsForEdit(ref, SeriesScope.THIS))
+            assertEquals("seagreen", form.color)
+            assertEquals(EventVisibility.PRIVATE, form.visibility)
+            e.service.updateEvent(ref, SeriesScope.THIS, form.copy(title = "Override 2"))
+            val result = e.text(id)
+            assertContains(result, "SUMMARY:Override 2")
+            assertEquals(1, Regex("COLOR:").findAll(result).count(), "only the series has a COLOR line")
+            assertEquals(1, Regex("CLASS:").findAll(result).count())
         }
     }
 

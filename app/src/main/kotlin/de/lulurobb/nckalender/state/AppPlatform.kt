@@ -10,7 +10,10 @@ import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
+import de.lulurobb.nckalender.model.event.AttendeeSearchResult
+import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
+import de.lulurobb.nckalender.model.event.InvitationAnswer
 import de.lulurobb.nckalender.model.event.ConflictChoice
 import de.lulurobb.nckalender.model.event.ConflictView
 import de.lulurobb.nckalender.model.event.EventDetail
@@ -105,6 +108,18 @@ interface AppPlatform {
     suspend fun shareIcs(ref: OccurrenceRef): String? = null
 
     /**
+     * TN-01: Nextcloud users and contacts for [query] (at least 2 characters), online only; offline the result says so and the form takes
+     * typed mail addresses only. Maps to `AttendeeSearch.search`. Additive: the default finds nothing and counts as offline.
+     */
+    suspend fun searchAttendees(query: String): AttendeeSearchResult = AttendeeSearchResult.OFFLINE
+
+    /**
+     * TN-03: answers the invitation [ref] (the whole series); queued like any change, so it works offline (SY-04). Edit and delete of an
+     * invitation stay refused (TN-04). Maps to `EventService.answerInvitation`. Additive: the default refuses.
+     */
+    suspend fun answerInvitation(ref: OccurrenceRef, answer: InvitationAnswer): ChangeResult = ChangeResult.Rejected(ChangeRejection.READ_ONLY)
+
+    /**
      * The scopes the series question offers (WH-05); [dayShift] true when a gesture moved the event to another day.
      * [purpose] tells a change from a deletion: deleting ignores the day shift, and a calendar that allows deleting but not
      * changing offers only [SeriesScope.ALL] for a deletion (a partial delete of a series is a change). Maps to
@@ -135,6 +150,12 @@ interface AppPlatform {
     /** [color] null removes the colour override of this device (KA-03). */
     fun setCalendarColor(id: CalendarId, color: Int?)
 
+    /**
+     * Switches the change notifications of a shared or group calendar on or off on this device (ER-08, default off); the state is
+     * [CalendarInfo.notifyChanges]. Maps to `CalendarRepository.setNotifyChanges`. Additive: the default does nothing.
+     */
+    fun setCalendarNotifyChanges(id: CalendarId, enabled: Boolean) {}
+
     // ---- Calendar management (KA-04 to KA-06, KA-08; stage 2). Online only, nothing is queued. Maps to CalendarAdminService. ----
 
     /** Creates a calendar on the server ([color] 0xRRGGBB, alpha ignored); it appears in [calendars] once DONE. Default FAILED. */
@@ -151,6 +172,35 @@ interface AppPlatform {
 
     /** Deletes an own calendar on the server and then here, with all its events (KA-05). Default FAILED. */
     suspend fun deleteCalendar(id: CalendarId): CalendarActionResult = CalendarActionResult.FAILED
+
+    // ---- Sharing and subscriptions (FR-01, FR-02, FR-04, FR-05; stage 2). Online only. Maps to CalendarSharingService
+    // and SubscriptionService. Defaults FAILED. ----
+
+    /** The shares of an own calendar (FR-02). */
+    suspend fun calendarShares(id: CalendarId): de.lulurobb.nckalender.model.SharesResult =
+        de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.FAILED)
+
+    /** Users and groups matching [term] for sharing calendar [id] (FR-01); shorter than two characters finds nothing. */
+    suspend fun searchSharees(id: CalendarId, term: String): de.lulurobb.nckalender.model.ShareeSearchResult =
+        de.lulurobb.nckalender.model.ShareeSearchResult(CalendarActionResult.FAILED)
+
+    /** Shares calendar [id] with [candidate], read only (FR-01); the result holds the list as the server reports it. */
+    suspend fun shareCalendar(id: CalendarId, candidate: de.lulurobb.nckalender.model.ShareeCandidate): de.lulurobb.nckalender.model.SharesResult =
+        de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.FAILED)
+
+    /** Changes the share of [principal] to read and write or read only (FR-02). */
+    suspend fun setShareAccess(id: CalendarId, principal: String, readWrite: Boolean): de.lulurobb.nckalender.model.SharesResult =
+        de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.FAILED)
+
+    /** Removes the share of [principal] (FR-02). */
+    suspend fun removeShare(id: CalendarId, principal: String): de.lulurobb.nckalender.model.SharesResult =
+        de.lulurobb.nckalender.model.SharesResult(CalendarActionResult.FAILED)
+
+    /** Creates a subscription of [address] in Nextcloud (FR-05, [color] 0xRRGGBB); it appears in [calendars] once DONE. */
+    suspend fun addSubscription(address: String, name: String, color: Int): CalendarActionResult = CalendarActionResult.FAILED
+
+    /** Removes the subscription [id] in Nextcloud and here (FR-04). */
+    suspend fun removeSubscription(id: CalendarId): CalendarActionResult = CalendarActionResult.FAILED
 
     // ---- Import (IM-02 to IM-05) ----
 

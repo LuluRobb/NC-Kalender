@@ -20,6 +20,7 @@ import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.VTimeZoneBuilder
 import de.lulurobb.nckalender.ical.zone.VTimeZoneReader
 import de.lulurobb.nckalender.model.EventTime
+import de.lulurobb.nckalender.model.event.Attendee
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.EventVisibility
@@ -65,6 +66,12 @@ internal class EditEngine(
 
     fun stampText(): String = stamp
 
+    /** TN-01: the user as `ORGANIZER` for the first attendee of an event; set by the editor before an edit. */
+    var organizer: Attendee? = null
+
+    /** TN-01: the user's addresses (an own organizer is removed with the last attendee); set by the editor before an edit. */
+    var userAddresses: Collection<String> = emptyList()
+
     val masterFrame: TimeFrame = TimeFrame.of(parsed.masterStart, document, resolver, deviceZone)
     private val stamp: String = IcsDateTime.Utc(now.truncatedTo(ChronoUnit.SECONDS)).format()
 
@@ -88,6 +95,26 @@ internal class EditEngine(
         changed = applyAlarms(target, old.alarms, fields.reminders, old.time is EventTime.AllDay) or changed
         changed = applyColor(target, old.color, fields.color) or changed
         changed = applyVisibility(target, old.visibility, fields.visibility) or changed
+        fields.attendees?.let { changed = AttendeeLines.apply(target, old.attendees, it, organizer, userAddresses) or changed }
+        return changed
+    }
+
+    /**
+     * TN-01: a change of the attendees of a whole series ([old] to [new] on the master) goes to every override that has attendee lines of
+     * its own, as a delta (an occurrence that left an attendee out keeps it out). DTSTAMP and LAST-MODIFIED of a changed override become now.
+     */
+    fun applyAttendeesToOverrides(old: List<Attendee>, new: List<Attendee>?): Boolean {
+        if (new == null) return false
+        val (removed, added) = AttendeeLines.delta(old, new)
+        if (removed.isEmpty() && added.isEmpty()) return false
+        var changed = false
+        for (override in parsed.overrides.values.distinct()) {
+            if (override.properties("ATTENDEE").isEmpty() && override.properties("ORGANIZER").isEmpty()) continue
+            if (AttendeeLines.applyDelta(override, removed, added, organizer, userAddresses)) {
+                touch(override, bumpSequence = false)
+                changed = true
+            }
+        }
         return changed
     }
 
@@ -802,7 +829,8 @@ internal class EditEngine(
             fun norm(text: String?) = (text ?: "").replace("\r\n", "\n").replace("\r", "\n")
             return !sameTime(old.time, fields.time) || old.title != fields.title || norm(old.location) != norm(fields.location) ||
                 norm(old.description) != norm(fields.description) || old.reminders != fields.reminders ||
-                old.color != fields.color?.trim()?.takeIf { it.isNotEmpty() } || old.visibility != fields.visibility
+                old.color != fields.color?.trim()?.takeIf { it.isNotEmpty() } || old.visibility != fields.visibility ||
+                fields.attendees.let { it != null && it.map { a -> a.key }.toSet() != old.attendees.map { a -> a.key }.toSet() }
         }
 
         fun weekdayCode(day: DayOfWeek): String = day.name.substring(0, 2)

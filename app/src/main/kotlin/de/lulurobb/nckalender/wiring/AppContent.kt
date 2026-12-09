@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -16,6 +15,9 @@ import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
 import de.lulurobb.nckalender.ui.calendars.CalendarSettingsRoute
 import de.lulurobb.nckalender.ui.calendars.NewCalendarRoute
+import de.lulurobb.nckalender.ui.calendars.AddSubscriptionRoute
+import de.lulurobb.nckalender.ui.calendars.ShareSearchRoute
+import de.lulurobb.nckalender.ui.calendars.SharesRoute
 import de.lulurobb.nckalender.ui.components.NavItem
 import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
@@ -37,7 +39,8 @@ import de.lulurobb.nckalender.ui.setup.SetupRoute
  * - Main view: the calendar tab ([CalendarRoute] with the sync hint and its clock, plus button, drawer, detail and form)
  *   or the settings tab ([SettingsTabRoute]), with the navigation bar (AN-16).
  * - Detail, form and recurrence: [EventRoute]; licences: [LicensesRoute], [LicenseDetailRoute].
- * - Calendar settings and "Neuer Kalender" (KA-04 to KA-08): [CalendarSettingsRoute], [NewCalendarRoute].
+ * - Calendar settings and "Neuer Kalender" (KA-04 to KA-08): [CalendarSettingsRoute], [NewCalendarRoute]; sharing (FR-01,
+ *   FR-02): [SharesRoute], [ShareSearchRoute]; "Abonnement hinzufügen" (FR-05): [AddSubscriptionRoute].
  * - Import of a picked `.ics` file: [ImportRoute] of the import package (IM-01 to IM-05).
  * - [onImportFile] opens the system file picker from the drawer entry ".ics-Datei importieren" (IM-05).
  */
@@ -70,6 +73,9 @@ fun AppContent(
             is AppRoute.LicenseDetail -> LicenseDetailRoute(route.id, screens.settings, controller)
             is AppRoute.CalendarSettings -> CalendarSettingsRoute(route.id, screens.calendarAdmin, controller)
             AppRoute.NewCalendar -> NewCalendarRoute(screens.calendarAdmin, controller)
+            is AppRoute.Shares -> SharesRoute(route.id, screens.shares, screens.calendarAdmin, controller)
+            is AppRoute.ShareSearch -> ShareSearchRoute(route.id, screens.shares, controller)
+            AppRoute.AddSubscription -> AddSubscriptionRoute(screens.calendarAdmin, controller)
         }
     }
 }
@@ -90,7 +96,7 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
             SearchRoute(
                 model = screens.search,
                 zone = screens.events.zone(),
-                now = remember { java.time.Instant.now() },
+                now = rememberNow(),
                 bottomBarHeight = barHeight,
                 onOpenDetail = screens.events::openDetail,
             )
@@ -115,4 +121,16 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+}
+
+/** The current time, refreshed every minute, so the fading of past hits and the day split follow the clock (also across midnight). */
+@Composable
+private fun rememberNow(): java.time.Instant {
+    val now = androidx.compose.runtime.produceState(java.time.Instant.now()) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            value = java.time.Instant.now()
+        }
+    }
+    return now.value
 }

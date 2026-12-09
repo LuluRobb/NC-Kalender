@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.EventVisibility
+import de.lulurobb.nckalender.model.event.InvitationAnswer
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcButton
@@ -45,11 +46,13 @@ import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.components.NcRowDivider
+import de.lulurobb.nckalender.ui.components.NcSegmentedSwitch
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcTextButton
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.barSource
 import de.lulurobb.nckalender.ui.components.ncContentWidth
+import de.lulurobb.nckalender.ui.form.AttendeeGroup
 import de.lulurobb.nckalender.ui.form.RecurrenceState
 import de.lulurobb.nckalender.ui.form.RecurrenceTexts
 import de.lulurobb.nckalender.ui.form.ReminderTexts
@@ -85,6 +88,8 @@ fun DetailScreen(
     onDuplicate: () -> Unit = {},
     onShare: () -> Unit = {},
     moreMenuOpen: Boolean = false,
+    /** TN-03: the user tapped an answer of the invitation. */
+    onAnswer: (InvitationAnswer) -> Unit = {},
 ) {
     val colors = NcTheme.colors
     val view = state.view
@@ -96,7 +101,7 @@ fun DetailScreen(
         Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             if (view != null) {
-                DetailContent(view, texts, onOpenMap, onResolveConflict, onOpenSyncDetails)
+                DetailContent(view, texts, onOpenMap, onResolveConflict, onOpenSyncDetails, onAnswer, answerEnabled = !state.busy)
             } else if (!state.loading) {
                 NcNotice(stringResource(R.string.event_not_found), Modifier.padding(top = 8.dp))
             }
@@ -146,6 +151,8 @@ private fun DetailContent(
     onOpenMap: (String) -> Unit,
     onResolveConflict: () -> Unit,
     onOpenSyncDetails: () -> Unit,
+    onAnswer: (InvitationAnswer) -> Unit,
+    answerEnabled: Boolean,
 ) {
     val colors = NcTheme.colors
     val stripColor = (view.eventColor ?: view.calendar.color)?.let { Color(it) } ?: colors.label3
@@ -156,7 +163,9 @@ private fun DetailContent(
         color = colors.label,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
     )
-    when (view.readOnly) {
+    if (view.readOnly == ReadOnlyReason.INVITATION && view.canAnswer) {
+        InvitationGroup(view, onAnswer, answerEnabled)
+    } else when (view.readOnly) {
         ReadOnlyReason.CALENDAR -> NcNotice(stringResource(R.string.detail_notice_read_only))
         ReadOnlyReason.INVITATION -> NcNotice(
             view.organizerName?.let { stringResource(R.string.detail_notice_invitation_from, it) }
@@ -179,6 +188,7 @@ private fun DetailContent(
         )
     }
     InfoGroup(view, texts, onOpenMap)
+    AttendeeGroup(view.attendees)
     NcSectionHeader(stringResource(R.string.detail_section_reminders))
     NcGroup {
         if (view.reminders.isEmpty()) {
@@ -202,6 +212,31 @@ private fun DetailContent(
             DetailRow(icon = null) {
                 SelectionContainer { Text(description, style = NcTheme.type.body, color = colors.label) }
             }
+        }
+    }
+}
+
+/**
+ * The invitation group (TN-03, DESIGN 5.8 point 4 and 6.9): "Einladung von <Organisator>" 14 `label-2` and the segmented button
+ * "Zusagen | Vielleicht | Absagen" over the full width, the own answer selected; a series notes that the answer is for all of it.
+ */
+@Composable
+private fun InvitationGroup(view: DetailView, onAnswer: (InvitationAnswer) -> Unit, enabled: Boolean) {
+    val options = listOf(InvitationAnswer.ACCEPT, InvitationAnswer.MAYBE, InvitationAnswer.DECLINE)
+    val labels = listOf(stringResource(R.string.att_answer_accept), stringResource(R.string.att_answer_maybe), stringResource(R.string.att_answer_decline))
+    NcGroup(Modifier.padding(top = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                view.organizerName?.let { stringResource(R.string.att_invitation_from, it) } ?: stringResource(R.string.att_invitation),
+                style = NcTheme.type.bodySmall,
+                color = NcTheme.colors.label2,
+            )
+            NcSegmentedSwitch(
+                options = labels,
+                selectedIndex = options.indexOfFirst { it.status == view.ownAnswer }.takeIf { it >= 0 },
+                onSelect = { index -> if (enabled) onAnswer(options[index]) },
+            )
+            if (view.isRecurring) Text(stringResource(R.string.att_answer_series_note), style = NcTheme.type.bodySmall, color = NcTheme.colors.label2)
         }
     }
 }

@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicLong
  * failed, cancelled), except after a wipe closed the database.
  *
  * @param uploads step 3 of 7.5; the default uploads nothing, the final wiring passes a [QueueUploader].
+ * @param changeNotifier ER-08: shows the notifications for changes of others in shared calendars; null switches the feature off.
  * @param appVersion the version of the app; when it differs from the one [versionStore] remembers, every calendar gets one
  * full comparison (a parser fix can pick up objects that were unreadable before, M5). Null switches that off.
  */
@@ -62,10 +63,12 @@ class SyncEngine(
     private val uploads: UploadPhase = UploadPhase.None,
     private val appVersion: String? = null,
     private val versionStore: SyncVersionStore = InMemorySyncVersionStore(),
+    changeNotifier: ChangeNotifier? = null,
 ) {
     private val reportIds = AtomicLong(0)
     private val list = CalendarListSync(store, accounts, time)
     private val downloader = CalendarDownloader(store, ObjectApplier(store, reader, time), time)
+    private val changeNotifications = changeNotifier?.let(::ChangeNotificationService)
 
     private class FailedCalendar(val at: Instant, val problem: SyncProblem?)
 
@@ -156,10 +159,25 @@ class SyncEngine(
         }
 
         downloadAll(dav, remote, request, state)
+        notifyChanges(dav, state)
 
         val problem = if (state.partial) state.problem else null
         writeState(state, offline = false, problem = problem, success = true)
         return report(request, if (state.partial) SyncOutcome.PARTIAL else SyncOutcome.SUCCESS, problem, state)
+    }
+
+    /** ER-08, ER-09: notifications for what others changed. Never fails the run; the author lookup is one extra call only if something was detected. */
+    private suspend fun notifyChanges(dav: DavClient, state: RunState) {
+        val service = changeNotifications ?: return
+        val batches = state.calendarChanges.toList()
+        state.calendarChanges.clear()
+        try {
+            service.process(dav, batches)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The notification could not be built or shown: the sync result does not depend on it.
+        }
     }
 
     /** A new app version gives every calendar one full comparison (M5). Done once per version, the flags live in the database. */

@@ -50,6 +50,8 @@ class NcApplication : Application(), AppPlatformSource {
         if (!NcPlatform.isMainProcess(this)) return
         NcPlatform.init(this, BuildConfig.UPDATE_REPO.ifBlank { null })
         startPlatform()
+        // A shared .ics file does not stay on the device (TE-10).
+        scope.launch(Dispatchers.IO) { de.lulurobb.nckalender.ui.detail.EventShare.clearAll(this@NcApplication) }
         // Widgets follow syncs, changes, midnight and the start-up (WI-03).
         WidgetRefresher.start(this)
     }

@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.model.CalendarDeleteInfo
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarInfo
 import de.lulurobb.nckalender.model.CalendarKind
+import de.lulurobb.nckalender.model.SubscriptionAddress
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.InAppScreen
@@ -36,6 +37,12 @@ data class CalendarSettingsState(
     val own: Boolean,
     val readOnly: Boolean,
     val ownerName: String?,
+    /** ER-08: notify after a sync when someone else changes an event here (shared and group calendars; default off). */
+    val notifyChanges: Boolean = false,
+    /** FR-04: a subscription (read only; address, colour, visibility and "Abonnement entfernen"). */
+    val subscription: Boolean = false,
+    /** FR-04: the subscribed address of a subscription, null if unknown. */
+    val source: String? = null,
 )
 
 fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarSettingsState(
@@ -47,6 +54,9 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     own = info.kind == CalendarKind.OWN,
     readOnly = info.rights.readOnly,
     ownerName = info.ownerName?.takeIf { it.isNotBlank() },
+    notifyChanges = info.notifyChanges,
+    subscription = info.kind == CalendarKind.SUBSCRIPTION,
+    source = info.subscriptionSource,
 )
 
 /** A question or message of the calendar management that needs a dialog. */
@@ -56,6 +66,9 @@ sealed interface CalendarPrompt {
 
     /** "Kalender löschen?" (KA-05) with name and the changes that would be lost. */
     data class ConfirmDelete(val id: CalendarId, val info: CalendarDeleteInfo) : CalendarPrompt
+
+    /** "Abonnement entfernen?" (FR-04) with the name of the subscription. */
+    data class ConfirmUnsubscribe(val id: CalendarId, val name: String) : CalendarPrompt
 }
 
 /**
@@ -98,6 +111,9 @@ class CalendarAdminModel(
     // ---- device local (KA-02, KA-03) ----
 
     fun setVisible(id: CalendarId, visible: Boolean) = platform.setCalendarHidden(id, !visible)
+
+    /** ER-08: the switch "Bei Änderungen durch andere benachrichtigen" of a shared or group calendar; this device only. */
+    fun setNotifyChanges(id: CalendarId, enabled: Boolean) = platform.setCalendarNotifyChanges(id, enabled)
 
     fun setLocalColor(id: CalendarId, color: Int) = platform.setCalendarColor(id, color)
 
@@ -175,6 +191,37 @@ class CalendarAdminModel(
         runAction({ platform.deleteCalendar(id) }) {
             closeIfTop(InAppScreen.CalendarSettings(id))
             controller.messages.post(UiMessage.CalendarDeleted)
+        }
+    }
+
+    // ---- subscriptions (FR-04, FR-05) ----
+
+    /**
+     * FR-05: "Hinzufügen". An address the app does not accept does nothing (the button is disabled then); a blank name takes
+     * the name suggested from the address. On success the dialog closes with "Abonnement hinzugefügt".
+     */
+    fun addSubscription(address: String, name: String, color: Int) {
+        if (SubscriptionAddress.normalize(address) == null) return
+        val clean = name.trim().ifEmpty { SubscriptionAddress.suggestedName(address).orEmpty() }
+        if (clean.isEmpty()) return
+        runAction({ platform.addSubscription(address.trim(), clean, color and RGB) }) {
+            closeIfTop(InAppScreen.AddSubscription)
+            controller.messages.post(UiMessage.SubscriptionAdded)
+        }
+    }
+
+    /** FR-04: "Abonnement entfernen" asks first. */
+    fun requestRemoveSubscription(id: CalendarId) {
+        val current = current(id) ?: return
+        if (!current.subscription || busyFlag.value) return
+        showPrompt(CalendarPrompt.ConfirmUnsubscribe(id, current.name))
+    }
+
+    /** FR-04: "Entfernen" in the question. On success the settings screen closes with "Abonnement entfernt". */
+    fun confirmRemoveSubscription(id: CalendarId) {
+        runAction({ platform.removeSubscription(id) }) {
+            closeIfTop(InAppScreen.CalendarSettings(id))
+            controller.messages.post(UiMessage.SubscriptionRemoved)
         }
     }
 

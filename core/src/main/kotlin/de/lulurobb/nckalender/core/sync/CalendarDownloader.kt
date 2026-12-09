@@ -4,6 +4,7 @@ import de.lulurobb.nckalender.core.store.LocalStore
 import de.lulurobb.nckalender.core.store.ObjectState
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.model.CalendarId
+import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.remote.dav.DavClient
@@ -84,18 +85,22 @@ internal class CalendarDownloader(
             !fullFresh || !syncFresh -> Mode.FULL
             else -> Mode.INCREMENTAL
         }
+        // ER-08: only a real delta of a calendar that was synced before can notify. The first sync, a calendar that was just shared,
+        // a full comparison after an invalid token, a forced one (app update) or a stale one never do.
+        val capture = row.notify_changes && row.kind != CalendarKind.OWN.name && row.last_synced_at != null &&
+            (mode == Mode.INCREMENTAL || (mode == Mode.FULL && !supports && !row.force_full_sync))
         when (mode) {
-            Mode.FULL -> fullComparison(dav, row, remote, state, storeToken = supports)
-            Mode.INITIAL -> withToken(dav, row, remote, null, state)
-            Mode.INCREMENTAL -> withToken(dav, row, remote, row.sync_token, state)
+            Mode.FULL -> fullComparison(dav, row, remote, state, storeToken = supports, capture = capture)
+            Mode.INITIAL -> withToken(dav, row, remote, null, state, capture = false)
+            Mode.INCREMENTAL -> withToken(dav, row, remote, row.sync_token, state, capture = capture)
         }
     }
 
-    private suspend fun withToken(dav: DavClient, row: Calendar, remote: RemoteCalendar, token: String?, state: RunState) {
+    private suspend fun withToken(dav: DavClient, row: Calendar, remote: RemoteCalendar, token: String?, state: RunState, capture: Boolean) {
         when (val result = dav.syncCollection(row.href, token)) {
             is DavResult.Ok -> {
                 val delta = result.value
-                if (applyChanges(dav, row, delta.changed, delta.deleted, state)) {
+                if (applyChanges(dav, row, delta.changed, delta.deleted, state, capture)) {
                     val now = time.now().toEpochMilli()
                     if (token == null) {
                         calendars.updateCalendarFullSyncResult(remote.ctag, delta.newToken, now, row.id)
@@ -125,7 +130,7 @@ internal class CalendarDownloader(
         }
     }
 
-    private suspend fun fullComparison(dav: DavClient, row: Calendar, remote: RemoteCalendar, state: RunState, storeToken: Boolean = true) {
+    private suspend fun fullComparison(dav: DavClient, row: Calendar, remote: RemoteCalendar, state: RunState, storeToken: Boolean = true, capture: Boolean = false) {
         val etags = when (val result = dav.objectEtags(row.href)) {
             is DavResult.Ok -> result.value
             is DavResult.Failed -> throw RunAbort(result.failure)
@@ -135,7 +140,7 @@ internal class CalendarDownloader(
         val gone = objects.selectObjectSyncInfo(row.id).executeAsList()
             .filter { (it.etag != null || (it.state == ObjectState.CLEAN.name && !it.deleted)) && it.href !in present }
             .map { it.href }
-        if (applyChanges(dav, row, etags, gone, state)) {
+        if (applyChanges(dav, row, etags, gone, state, capture)) {
             val token = if (storeToken && remote.supportsSyncCollection) remote.syncToken else null
             calendars.updateCalendarFullSyncResult(remote.ctag, token, time.now().toEpochMilli(), row.id)
         }
@@ -146,7 +151,7 @@ internal class CalendarDownloader(
      * hold is skipped (echo of an own upload), and so is one whose conflict already holds exactly this server version (m10).
      * Returns true if everything was applied and the token may advance.
      */
-    private suspend fun applyChanges(dav: DavClient, row: Calendar, changed: List<HrefEtag>, deleted: List<String>, state: RunState): Boolean {
+    private suspend fun applyChanges(dav: DavClient, row: Calendar, changed: List<HrefEtag>, deleted: List<String>, state: RunState, capture: Boolean): Boolean {
         val calendarId = CalendarId(row.id)
         val known = objects.selectObjectSyncInfo(row.id).executeAsList().associateBy { it.href }
         val toFetch = changed.filter { listed ->
@@ -160,6 +165,7 @@ internal class CalendarDownloader(
         }.map { it.href }.distinct()
         val listedEtag = changed.associate { it.href to it.etag }
         val tally = ApplyTally()
+        tally.captureChanges = capture
         var complete = true
         try {
             for (batch in toFetch.chunked(SyncPolicy.DOWNLOAD_BATCH)) {
@@ -205,6 +211,11 @@ internal class CalendarDownloader(
             state.downloaded += tally.written
             state.newConflicts += tally.newConflicts
             state.changed.addAll(tally.changed)
+            // Applied changes are reported even if the run stops early: the token does not advance, but the ETags are known now and would not show again.
+            if (tally.detected.isNotEmpty()) {
+                val since = Instant.ofEpochMilli(row.last_synced_at ?: 0L)
+                state.calendarChanges += CalendarChanges(CalendarId(row.id), row.display_name, since, tally.detected.toList())
+            }
         }
         if (tally.unreadable > 0) reportUnreadable(row, tally, state)
         return complete

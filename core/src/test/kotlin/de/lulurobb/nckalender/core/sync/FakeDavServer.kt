@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.core.sync
 
+import de.lulurobb.nckalender.remote.dav.ActivityEntry
 import de.lulurobb.nckalender.remote.dav.CalendarListing
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.DeleteOutcome
@@ -8,6 +9,10 @@ import de.lulurobb.nckalender.remote.dav.HrefEtag
 import de.lulurobb.nckalender.remote.dav.MkcalendarOutcome
 import de.lulurobb.nckalender.remote.dav.MultigetEntry
 import de.lulurobb.nckalender.remote.dav.PrincipalInfo
+import de.lulurobb.nckalender.remote.dav.PrincipalMatch
+import de.lulurobb.nckalender.remote.dav.RemoteShare
+import de.lulurobb.nckalender.remote.dav.RemoteSubscription
+import de.lulurobb.nckalender.remote.dav.ShareSet
 import de.lulurobb.nckalender.remote.dav.Precondition
 import de.lulurobb.nckalender.remote.dav.PutOutcome
 import de.lulurobb.nckalender.remote.dav.RemoteCalendar
@@ -101,6 +106,12 @@ class FakeDavServer : DavClient {
         var ownerPrincipal: String? = null
         var color: Int? = 0x3366CC
 
+        /** FR-04: set for a subscription (`cs:source`); it is then listed as a subscription, not as a calendar. */
+        var subscriptionSource: String? = null
+
+        /** FR-04: the server serves its cached copy of this subscription with the caching header. */
+        var cacheServed = true
+
         /** What the listing claims instead of [rights] (a missing privilege set reads as no rights); null = the truth. */
         var listedRights: RemoteRights? = null
         private var revision = 1L
@@ -192,10 +203,18 @@ class FakeDavServer : DavClient {
 
     override suspend fun principal(principalHref: String): DavResult<PrincipalInfo> = begin("principal") ?: DavResult.Ok(info)
 
+    /** What the Activity stream answers (ER-08); by default the Activity app is not there (404). */
+    var activity: DavResult<List<ActivityEntry>> = DavResult.Failed(RemoteFailure.NotFound)
+
+    override suspend fun calendarActivity(limit: Int): DavResult<List<ActivityEntry>> = begin("calendarActivity") ?: activity
+
     override suspend fun calendars(homeHref: String): DavResult<CalendarListing> {
         begin("calendars")?.let { return it }
-        val visible = calendarList.values.filter { it.href !in hidden }.map { it.remote(if (listingStaleRights) RemoteRights.ALL else it.listedRights ?: it.rights) }
-        return DavResult.Ok(CalendarListing(visible, homeIncluded, listingServerError, listingUnreadable))
+        val listed = calendarList.values.filter { it.href !in hidden }
+        val visible = listed.filter { it.subscriptionSource == null }.map { it.remote(if (listingStaleRights) RemoteRights.ALL else it.listedRights ?: it.rights) }
+        val subscriptions = listed.filter { it.subscriptionSource != null }
+            .map { RemoteSubscription(it.href, it.displayName, it.subscriptionSource, it.color, null, "P1D") }
+        return DavResult.Ok(CalendarListing(visible, homeIncluded, listingServerError, listingUnreadable, subscriptions))
     }
 
     override suspend fun calendarRights(calendarHref: String): DavResult<RemoteRights> =
@@ -281,6 +300,68 @@ class FakeDavServer : DavClient {
     override suspend fun deleteCalendar(calendarHref: String): DavResult<DeleteOutcome> {
         begin("deleteCalendar", calendarHref)?.let { return it }
         return DavResult.Ok(if (calendarList.remove(calendarHref) != null) DeleteOutcome.Deleted else DeleteOutcome.NotFound)
+    }
+
+    // ---- sharing and subscriptions (FR-01, FR-02, FR-04, FR-05) ----
+
+    /** A subscription with the cached events of the server (FR-04). */
+    fun subscription(name: String, display: String, source: String = "https://ics.example.org/$name.ics"): FakeCalendar {
+        val calendar = calendar(name, display)
+        calendar.subscriptionSource = source
+        calendar.rights = RemoteRights.NONE
+        return calendar
+    }
+
+    /** Shares per calendar href, by principal (FR-02). */
+    val sharesOf = LinkedHashMap<String, LinkedHashMap<String, RemoteShare>>()
+
+    /** Principals the server knows; a share for any other principal is skipped silently (200 anyway). */
+    val knownPrincipals = mutableSetOf<String>()
+
+    /** What the principal search finds; filtered by name or e-mail containing the term. */
+    val principals = mutableListOf<PrincipalMatch>()
+
+    override suspend fun subscriptionCalendar(subscriptionHref: String): DavResult<RemoteCalendar?> {
+        begin("subscriptionCalendar", subscriptionHref)?.let { return it }
+        val calendar = calendarList[subscriptionHref] ?: return DavResult.Failed(RemoteFailure.NotFound)
+        return DavResult.Ok(if (calendar.cacheServed) calendar.remote(RemoteRights.NONE) else null)
+    }
+
+    override suspend fun createSubscription(subscriptionHref: String, displayName: String, colorRgb: Int, source: String): DavResult<MkcalendarOutcome> {
+        begin("createSubscription", subscriptionHref)?.let { return it }
+        if (subscriptionHref in calendarList || subscriptionHref in reservedHrefs) return DavResult.Ok(MkcalendarOutcome.NameTaken)
+        val created = FakeCalendar(subscriptionHref, displayName)
+        created.color = colorRgb
+        created.subscriptionSource = source
+        created.rights = RemoteRights.NONE
+        calendarList[subscriptionHref] = created
+        return DavResult.Ok(MkcalendarOutcome.Created)
+    }
+
+    override suspend fun shares(calendarHref: String): DavResult<List<RemoteShare>> {
+        begin("shares", calendarHref)?.let { return it }
+        if (calendarHref !in calendarList) return DavResult.Failed(RemoteFailure.NotFound)
+        return DavResult.Ok(sharesOf[calendarHref]?.values?.toList().orEmpty())
+    }
+
+    override suspend fun updateShares(calendarHref: String, set: List<ShareSet>, remove: List<String>): DavResult<Unit> {
+        begin("updateShares", calendarHref)?.let { return it }
+        calls += "shareBody:" + set.joinToString(",") { "${it.principal}=${if (it.readWrite) "rw" else "r"}" } + "|" + remove.joinToString(",")
+        val map = sharesOf.getOrPut(calendarHref) { LinkedHashMap() }
+        for (s in set) {
+            if (s.principal !in knownPrincipals) continue
+            val name = principals.firstOrNull { it.principal == s.principal }?.displayName
+            map[s.principal] = RemoteShare(s.principal, name, s.readWrite)
+        }
+        remove.forEach { map.remove(it) }
+        return DavResult.Ok(Unit)
+    }
+
+    override suspend fun searchPrincipals(term: String): DavResult<List<PrincipalMatch>> {
+        begin("searchPrincipals")?.let { return it }
+        calls += "term:$term"
+        val t = term.lowercase()
+        return DavResult.Ok(principals.filter { (it.displayName?.lowercase()?.contains(t) == true) || (it.email?.lowercase()?.contains(t) == true) })
     }
 
     companion object {

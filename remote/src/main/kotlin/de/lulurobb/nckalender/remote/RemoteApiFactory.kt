@@ -2,6 +2,8 @@ package de.lulurobb.nckalender.remote
 
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.OkHttpDavClient
+import de.lulurobb.nckalender.remote.dav.ContactSearch
+import de.lulurobb.nckalender.remote.dav.ContactSearchClient
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
 import de.lulurobb.nckalender.remote.github.GitHubDownloadApi
 import de.lulurobb.nckalender.remote.github.GitHubReleasesApi
@@ -92,6 +94,22 @@ class RemoteApiFactory internal constructor(
     ): DavClient {
         val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
         return OkHttpDavClient(http.nextcloud(base, credentials, timeouts), base, xmlParsers)
+    }
+
+    /**
+     * The contact search of the attendee search (TN-01) for the account at [baseUrl], read only. Default time limits
+     * [HttpTimeouts.INTERACTIVE] (the user waits for it).
+     *
+     * @throws IllegalArgumentException when [baseUrl] is not an https address.
+     */
+    fun contactSearch(
+        baseUrl: String,
+        credentials: RemoteCredentials,
+        xmlParsers: XmlParserFactory,
+        timeouts: HttpTimeouts = HttpTimeouts.INTERACTIVE,
+    ): ContactSearch {
+        val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
+        return ContactSearchClient(http.nextcloud(base, credentials, timeouts), base, xmlParsers)
     }
 
     /** Update check at GitHub; redirects only to the hosts of [GitHubHostPolicy]. */
