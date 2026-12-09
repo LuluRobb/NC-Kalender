@@ -32,11 +32,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.ChangeRejection
+import de.lulurobb.nckalender.model.event.ConflictChoice
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.sync.Notice
 import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.state.MessageSlot
 import de.lulurobb.nckalender.ui.components.NcSnackbar
+import de.lulurobb.nckalender.ui.conflict.ConflictKind
+import de.lulurobb.nckalender.ui.conflict.conflictMessageRes
 import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import kotlinx.coroutines.delay
@@ -83,6 +86,9 @@ sealed interface UiMessage {
     /** A one-time note of the sync (SY-07, 14.1 Nr. 4). */
     data class SyncNotice(val notice: Notice) : UiMessage
 
+    /** The last choice of a conflict session was saved (SY-08); the text depends on the kind of conflict and the choice. */
+    data class ConflictResolved(val kind: ConflictKind, val choice: ConflictChoice) : UiMessage
+
     /** The manual sync finished (SY-05). */
     data object Synced : UiMessage
 
@@ -127,6 +133,7 @@ fun UiMessage.text(): String = when (this) {
     )
     is UiMessage.Imported -> importedText(created, updated)
     is UiMessage.SyncNotice -> noticeText(notice)
+    is UiMessage.ConflictResolved -> stringResource(conflictMessageRes(kind, choice))
     UiMessage.Synced -> stringResource(R.string.msg_synced)
     UiMessage.ServerUnreachable -> stringResource(R.string.msg_server_unreachable)
     UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)

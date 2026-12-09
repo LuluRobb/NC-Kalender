@@ -47,6 +47,7 @@ import de.lulurobb.nckalender.ui.components.LocalHazeState
 import de.lulurobb.nckalender.ui.components.NcDrawerHost
 import de.lulurobb.nckalender.ui.components.NcSheetHost
 import de.lulurobb.nckalender.ui.components.hiddenWhileModal
+import de.lulurobb.nckalender.ui.conflict.NoticeAnnouncer
 import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import dev.chrisbanes.haze.rememberHazeState
@@ -80,6 +81,8 @@ fun AppRoot(
     val shiftPx = with(LocalDensity.current) { NcMotion.SCREEN_SHIFT_DP.dp.roundToPx() }
 
     BackHandler(enabled = ui.backEnabled) { controller.onBack() }
+    // One-time notes of the sync appear once as a snackbar (SY-07, 7.10).
+    LaunchedEffect(controller) { NoticeAnnouncer(controller.platform, controller.messages).run() }
 
     CompositionLocalProvider(LocalHazeState provides hazeState) {
         Box(modifier.fillMaxSize().background(colors.bg)) {

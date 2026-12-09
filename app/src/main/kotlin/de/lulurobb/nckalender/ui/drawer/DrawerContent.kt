@@ -1,0 +1,144 @@
+package de.lulurobb.nckalender.ui.drawer
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.state.AppController
+import de.lulurobb.nckalender.state.MainTab
+import de.lulurobb.nckalender.state.SettingsPage
+import de.lulurobb.nckalender.ui.components.NcColorDot
+import de.lulurobb.nckalender.ui.components.NcDrawerAccountHeader
+import de.lulurobb.nckalender.ui.components.NcDrawerItem
+import de.lulurobb.nckalender.ui.components.NcDrawerNote
+import de.lulurobb.nckalender.ui.components.NcDrawerSectionHeader
+import de.lulurobb.nckalender.ui.components.NcSeparator
+import de.lulurobb.nckalender.ui.components.NcSwitch
+import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.theme.NcShapes
+import de.lulurobb.nckalender.ui.theme.NcTheme
+
+/**
+ * The tap on the account head of the drawer (KA-07): closes the drawer and opens "Einstellungen > Konto". There is no
+ * account switch (KO-01).
+ */
+fun AppController.openAccountSettings() {
+    closeDrawer()
+    selectTab(MainTab.SETTINGS)
+    openSettingsPage(SettingsPage.ACCOUNT)
+}
+
+/**
+ * The content of the drawer (KA-07, DESIGN 5.6); pass it as `drawerContent` of `AppRoot`:
+ * account head, the groups "Eigene Kalender" and "Geteilt" with a row per calendar, the hint, a separator and the
+ * entry ".ics-Datei importieren".
+ *
+ * - A row has a colour dot (tap: the colour sheet, KA-03), the name with "nur lesen" below for a read only calendar,
+ *   and a switch (KA-02). Name and switch are one control for screen readers (role switch, state), the dot is a
+ *   button of its own with the colour name in its description. There is no bell and no tap on the name in the MVP.
+ * - The account head opens the account settings ([openAccountSettings]).
+ * - [onImportFile] is the request to open the system file picker (IM-05); the drawer closes first. The picker itself
+ *   belongs to the activity, the import screen to the import package.
+ */
+@Composable
+fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onImportFile: () -> Unit) {
+    val state by model.state.collectAsState()
+    val sheetTitle = stringResource(R.string.drawer_color_sheet_title)
+    state.account?.let { account ->
+        NcDrawerAccountHeader(account.initials, account.name, account.server, onClick = controller::openAccountSettings)
+    }
+    for (group in state.groups) {
+        NcDrawerSectionHeader(
+            stringResource(if (group.kind == DrawerGroupKind.OWN) R.string.drawer_group_own else R.string.drawer_group_shared),
+            Modifier.semantics { heading() },
+        )
+        for (calendar in group.calendars) {
+            key(calendar.id.value) {
+                DrawerCalendarRow(
+                    calendar = calendar,
+                    onVisibleChange = { model.setVisible(calendar.id, it) },
+                    onColor = { controller.showSheet(colorSheet(model, calendar.id, sheetTitle, controller::closeSheet)) },
+                )
+            }
+        }
+    }
+    NcDrawerNote(stringResource(R.string.drawer_hint))
+    NcSeparator(Modifier.padding(horizontal = 28.dp))
+    NcDrawerItem(
+        icon = NcIcons.File,
+        text = stringResource(R.string.drawer_import),
+        onClick = {
+            controller.closeDrawer()
+            onImportFile()
+        },
+    )
+}
+
+/**
+ * One calendar row, at least 56 high. The 48 dp touch target of the dot starts at 12, so the 16 dp dot stands at 28 like
+ * the other drawer entries and the name starts at 60.
+ */
+@Composable
+private fun DrawerCalendarRow(calendar: DrawerCalendar, onVisibleChange: (Boolean) -> Unit, onColor: () -> Unit) {
+    val colors = NcTheme.colors
+    val names = stringArrayResource(R.array.drawer_color_names)
+    val colorName = paletteIndexOf(calendar.color)?.let { names.getOrNull(it) } ?: stringResource(R.string.drawer_color_custom)
+    val dotDescription = stringResource(R.string.drawer_color_dot_cd, calendar.name, colorName)
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = NcTheme.dimens.listRow).padding(start = 12.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(NcTheme.dimens.touchTarget)
+                .clip(NcShapes.circle)
+                .ncFocusRing(NcShapes.circle)
+                .clickable(role = Role.Button, onClick = onColor)
+                .semantics { contentDescription = dotDescription },
+            contentAlignment = Alignment.Center,
+        ) {
+            NcColorDot(Color(calendar.color))
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = NcTheme.dimens.listRow)
+                .ncFocusRing(NcShapes.field)
+                .toggleable(value = !calendar.hidden, role = Role.Switch, onValueChange = onVisibleChange),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (calendar.readOnly) {
+                    Text(stringResource(R.string.drawer_read_only), style = NcTheme.type.label, color = colors.label2)
+                }
+            }
+            NcSwitch(checked = !calendar.hidden, onCheckedChange = null)
+        }
+    }
+}

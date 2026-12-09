@@ -106,7 +106,7 @@ internal object Scenarios {
         Scenario("menu", "Überlagerungen", "Menü (drei Punkte)") { MenuScenario() },
         Scenario("snackbar", "Überlagerungen", "Snackbar und Tooltip") { SnackbarScenario() },
         Scenario("app-root", "Gerüst", "AppRoot: Routen, Zurück, Snackbar, Überlagerungen") { AppRootScenario() },
-    ) + WeekScenarios.all + MonthDayScenarios.all + SettingsScenarios.all + SetupScenarios.all + EventScenarios.all
+    ) + WeekScenarios.all + MonthDayScenarios.all + DrawerScenarios.all + SettingsScenarios.all + SetupScenarios.all + EventScenarios.all
 
     fun find(id: String): Scenario? = all.firstOrNull { it.id == id }
 }
