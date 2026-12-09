@@ -97,10 +97,10 @@ internal object EventScenarios {
                 controller.showDialog(seriesScopeDialog(ScopePurpose.EDIT, SeriesScope.entries) {})
             }
         },
-        Scenario("dialog-scope-delete", GROUP_DIALOGS, "Serienfrage: Was soll gelöscht werden? (ohne \"Alle Termine\")") {
+        Scenario("dialog-scope-delete", GROUP_DIALOGS, "Serienfrage: Was soll gelöscht werden? (alle drei Umfänge)") {
             EventScenarioHost(it) { controller, _ ->
                 controller.openDetail(EventData.series.ref)
-                controller.showDialog(seriesScopeDialog(ScopePurpose.DELETE, listOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING)) {})
+                controller.showDialog(seriesScopeDialog(ScopePurpose.DELETE, listOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING, SeriesScope.ALL)) {})
             }
         },
         Scenario("dialog-delete", GROUP_DIALOGS, "Termin löschen? (Rückfrage)") {

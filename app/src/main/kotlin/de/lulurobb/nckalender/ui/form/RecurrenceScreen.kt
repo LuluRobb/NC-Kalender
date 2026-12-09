@@ -1,12 +1,12 @@
 package de.lulurobb.nckalender.ui.form
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -57,8 +58,10 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.event.Frequency
 import de.lulurobb.nckalender.model.event.RecurrenceEnd
 import de.lulurobb.nckalender.ui.components.NavAction
-import de.lulurobb.nckalender.ui.components.NcButton
+import de.lulurobb.nckalender.ui.components.NcBarButton
+import de.lulurobb.nckalender.ui.components.NcChipRow
 import de.lulurobb.nckalender.ui.components.NcChoiceChip
+import de.lulurobb.nckalender.ui.components.NcFieldLabel
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.components.NcPill
@@ -68,7 +71,9 @@ import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.components.ncFocusRing
+import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -114,7 +119,7 @@ fun RecurrenceScreen(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier.fillMaxSize().background(colors.bg)) {
-        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             RecurrenceContent(view, texts, actions)
             Spacer(Modifier.height(bottomInset + 32.dp))
@@ -124,7 +129,7 @@ fun RecurrenceScreen(
             modifier = Modifier.align(Alignment.TopCenter),
             titleAlign = TopBarTitleAlign.Start,
             navigation = NavAction(NcIcons.Back, stringResource(R.string.cd_back), actions.onBack),
-            actions = { NcButton(stringResource(R.string.rec_done), actions.onBack, horizontalPadding = 20.dp) },
+            actions = { NcBarButton(stringResource(R.string.rec_done), actions.onBack) },
         )
     }
 }
@@ -138,8 +143,9 @@ private fun RecurrenceContent(view: RecurrenceView, texts: EventTexts, actions: 
     if (state.isCustom) {
         NcNotice(stringResource(R.string.rec_custom_text), Modifier.padding(top = 8.dp))
     }
-    NcSectionHeader(stringResource(R.string.rec_section_repeat))
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    NcFieldLabel(stringResource(R.string.rec_section_repeat))
+    // One scrollable row, so "Jährlich" never wraps into a second line on its own.
+    NcChipRow(Modifier.selectableGroup()) {
         listOf<Pair<Frequency?, Int>>(
             null to R.string.rec_never,
             Frequency.DAILY to R.string.rec_daily,
@@ -166,7 +172,7 @@ private fun RecurrenceContent(view: RecurrenceView, texts: EventTexts, actions: 
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.rec_every), style = NcTheme.type.body, color = NcTheme.colors.label)
+            Text(pluralStringResource(everyPlural(frequency), state.interval), style = NcTheme.type.body, color = NcTheme.colors.label)
             Stepper(
                 value = state.interval,
                 canDecrease = state.interval > RecurrenceModel.MIN_INTERVAL,
@@ -195,6 +201,14 @@ private fun RecurrenceContent(view: RecurrenceView, texts: EventTexts, actions: 
     NcSectionHeader(stringResource(R.string.rec_section_end))
     EndRows(view, texts, actions)
     SummaryBox(texts.recurrence.summary(state, view.start))
+}
+
+/** The word before the stepper: "Jeden" / "Jede" / "Jedes" for an interval of 1, else "Alle" (review decision). */
+private fun everyPlural(frequency: Frequency): Int = when (frequency) {
+    Frequency.DAILY -> R.plurals.rec_every_day
+    Frequency.WEEKLY -> R.plurals.rec_every_week
+    Frequency.MONTHLY -> R.plurals.rec_every_month
+    Frequency.YEARLY -> R.plurals.rec_every_year
 }
 
 private fun unitPlural(frequency: Frequency): Int = when (frequency) {
@@ -266,28 +280,37 @@ private fun MonthlyRows(view: RecurrenceView, texts: EventTexts, onSelect: (Mont
     }
 }
 
-/** The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". */
+/**
+ * The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". Like the dummy the date and the count
+ * are always shown: while their row is not chosen they show the value the row would start with (the default end
+ * date, 10 events); touching the pill or the stepper chooses the row first.
+ */
 @Composable
 private fun EndRows(view: RecurrenceView, texts: EventTexts, actions: RecurrenceActions) {
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val end = view.state.end
+    val untilDate = (end as? RecurrenceEnd.Until)?.date ?: RecurrenceModel.defaultUntil(view.start, view.state.frequency)
+    val count = (end as? RecurrenceEnd.Count)?.n ?: RecurrenceModel.DEFAULT_COUNT
     NcGroup {
         RadioOptionRow(view.endKind == EndKind.NEVER, stringResource(R.string.rec_end_never), { actions.onEndKind(EndKind.NEVER) })
         NcRowDivider(startInset = 16.dp)
         RadioOptionRow(view.endKind == EndKind.UNTIL, stringResource(R.string.rec_end_on), { actions.onEndKind(EndKind.UNTIL) }) {
-            if (end is RecurrenceEnd.Until) NcPill(texts.dates.numericDate(end.date), { pickingDate = true })
+            NcPill(texts.dates.numericDate(untilDate), {
+                if (end !is RecurrenceEnd.Until) actions.onEndKind(EndKind.UNTIL)
+                pickingDate = true
+            })
         }
         NcRowDivider(startInset = 16.dp)
         RadioOptionRow(view.endKind == EndKind.COUNT, stringResource(R.string.rec_end_after), { actions.onEndKind(EndKind.COUNT) }) {
-            if (end is RecurrenceEnd.Count) {
-                Stepper(
-                    value = end.n,
-                    canDecrease = end.n > RecurrenceModel.MIN_COUNT,
-                    canIncrease = end.n < RecurrenceModel.MAX_COUNT,
-                    onStep = actions.onCountStep,
-                )
-                Text(pluralStringResource(R.plurals.rec_end_count_unit, end.n), style = NcTheme.type.body, color = NcTheme.colors.label)
-            }
+            Stepper(
+                value = count,
+                canDecrease = count > RecurrenceModel.MIN_COUNT,
+                canIncrease = count < RecurrenceModel.MAX_COUNT,
+                onStep = { step ->
+                    if (end is RecurrenceEnd.Count) actions.onCountStep(step) else actions.onEndKind(EndKind.COUNT)
+                },
+            )
+            Text(pluralStringResource(R.plurals.rec_end_count_unit, count), style = NcTheme.type.body, color = NcTheme.colors.label)
         }
     }
     if (pickingDate && end is RecurrenceEnd.Until) {
@@ -337,7 +360,7 @@ private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onSt
         Modifier.clip(NcShapes.capsule).background(colors.fill2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepButton("-", less, canDecrease) { onStep(-1) }
+        StepButton(NcIcons.Remove, less, canDecrease) { onStep(-1) }
         Text(
             stringResource(R.string.rec_stepper_value, value),
             style = NcTheme.type.bodyStrong,
@@ -345,7 +368,7 @@ private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onSt
             textAlign = TextAlign.Center,
             modifier = Modifier.defaultMinSize(minWidth = 28.dp).semantics { contentDescription = value.toString() },
         )
-        StepButton("+", more, canIncrease) { onStep(1) }
+        StepButton(NcIcons.Add, more, canIncrease) { onStep(1) }
     }
 }
 
@@ -354,7 +377,7 @@ private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onSt
  * click action through the semantics.
  */
 @Composable
-private fun StepButton(symbol: String, description: String, enabled: Boolean, onStep: () -> Unit) {
+private fun StepButton(@DrawableRes icon: Int, description: String, enabled: Boolean, onStep: () -> Unit) {
     val current by rememberUpdatedState(onStep)
     Box(
         Modifier
@@ -393,11 +416,7 @@ private fun StepButton(symbol: String, description: String, enabled: Boolean, on
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            symbol,
-            style = NcTheme.type.titleSmall,
-            color = if (enabled) NcTheme.colors.label else NcTheme.colors.label3,
-        )
+        NcIcon(icon, contentDescription = null, tint = if (enabled) NcTheme.colors.label else NcTheme.colors.label3, size = 20.dp)
     }
 }
 

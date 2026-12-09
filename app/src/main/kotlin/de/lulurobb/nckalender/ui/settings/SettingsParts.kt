@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +44,9 @@ import de.lulurobb.nckalender.ui.components.NcAvatar
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcChoiceChip
+import de.lulurobb.nckalender.ui.components.NcFieldLabel
+import de.lulurobb.nckalender.ui.components.ncContentWidth
+import de.lulurobb.nckalender.ui.components.BarSurface
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcKeyValueRow
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
@@ -64,7 +66,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
  * The frame of every settings screen (DESIGN 5.7, 5.11): grouped background, the translucent top bar with a back arrow
- * ([onBack] null on the root, which has none), and the [body] scrolling under the bar. The body is the blur source of
+ * ([onBack] null on the root, which has none and no bar row, only the status bar area), and the [body] scrolling under the bar. The body is the blur source of
  * the bars and gets the padding that keeps its first and last content clear of the bars: [PaddingValues] with the top
  * bar and, below, [bottomBarHeight] (the navigation bar of the main view, 0 on screens without one) or the system
  * navigation inset.
@@ -76,16 +78,23 @@ internal fun SettingsFrame(
     modifier: Modifier = Modifier,
     body: @Composable (PaddingValues) -> Unit,
 ) {
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + NcTheme.dimens.topBar
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The root has no back arrow and so no bar row: its title stands right under the status bar (like the dummy).
+    val top = if (onBack != null) statusBar + NcTheme.dimens.topBar else statusBar
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottom = if (bottomBarHeight > 0.dp) bottomBarHeight else systemBottom
     Box(modifier.fillMaxSize().background(NcTheme.colors.bgGrouped)) {
         Box(Modifier.fillMaxSize().barSource()) { body(PaddingValues(top = top, bottom = bottom + 16.dp)) }
-        NcTopBar(
-            title = null,
-            navigation = onBack?.let { NavAction(NcIcons.Back, stringResource(R.string.cd_back), it) },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+        if (onBack != null) {
+            NcTopBar(
+                title = null,
+                navigation = NavAction(NcIcons.Back, stringResource(R.string.cd_back), onBack),
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        } else {
+            // Only the status bar area keeps the bar material, so the content scrolls under it legibly.
+            BarSurface(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusBar)) {}
+        }
     }
 }
 
@@ -100,7 +109,7 @@ internal fun SettingsScrollPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     SettingsFrame(onBack, bottomBarHeight, modifier) { padding ->
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).ncContentWidth().padding(padding)) {
             NcLargeTitle(title, big = big)
             content()
         }
@@ -186,14 +195,9 @@ internal fun <T> ChipField(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-        Text(
-            label,
-            style = NcTheme.type.bodySmallMedium,
-            color = NcTheme.colors.label2,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() },
-        )
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth()) {
+        NcFieldLabel(label)
+        FlowRow(Modifier.padding(horizontal = 16.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
                 NcChoiceChip(text(option), selected = option == selected, onClick = { onSelect(option) })
             }

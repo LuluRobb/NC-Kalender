@@ -1,5 +1,10 @@
 package de.lulurobb.nckalender.ui.importing
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import de.lulurobb.nckalender.ui.setup.SetupTitle
+import de.lulurobb.nckalender.ui.setup.SetupBrand
+import de.lulurobb.nckalender.ui.setup.SetupFrame
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.res.Configuration
@@ -262,16 +267,22 @@ private fun Waiting(done: Boolean, onDone: () -> Unit) {
     }
 }
 
-/** The hint without an account or for a call the app does not take (10.1 step 1). */
+/**
+ * The hint without an account or for a call the app does not take (10.1 step 1), in the layout of the login screens
+ * ([SetupFrame]): brand, title, text, then the buttons. [openApp] is the case without an account.
+ */
 @Composable
 internal fun ExternalHint(text: String, openApp: Boolean, onOpenApp: () -> Unit, onClose: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(NcTheme.colors.bg).statusBarsPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Text(text, style = NcTheme.type.body, color = NcTheme.colors.label)
-        if (openApp) NcButton(stringResource(R.string.external_open_app), onOpenApp, wide = true)
+    SetupFrame {
+        SetupBrand()
+        SetupTitle(stringResource(if (openApp) R.string.external_need_account_title else R.string.external_unsupported_title))
+        Spacer(Modifier.height(16.dp))
+        Text(text, style = NcTheme.type.body, color = NcTheme.colors.label2)
+        Spacer(Modifier.height(32.dp))
+        if (openApp) {
+            NcButton(stringResource(R.string.external_open_app), onOpenApp, wide = true)
+            Spacer(Modifier.height(8.dp))
+        }
         NcButton(stringResource(R.string.external_close), onClose, wide = true, style = NcButtonStyle.Outlined)
     }
 }

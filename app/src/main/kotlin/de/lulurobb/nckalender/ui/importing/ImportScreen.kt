@@ -40,15 +40,17 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.importing.ImportProblem
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.ui.components.NavAction
-import de.lulurobb.nckalender.ui.components.NcButton
+import de.lulurobb.nckalender.ui.components.NcBarButton
 import de.lulurobb.nckalender.ui.components.NcCalendarChip
 import de.lulurobb.nckalender.ui.components.NcChipRow
+import de.lulurobb.nckalender.ui.components.NcFieldLabel
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.form.DateTexts
 import de.lulurobb.nckalender.ui.form.TextSource
 import de.lulurobb.nckalender.ui.form.rememberTextSource
@@ -119,7 +121,7 @@ fun ImportScreen(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier.fillMaxSize().background(colors.bg)) {
-        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             when {
                 state.loading -> Loading()
@@ -138,11 +140,10 @@ fun ImportScreen(
             titleAlign = TopBarTitleAlign.Start,
             navigation = NavAction(NcIcons.Close, stringResource(R.string.cd_close), actions.onClose),
             actions = {
-                NcButton(
+                NcBarButton(
                     text = stringResource(R.string.import_action),
                     onClick = actions.onImport,
                     enabled = state.canImport,
-                    horizontalPadding = 20.dp,
                 )
             },
         )
@@ -152,7 +153,7 @@ fun ImportScreen(
 @Composable
 private fun Loading() {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,13 +170,13 @@ private fun Content(state: ImportUiState, texts: ImportTexts, today: LocalDate, 
         file,
         style = NcTheme.type.bodySmall,
         color = colors.label2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
     )
     Text(
         summaryText(state),
         style = NcTheme.type.bodySmall,
         color = colors.label2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
     )
     state.items.forEach { item ->
         NcGroup(Modifier.padding(top = 8.dp)) {
@@ -197,12 +198,7 @@ private fun Content(state: ImportUiState, texts: ImportTexts, today: LocalDate, 
     if (state.skippedTasks > 0) {
         NcNotice(pluralStringResource(R.plurals.import_count_tasks, state.skippedTasks, state.skippedTasks))
     }
-    Text(
-        stringResource(R.string.import_calendar),
-        style = NcTheme.type.bodySmallMedium,
-        color = colors.label2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
-    )
+    NcFieldLabel(stringResource(R.string.import_calendar))
     if (!state.hasCalendars) {
         NcNotice(stringResource(R.string.import_no_calendar), warning = true)
     } else {

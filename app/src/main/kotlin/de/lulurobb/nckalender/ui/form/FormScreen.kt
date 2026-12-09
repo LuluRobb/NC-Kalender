@@ -46,9 +46,11 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcAddChip
-import de.lulurobb.nckalender.ui.components.NcButton
+import de.lulurobb.nckalender.ui.components.NcBarButton
 import de.lulurobb.nckalender.ui.components.NcCalendarChip
 import de.lulurobb.nckalender.ui.components.NcChipRow
+import de.lulurobb.nckalender.ui.components.NcFieldLabel
+import de.lulurobb.nckalender.ui.components.NcFieldNote
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcInputChip
@@ -60,6 +62,7 @@ import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.components.ncFocusRing
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -110,7 +113,7 @@ fun FormScreen(
     var picker by rememberSaveable { mutableStateOf<PickerTarget?>(null) }
 
     Box(modifier.fillMaxSize().background(colors.bg)) {
-        Column(Modifier.fillMaxSize().barSource().imePadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().barSource().imePadding().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             if (state.notFound) {
                 NcNotice(stringResource(R.string.event_not_found), Modifier.padding(top = 8.dp))
@@ -125,11 +128,10 @@ fun FormScreen(
             titleAlign = TopBarTitleAlign.Start,
             navigation = NavAction(NcIcons.Close, stringResource(R.string.cd_close), actions.onClose),
             actions = {
-                NcButton(
+                NcBarButton(
                     text = stringResource(R.string.form_save),
                     onClick = actions.onSave,
                     enabled = state.loaded && !state.notFound && !state.saving,
-                    horizontalPadding = 20.dp,
                 )
             },
         )
@@ -168,9 +170,9 @@ private fun FormFields(
     )
 
     // 2. Calendar chips.
-    FieldLabel(stringResource(R.string.form_calendar))
+    NcFieldLabel(stringResource(R.string.form_calendar))
     if (state.calendars.isEmpty()) {
-        FieldNote(stringResource(R.string.form_calendar_none))
+        NcFieldNote(stringResource(R.string.form_calendar_none))
     } else {
         NcChipRow {
             state.calendars.forEach { calendar ->
@@ -183,7 +185,7 @@ private fun FormFields(
                 )
             }
         }
-        if (state.calendarLocked) FieldNote(stringResource(R.string.form_calendar_locked))
+        if (state.calendarLocked) NcFieldNote(stringResource(R.string.form_calendar_locked))
     }
 
     // 3. All-day, start and end.
@@ -219,20 +221,20 @@ private fun FormFields(
         }
     }
 
-    if (state.datesLocked) FieldNote(stringResource(R.string.form_dates_locked))
+    if (state.datesLocked) NcFieldNote(stringResource(R.string.form_dates_locked))
 
     // 4. Recurrence.
-    FieldLabel(stringResource(R.string.form_recurrence))
+    NcFieldLabel(stringResource(R.string.form_recurrence))
     if (state.recurrenceLocked) {
         NcNotice(stringResource(R.string.form_recurrence_locked))
     } else {
         SummaryRow(texts.recurrence.summary(state.recurrence, state.startDate), actions.onOpenRecurrence)
-        if (state.recurrence.isCustom) FieldNote(stringResource(R.string.form_recurrence_custom_note))
+        if (state.recurrence.isCustom) NcFieldNote(stringResource(R.string.form_recurrence_custom_note))
         if (state.removesSeries) NcNotice(stringResource(R.string.form_recurrence_removes), warning = true)
     }
 
     // 5. Reminders.
-    FieldLabel(stringResource(R.string.form_reminders))
+    NcFieldLabel(stringResource(R.string.form_reminders))
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val removeLabel = stringResource(R.string.form_reminder_remove)
         state.reminderChips.forEach { chip ->
@@ -240,7 +242,7 @@ private fun FormFields(
         }
         NcAddChip(stringResource(R.string.form_reminder_add), actions.onAddReminder)
     }
-    if (state.sharedCalendarHint) FieldNote(stringResource(R.string.form_reminder_shared_note))
+    if (state.sharedCalendarHint) NcFieldNote(stringResource(R.string.form_reminder_shared_note))
 
     // 6. Location with the map button inside the field (TE-03).
     NcTextField(
@@ -268,28 +270,6 @@ private fun FormFields(
         label = stringResource(R.string.form_description),
         singleLine = false,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-    )
-}
-
-/** The label above a field: 14/500 `label-2`, 4 further in than the field, 16 above, 6 below. */
-@Composable
-private fun FieldLabel(text: String) {
-    Text(
-        text,
-        style = NcTheme.type.bodySmallMedium,
-        color = NcTheme.colors.label2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
-    )
-}
-
-/** A hint below a field: 12/16 `label-2`. */
-@Composable
-private fun FieldNote(text: String) {
-    Text(
-        text,
-        style = NcTheme.type.label.copy(fontWeight = FontWeight.Normal),
-        color = NcTheme.colors.label2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp),
     )
 }
 

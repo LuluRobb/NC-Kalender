@@ -119,7 +119,10 @@ fun NcDialog(
                             title,
                             style = NcTheme.type.title,
                             color = colors.label,
-                            modifier = Modifier.padding(bottom = 16.dp).semantics { heading() },
+                            // Without text and content the buttons follow the title directly (24 above them).
+                            modifier = Modifier
+                                .padding(bottom = if (text != null || content != null) 16.dp else 0.dp)
+                                .semantics { heading() },
                         )
                     }
                     if (text != null) Text(text, style = NcTheme.type.bodySmall, color = colors.label2)

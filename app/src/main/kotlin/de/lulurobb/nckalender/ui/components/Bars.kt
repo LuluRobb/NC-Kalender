@@ -172,6 +172,15 @@ private fun TopBarRow(
 
 private enum class TopBarSlot { Navigation, Title, Actions }
 
+/**
+ * The filled action of an edit screen's bar ("Speichern", "Fertig", "Importieren", DESIGN 5.7): a filled button whose
+ * right edge stands 16 from the screen edge (the bar row has 8 end padding, the button 8 more).
+ */
+@Composable
+fun NcBarButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    NcButton(text = text, onClick = onClick, modifier = modifier.padding(end = 8.dp), enabled = enabled, horizontalPadding = 20.dp)
+}
+
 /** A text button in a bar: 48 high, 16 at the sides (the "Heute" button of the main view, AN-17). */
 @Composable
 fun NcBarTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = NcTheme.colors.accentInk) {
@@ -195,7 +204,7 @@ fun NcNavigationBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BarSurface(modifier.fillMaxWidth()) {
+    BarSurface(modifier.fillMaxWidth(), dense = true) {
         Column {
             Box(Modifier.fillMaxWidth().heightIn(min = NcTheme.dimens.navBar)) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {

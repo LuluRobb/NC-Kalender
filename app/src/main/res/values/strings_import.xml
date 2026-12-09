@@ -53,6 +53,8 @@
 
     <!-- Calls from other apps (IM-01, IM-03, 10.1) -->
     <string name="external_need_account">Melde dich zuerst in NC Kalender an. Danach kannst du den Termin oder die Datei noch einmal an die App übergeben.</string>
+    <string name="external_need_account_title">Noch nicht angemeldet</string>
+    <string name="external_unsupported_title">Aufruf nicht möglich</string>
     <string name="external_unsupported">Dieser Aufruf wird von NC Kalender nicht unterstützt.</string>
     <string name="external_open_app">NC Kalender öffnen</string>
     <string name="external_close">Schließen</string>

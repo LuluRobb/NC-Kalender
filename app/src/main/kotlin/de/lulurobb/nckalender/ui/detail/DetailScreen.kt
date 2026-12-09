@@ -42,6 +42,7 @@ import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcTextButton
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.form.RecurrenceState
 import de.lulurobb.nckalender.ui.form.RecurrenceTexts
 import de.lulurobb.nckalender.ui.form.ReminderTexts
@@ -82,7 +83,7 @@ fun DetailScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val footer = view?.canDelete == true
     Box(modifier.fillMaxSize().background(colors.bg)) {
-        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             if (view != null) {
                 DetailContent(view, texts, onOpenMap, onResolveConflict, onOpenSyncDetails)
@@ -161,12 +162,16 @@ private fun DetailContent(
     InfoGroup(view, texts, onOpenMap)
     NcSectionHeader(stringResource(R.string.detail_section_reminders))
     NcGroup {
-        DetailRow(icon = NcIcons.Bell) {
-            if (view.reminders.isEmpty()) {
+        if (view.reminders.isEmpty()) {
+            DetailRow(icon = NcIcons.Bell) {
                 Text(stringResource(R.string.detail_reminders_none), style = NcTheme.type.body, color = colors.label)
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    view.reminders.forEach { Text(texts.reminders.text(it), style = NcTheme.type.body, color = colors.label) }
+            }
+        } else {
+            // One row per reminder, like the rows of the info group.
+            view.reminders.forEachIndexed { index, reminder ->
+                if (index > 0) NcRowDivider()
+                DetailRow(icon = NcIcons.Bell) {
+                    Text(texts.reminders.text(reminder), style = NcTheme.type.body, color = colors.label)
                 }
             }
         }

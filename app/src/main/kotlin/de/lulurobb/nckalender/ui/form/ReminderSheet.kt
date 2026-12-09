@@ -32,7 +32,7 @@ fun ColumnScope.ReminderSheetContent(
             stringResource(R.string.rem_sheet_all_added),
             style = NcTheme.type.bodySmall,
             color = NcTheme.colors.label2,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
     options.forEach { spec -> NcListRow(texts.reminders.text(spec), onClick = { onPick(spec) }) }

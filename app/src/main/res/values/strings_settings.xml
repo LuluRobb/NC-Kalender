@@ -160,7 +160,7 @@
     <string name="update_checking">Suche nach Updates ...</string>
     <string name="update_up_to_date">Du nutzt die neueste Version.</string>
     <string name="update_available_title">Update verfügbar</string>
-    <string name="update_available_text">Version %1$s ist verfügbar (installiert: %2$s).</string>
+    <string name="update_available_text">Version %1$s ist verfügbar.</string>
     <string name="update_available_size">Download: %1$s</string>
     <string name="update_install">Aktualisieren</string>
     <string name="update_downloading">Version %1$s wird heruntergeladen ... %2$d %%</string>

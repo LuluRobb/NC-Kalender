@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,9 +28,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error as semanticsError
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -134,3 +138,44 @@ fun NcTextField(
         }
     }
 }
+
+/**
+ * The label above a field or a chip row (DESIGN 4): 14/500 `label-2`, 16 from the screen edge so it is flush with the
+ * field below, [top] above (16 by default), 6 below. It is a heading for screen readers. Section headings above groups
+ * use [NcSectionHeader] (32 from the edge) instead.
+ */
+@Composable
+fun NcFieldLabel(text: String, modifier: Modifier = Modifier, top: Dp = 16.dp) {
+    Text(
+        text,
+        style = NcTheme.type.bodySmallMedium,
+        color = NcTheme.colors.label2,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = PAGE_EDGE, end = PAGE_EDGE, top = top, bottom = 6.dp)
+            .semantics { heading() },
+    )
+}
+
+/** A hint below a field or a chip row: 12/16 `label-2`, flush with the field (16 from the screen edge), 6 above. */
+@Composable
+fun NcFieldNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = NcTheme.type.label.copy(fontWeight = FontWeight.Normal),
+        color = NcTheme.colors.label2,
+        modifier = modifier.fillMaxWidth().padding(start = PAGE_EDGE, end = PAGE_EDGE, top = 6.dp),
+    )
+}
+
+private val PAGE_EDGE = 16.dp
+
+/** The widest a single column screen grows (landscape, tablets): the content is centred at this width. */
+val CONTENT_MAX_WIDTH = 560.dp
+
+/**
+ * Caps the content of a single column screen at [CONTENT_MAX_WIDTH] and centres it, so it does not stretch across a
+ * landscape screen. Apply it after the scroll modifier, so the whole screen width still scrolls.
+ */
+fun Modifier.ncContentWidth(): Modifier =
+    this.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = CONTENT_MAX_WIDTH)

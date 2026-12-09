@@ -48,6 +48,7 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.SetupStep
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -143,8 +144,8 @@ internal fun ServerEntryScreen(
         onSubmit()
     }
     SetupFrame(modifier) {
-        Brand()
-        Title(stringResource(if (entry.relogin) R.string.setup_relogin_title else R.string.setup_title))
+        SetupBrand()
+        SetupTitle(stringResource(if (entry.relogin) R.string.setup_relogin_title else R.string.setup_title))
         Spacer(Modifier.height(32.dp))
         state.notices.forEach { notice ->
             HintBox(stringResource(notice.textRes))
@@ -244,8 +245,8 @@ internal fun WaitingScreen(
     modifier: Modifier = Modifier,
 ) {
     SetupFrame(modifier) {
-        Brand()
-        Title(stringResource(R.string.setup_waiting_title))
+        SetupBrand()
+        SetupTitle(stringResource(R.string.setup_waiting_title))
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.setup_waiting_text), style = NcTheme.type.body, color = NcTheme.colors.label2)
         Spacer(Modifier.height(24.dp))
@@ -259,9 +260,10 @@ internal fun WaitingScreen(
             HintBox(stringResource(R.string.setup_browser_failed), warning = true, announce = true)
         }
         Spacer(Modifier.height(24.dp))
-        NcButton(stringResource(R.string.setup_waiting_reopen), onReopen, style = NcButtonStyle.Outlined, wide = true, icon = NcIcons.External)
+        // Opening the login page again is the way forward, so it is the stronger button; "Abbrechen" is the quiet one.
+        NcButton(stringResource(R.string.setup_waiting_reopen), onReopen, style = NcButtonStyle.Tonal, wide = true, icon = NcIcons.External)
         Spacer(Modifier.height(8.dp))
-        NcButton(stringResource(R.string.setup_waiting_cancel), onCancel, style = NcButtonStyle.Tonal, wide = true)
+        NcButton(stringResource(R.string.setup_waiting_cancel), onCancel, style = NcButtonStyle.Outlined, wide = true)
     }
 }
 
@@ -269,8 +271,8 @@ internal fun WaitingScreen(
 @Composable
 internal fun ProgressScreen(title: String, status: String, onCancel: (() -> Unit)?, modifier: Modifier = Modifier) {
     SetupFrame(modifier) {
-        Brand()
-        Title(title)
+        SetupBrand()
+        SetupTitle(title)
         Spacer(Modifier.height(32.dp))
         StatusRow(status)
         if (onCancel != null) {
@@ -303,6 +305,7 @@ internal fun SetupFrame(modifier: Modifier = Modifier, content: @Composable Colu
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .ncContentWidth()
                     .heightIn(min = maxHeight)
                     .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -320,13 +323,15 @@ internal fun SetupFrame(modifier: Modifier = Modifier, content: @Composable Colu
     }
 }
 
+/** "NC Kalender" 14/600 in the accent above the title of the login screens. */
 @Composable
-private fun Brand() {
+internal fun SetupBrand() {
     Text(stringResource(R.string.setup_brand), style = NcTheme.type.button, color = NcTheme.colors.accentInk)
 }
 
+/** The title of the login screens, 32/40, a heading for screen readers. */
 @Composable
-private fun Title(text: String) {
+internal fun SetupTitle(text: String) {
     Text(text, style = NcTheme.type.display, color = NcTheme.colors.label, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
 }
 

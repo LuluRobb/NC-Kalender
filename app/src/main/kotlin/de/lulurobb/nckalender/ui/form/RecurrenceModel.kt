@@ -222,7 +222,7 @@ class RecurrenceModel(start: LocalDate) {
             if (state.frequency == null || endKind(state) == kind) return@update state
             val end = when (kind) {
                 EndKind.NEVER -> RecurrenceEnd.Never
-                EndKind.UNTIL -> RecurrenceEnd.Until(startDate.plusDays(if (state.frequency == Frequency.YEARLY) DEFAULT_UNTIL_YEARLY_DAYS else DEFAULT_UNTIL_DAYS))
+                EndKind.UNTIL -> RecurrenceEnd.Until(defaultUntil(startDate, state.frequency))
                 EndKind.COUNT -> RecurrenceEnd.Count(DEFAULT_COUNT)
             }
             state.copy(end = end)
@@ -283,6 +283,10 @@ class RecurrenceModel(start: LocalDate) {
         const val DEFAULT_COUNT = 10
         const val DEFAULT_UNTIL_DAYS = 60L
         const val DEFAULT_UNTIL_YEARLY_DAYS = 730L
+
+        /** The end date "Am" starts with: 60 days after [start], two years for a yearly rule. */
+        fun defaultUntil(start: LocalDate, frequency: Frequency?): LocalDate =
+            start.plusDays(if (frequency == Frequency.YEARLY) DEFAULT_UNTIL_YEARLY_DAYS else DEFAULT_UNTIL_DAYS)
 
         /** The weekday of the last week of the month ([MonthlyMode.ByNthWeekday.nth]). */
         const val LAST = -1

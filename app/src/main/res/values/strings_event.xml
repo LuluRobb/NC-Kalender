@@ -133,7 +133,7 @@
     <string name="form_pill_time">%1$s, Uhrzeit: %2$s</string>
     <string name="form_error_end_before_start">Das Ende liegt vor dem Beginn.</string>
     <string name="form_error_end_not_after_start">Das Ende muss nach dem Beginn liegen.</string>
-    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern. Nur dieser Termin oder eine neue Wiederholung gehen.</string>
+    <string name="form_dates_locked">Das Datum lässt sich bei dieser Wiederholung nicht für alle Termine ändern. Nur dieser Termin oder eine neue Wiederholung sind möglich.</string>
     <string name="form_recurrence">Wiederholung</string>
     <string name="form_recurrence_custom">Benutzerdefiniert</string>
     <string name="form_recurrence_custom_note">Diese Regel stammt aus einer anderen App und bleibt unverändert, bis du eine neue Wiederholung festlegst.</string>
@@ -194,7 +194,23 @@
     <string name="rec_monthly">Monatlich</string>
     <string name="rec_yearly">Jährlich</string>
     <string name="rec_section_interval">Intervall</string>
-    <string name="rec_every">Alle</string>
+    <!-- The word before the interval stepper: "Jeden [1] Tag", "Alle [2] Tage" (decision of the design review). -->
+    <plurals name="rec_every_day">
+        <item quantity="one">Jeden</item>
+        <item quantity="other">Alle</item>
+    </plurals>
+    <plurals name="rec_every_week">
+        <item quantity="one">Jede</item>
+        <item quantity="other">Alle</item>
+    </plurals>
+    <plurals name="rec_every_month">
+        <item quantity="one">Jeden</item>
+        <item quantity="other">Alle</item>
+    </plurals>
+    <plurals name="rec_every_year">
+        <item quantity="one">Jedes</item>
+        <item quantity="other">Alle</item>
+    </plurals>
     <plurals name="rec_unit_day">
         <item quantity="one">Tag</item>
         <item quantity="other">Tage</item>

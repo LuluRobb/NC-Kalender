@@ -51,7 +51,7 @@ enum class NcButtonStyle {
 }
 
 /**
- * A capsule button (DESIGN 4). [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
+ * A capsule button (DESIGN 4); disabled it turns grey (fill and text) like Android buttons. [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
  * are minimum heights: with a large font scale the button grows with its text. The hit area is at least 48 x 48
  * (`minimumInteractiveComponentSize`), also for the 40 and 32 dp variants. [icon] is an optional leading icon of
  * 20 dp (for example the bin of "Termin löschen"). Keyboard focus shows a ring ([ncFocusRing]).
@@ -78,6 +78,11 @@ fun NcButton(
         NcButtonStyle.Outlined -> { container = Color.Transparent; content = colors.accentInk; borderColor = colors.outline }
         NcButtonStyle.OutlinedDestructive -> { container = Color.Transparent; content = colors.danger; borderColor = colors.danger }
     }
+    // Disabled like Android: a grey fill (filled and tonal) or a grey outline, grey text; not a faded accent colour.
+    val disabledContainer = if (style == NcButtonStyle.Filled || style == NcButtonStyle.Tonal) colors.fill2 else Color.Transparent
+    val shownContainer = if (enabled) container else disabledContainer
+    val shownContent = if (enabled) content else colors.label3
+    val shownBorder = if (enabled || borderColor == null) borderColor else colors.sep
     val height = when {
         wide -> NcTheme.dimens.buttonWide
         small -> NcTheme.dimens.buttonSmall
@@ -89,18 +94,17 @@ fun NcButton(
             .minimumInteractiveComponentSize()
             .then(if (wide) Modifier.fillMaxWidth() else Modifier)
             .heightIn(min = height)
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(shape)
-            .background(container)
-            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .background(shownContainer)
+            .then(if (shownBorder != null) Modifier.border(1.dp, shownBorder, shape) else Modifier)
             .ncFocusRing(shape, if (style == NcButtonStyle.Filled) colors.label else colors.accent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) NcIcon(icon, contentDescription = null, tint = content, size = 20.dp)
-            Text(text, style = NcTheme.type.button, color = content, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (icon != null) NcIcon(icon, contentDescription = null, tint = shownContent, size = 20.dp)
+            Text(text, style = NcTheme.type.button, color = shownContent, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

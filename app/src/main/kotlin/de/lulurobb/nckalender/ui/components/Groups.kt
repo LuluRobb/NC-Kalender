@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,19 +18,23 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.ui.icons.NcIcon
+import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
@@ -121,8 +126,9 @@ fun NcLargeTitle(text: String, modifier: Modifier = Modifier, big: Boolean = fal
 }
 
 /**
- * A notice area (read-only hint, conflict): `fill-3`, or `warning` at 14 % with [warning], radius 12,
- * text 14/20 (DESIGN 5.8).
+ * A notice area (read-only hint, invitation, conflict): radius 12, text 14/20 (DESIGN 5.8) with a leading icon 20, so a
+ * notice never reads as a group. Neutral notices have the info icon in `label-2` on `fill-2` (the `fill-3` of the design
+ * was too close to the group surface); [warning] notices the warning icon on `warning` at 14 %.
  */
 @Composable
 fun NcNotice(text: String, modifier: Modifier = Modifier, warning: Boolean = false, action: (@Composable () -> Unit)? = null) {
@@ -132,27 +138,53 @@ fun NcNotice(text: String, modifier: Modifier = Modifier, warning: Boolean = fal
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .fillMaxWidth()
             .clip(NcShapes.field)
-            .background(if (warning) colors.warningSoft else colors.fill3)
+            .background(if (warning) colors.warningSoft else colors.fill2)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        NcIcon(
+            if (warning) NcIcons.Warning else NcIcons.Info,
+            contentDescription = null,
+            tint = if (warning) colors.warning else colors.label2,
+            size = 20.dp,
+        )
         Text(text, style = NcTheme.type.bodySmall, color = colors.label, modifier = Modifier.weight(1f))
         if (action != null) action()
     }
 }
 
-/** A key and value row for value groups (settings sub pages): key `label-2` left, value right (DESIGN 5.11). */
+/**
+ * A key and value row for value groups (settings sub pages, DESIGN 5.11): key `label-2` left, value right. A value that
+ * does not fit on the line next to the key goes below the key, start aligned, instead of wrapping right aligned.
+ */
 @Composable
 fun NcKeyValueRow(key: String, value: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(key, style = NcTheme.type.body, color = NcTheme.colors.label2)
-        Text(value, style = NcTheme.type.body, color = NcTheme.colors.label, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+    val style = NcTheme.type.body
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
+        val available = constraints.maxWidth
+        val gap = with(LocalDensity.current) { KEY_VALUE_GAP.roundToPx() }
+        val fits = remember(key, value, style, available, gap) {
+            val keyWidth = measurer.measure(key, style, maxLines = 1).size.width
+            val valueWidth = measurer.measure(value, style, maxLines = 1).size.width
+            keyWidth + gap + valueWidth <= available
+        }
+        if (fits) {
+            Row(horizontalArrangement = Arrangement.spacedBy(KEY_VALUE_GAP)) {
+                Text(key, style = style, color = NcTheme.colors.label2)
+                Text(value, style = style, color = NcTheme.colors.label, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(key, style = style, color = NcTheme.colors.label2)
+                Text(value, style = style, color = NcTheme.colors.label)
+            }
+        }
     }
 }
+
+private val KEY_VALUE_GAP = 12.dp
 
 /** A coloured dot, for example the calendar colour in a row. [size] 16 in the drawer, 12 in the detail. */
 @Composable

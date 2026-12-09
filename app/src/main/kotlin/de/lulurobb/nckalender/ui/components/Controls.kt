@@ -399,7 +399,8 @@ fun NcChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /**
  * A date or time pill of the form: at least 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 5.9), hit
- * area at least 48 x 48. [enabled] false dims it to 38 %.
+ * area at least 48 x 48. [enabled] false (a locked date) keeps the pill readable: the fill stays, the text turns
+ * `label-2` instead of fading the whole pill.
  */
 @Composable
 fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
@@ -407,7 +408,6 @@ fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ena
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = NcTheme.dimens.pill)
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .clip(NcShapes.chip)
             .background(NcTheme.colors.fill2)
             .ncFocusRing(NcShapes.chip)
@@ -418,7 +418,7 @@ fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ena
         Text(
             text,
             style = NcTheme.type.bodyStrong,
-            color = NcTheme.colors.label,
+            color = if (enabled) NcTheme.colors.label else NcTheme.colors.label2,
             maxLines = 2,
         )
     }

@@ -139,14 +139,15 @@ fun ConflictDialog(model: ConflictModel, actions: DialogActions, time: TimeSourc
                 button = if (step.kind == ConflictKind.DELETED_ON_SERVER) {
                     null
                 } else {
-                    Choice(stringResource(R.string.conflict_take_server), enabled) { choose(ConflictChoice.TAKE_SERVER) }
+                    Choice(stringResource(R.string.conflict_take_server), enabled, primary = true) { choose(ConflictChoice.TAKE_SERVER) }
                 },
             )
         }
     }
 }
 
-private class Choice(val text: String, val enabled: Boolean, val onClick: () -> Unit)
+/** A choice button of a column; [primary] is the filled one ("Server übernehmen", like the dummy), the other is tonal. */
+private class Choice(val text: String, val enabled: Boolean, val primary: Boolean = false, val onClick: () -> Unit)
 
 /** The words of the dialog from the resources. */
 @Composable
@@ -193,7 +194,14 @@ private fun VersionColumn(
         if (button != null) {
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.height(12.dp))
-            NcButton(button.text, button.onClick, Modifier.fillMaxWidth(), style = NcButtonStyle.Tonal, enabled = button.enabled, horizontalPadding = 8.dp)
+            NcButton(
+                button.text,
+                button.onClick,
+                Modifier.fillMaxWidth(),
+                style = if (button.primary) NcButtonStyle.Filled else NcButtonStyle.Tonal,
+                enabled = button.enabled,
+                horizontalPadding = 8.dp,
+            )
         }
     }
 }

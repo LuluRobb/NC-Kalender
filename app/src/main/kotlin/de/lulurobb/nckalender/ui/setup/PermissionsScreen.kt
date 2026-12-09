@@ -37,6 +37,7 @@ import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcRowDivider
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.barSource
+import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
@@ -86,6 +87,7 @@ internal fun PermissionsScreen(
                 .fillMaxSize()
                 .barSource()
                 .verticalScroll(rememberScrollState())
+                .ncContentWidth()
                 .statusBarsPadding()
                 .padding(top = NcTheme.dimens.topBar)
                 .navigationBarsPadding()
@@ -180,6 +182,7 @@ private fun PermissionNote() {
         stringResource(R.string.perm_missing_note),
         style = NcTheme.type.bodySmall,
         color = NcTheme.colors.label2,
-        modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+        // The same inset as the intro text above the group (16), so intro and footer note share one edge.
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }

@@ -18,7 +18,7 @@ data class NcColors(
     val bgGrouped: Color,
     /** Groups, fields, account card (`--group`, `--surface`). */
     val group: Color,
-    /** Translucent bar material (`--bar`): top bar, navigation bar, footer bar, drawer, sheets. */
+    /** Translucent bar material (`--bar`): top bar, navigation bar, footer bar (drawer and sheets are opaque, see `BarSurface`). */
     val bar: Color,
     /** Opaque fallback of [bar] (`--bar-solid`). */
     val barSolid: Color,
@@ -72,8 +72,9 @@ data class NcColors(
     /** Text on [warning] surfaces (the warning sync hint): white or dark, whichever reads better (DA-06 rule). */
     val onWarning: Color = Color.White,
     /**
-     * Denser variant of [bar] for the large translucent surfaces, drawer and sheets: 94 % light, 92 % dark. A deviation
-     * from DESIGN 3.4 (review decision of 09.12.2026): at 90 % the events behind them still showed as coloured clouds.
+     * Denser variant of [bar] for the navigation bar, where tall coloured blocks sit right behind it: 94 % light, 92 %
+     * dark. A deviation from DESIGN 3.4 (review decision of 09.12.2026): at 90 % the events showed as coloured clouds.
+     * Drawer and sheets are opaque `glass-solid` (see `BarSurface`).
      */
     val overlayBar: Color = bar,
 ) {

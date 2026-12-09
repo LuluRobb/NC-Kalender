@@ -80,6 +80,15 @@ class ConflictFormatTest {
     }
 
     @Test
+    fun `a location that is absent on one side and blank on the other is no change`() {
+        val mine = texts.describe(testDetail(1, "Teamrunde", location = null), utc)
+        val server = texts.describe(testDetail(1, "Teamrunde", location = "  "), utc)
+        assertEquals("-", mine.location)
+        assertEquals(false, mine.differences(server).location)
+        assertEquals(false, server.differences(mine).location)
+    }
+
+    @Test
     fun `identical versions have no difference and a missing other side marks nothing`() {
         val a = VersionFields("Teamrunde", "Mi., 9. Dez. 2026", "10:00 - 11:00", "-")
         assertEquals(FieldDifferences.NONE, a.differences(a.copy()))

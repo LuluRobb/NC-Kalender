@@ -111,7 +111,7 @@ private fun Scrim(alpha: () -> Float, onDismiss: () -> Unit) {
  * 300 ms (`ease-out`), the scrim fades in; closing takes 200 ms (`ease-in`). Dragging the handle down closes
  * it when released after a third of its height or with a fling; at that moment [onDismiss] is called, the sheet
  * slides out while the scrim fades with the drag. The tap on the scrim and back dispatch call [onDismiss] too.
- * Width: full, top corners 28, [BarSurface] material, handle 32 x 4 in `outline`, 16 at the sides, 80 padding at
+ * Width: full, top corners 28, opaque `glass-solid` ([BarSurface] with `overlay`, review decision), handle 32 x 4 in `outline`, 16 at the sides, 80 padding at
  * the bottom so that the last rows scroll above a snackbar. The sheet rises above the keyboard. [paneTitle] is the
  * title screen readers announce. A sheet that is already open when the host is composed (after rotation) shows at
  * once without the slide-in.
@@ -216,20 +216,23 @@ private fun SheetHandle(onDrag: (Float) -> Unit, onRelease: suspend (Float) -> U
     }
 }
 
-/** The title of a sheet: 22/28 `label`, 8 around (DESIGN 4), a heading for screen readers. */
+/**
+ * The title of a sheet: 22/28 `label`, 8 above and below, 16 at the sides inside the sheet content, so it starts at
+ * the same edge as the text of the sheet rows ([NcListRow]); a heading for screen readers.
+ */
 @Composable
 fun NcSheetTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = NcTheme.type.title,
         color = NcTheme.colors.label,
-        modifier = modifier.fillMaxWidth().padding(8.dp).semantics { heading() },
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
     )
 }
 
 /**
  * The drawer frame (KA-07, DESIGN 5.6): from the left, the smaller of 320 dp and 86 % of the width, full height,
- * right corners 16, [BarSurface] material, shadow `el1`, 80 padding at the bottom. The scrim covers everything,
+ * right corners 16, opaque `glass-solid` ([BarSurface] with `overlay`, review decision), shadow `el1`, 80 padding at the bottom. The scrim covers everything,
  * also the navigation bar (the host is the last child of the root `Box`). It opens in 300 ms (`ease-out`); it
  * closes by tapping the scrim, by back dispatch or by swiping the drawer to the left, at that moment [onClose] is
  * called and the scrim fades with the drag. There is no swipe from the screen edge to open it (KA-07). [open]

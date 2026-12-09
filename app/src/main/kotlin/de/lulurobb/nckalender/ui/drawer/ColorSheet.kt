@@ -2,7 +2,6 @@ package de.lulurobb.nckalender.ui.drawer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,7 +51,7 @@ fun colorOptions(current: Int): List<Int> =
     if (paletteIndexOf(current) == null) listOf(current) + CalendarPalette.COLORS else CalendarPalette.COLORS
 
 /**
- * The colour sheet of one calendar (KA-03): circles of 36 dp in rows, the current one with a 2 px ring. A tap sets the
+ * The colour sheet of one calendar (KA-03): circles of 32 dp in one row, 12 apart, the current one with a 2 px ring. A tap sets the
  * colour on this device and closes the sheet through [onDone]; "Ursprüngliche Farbe wiederherstellen" removes the
  * choice of this device again. [title] is the title screen readers announce, resolved by the caller because the sheet
  * object is created outside the composition. The sheet reads the model, so the ring follows the real state.
@@ -73,14 +72,14 @@ private fun ColumnScope.ColorSheetContent(model: DrawerModel, id: CalendarId, ti
         calendar.name,
         style = NcTheme.type.bodySmall,
         color = NcTheme.colors.label2,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     )
     val names = stringArrayResource(R.array.drawer_color_names)
     val custom = stringResource(R.string.drawer_color_custom)
+    // The circles start at the text edge (16 in the content, minus the touch margin around a circle) and stand 12 apart;
+    // all eight fit in one row on a phone, a narrow screen wraps them.
     FlowRow(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        maxItemsInEachRow = CIRCLES_PER_ROW,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp - CIRCLE_MARGIN).selectableGroup(),
     ) {
         for (color in colorOptions(calendar.color)) {
             val name = paletteIndexOf(color)?.let { names.getOrNull(it) } ?: custom
@@ -102,14 +101,19 @@ private fun ColumnScope.ColorSheetContent(model: DrawerModel, id: CalendarId, ti
     }
 }
 
-private const val CIRCLES_PER_ROW = 4
+/** Circle size of the dummy swatches (`.swatches button`, 32) and the margin that makes the touch target around it. */
+private val CIRCLE_SIZE = 32.dp
+private val CIRCLE_MARGIN = 6.dp
 
-/** A 36 dp circle in a 48 dp touch target; the selected one has a 2 px ring in `label` with 2 dp air to the circle. */
+/**
+ * A 32 dp circle in a touch target of 44 x 48 (so neighbouring circles stand 12 apart); the selected one has a 2 px ring
+ * in `label` with 2 dp air to the circle.
+ */
 @Composable
 private fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(NcTheme.dimens.touchTarget)
+            .size(width = CIRCLE_SIZE + CIRCLE_MARGIN * 2, height = NcTheme.dimens.touchTarget)
             .ncFocusRing(NcShapes.circle)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = name },
@@ -117,11 +121,11 @@ private fun ColorCircle(color: Int, name: String, selected: Boolean, onClick: ()
     ) {
         Box(
             Modifier
-                .size(44.dp)
+                .size(CIRCLE_SIZE + 8.dp)
                 .then(if (selected) Modifier.border(2.dp, NcTheme.colors.label, NcShapes.circle) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(36.dp).background(Color(color), NcShapes.circle))
+            Box(Modifier.size(CIRCLE_SIZE).background(Color(color), NcShapes.circle))
         }
     }
 }

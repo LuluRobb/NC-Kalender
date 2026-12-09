@@ -65,7 +65,7 @@ fun UpdatesScreen(
                 CheckButton(onCheck, enabled = true)
             }
             is UpdateState.Available -> {
-                OfferCard(update, state.installedVersion)
+                OfferCard(update)
                 WideButton(stringResource(R.string.update_install), onInstall, style = NcButtonStyle.Filled)
             }
             is UpdateState.Downloading -> DownloadCard(update)
@@ -105,14 +105,14 @@ private fun BusyLine(text: String) {
     }
 }
 
-/** "Update verfügbar": the new version, what is installed and the size (UP-02). */
+/** "Update verfügbar": the new version and the size (UP-02); the installed version stands in the group above. */
 @Composable
-private fun OfferCard(offer: UpdateState.Available, installed: String) {
+private fun OfferCard(offer: UpdateState.Available) {
     val colors = NcTheme.colors
     NcGroup(Modifier.padding(top = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.update_available_title), style = NcTheme.type.titleSmall, color = colors.label)
-            Text(stringResource(R.string.update_available_text, offer.version, installed), style = NcTheme.type.bodySmall, color = colors.label2)
+            Text(stringResource(R.string.update_available_text, offer.version), style = NcTheme.type.bodySmall, color = colors.label2)
             offer.sizeBytes?.let {
                 Text(stringResource(R.string.update_available_size, sizeLabel(it)), style = NcTheme.type.bodySmall, color = colors.label2)
             }

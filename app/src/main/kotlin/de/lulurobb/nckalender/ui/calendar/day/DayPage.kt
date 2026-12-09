@@ -289,6 +289,8 @@ private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: Strin
     val column = remember(row.time, texts) { texts.timeColumn(row.time) }
     val sub = remember(row.spanText, row.location, texts) { texts.subLine(row.spanText, row.location) }
     val warningSize = with(LocalDensity.current) { 16.dp.toSp() }
+    // The placeholder is the 14 dp icon plus 4 dp air to the title.
+    val warningWidth = with(LocalDensity.current) { 18.dp.toSp() }
     val barColor = Color(row.color).copy(alpha = fade)
     Row(
         Modifier
@@ -331,8 +333,10 @@ private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: Strin
                 overflow = TextOverflow.Ellipsis,
                 inlineContent = if (row.hasConflict) {
                     mapOf(
-                        CONFLICT_ICON to InlineTextContent(Placeholder(warningSize, warningSize, PlaceholderVerticalAlign.Center)) {
-                            NcIcon(NcIcons.Warning, contentDescription = null, tint = colors.warning.copy(alpha = fade), size = 14.dp)
+                        CONFLICT_ICON to InlineTextContent(Placeholder(warningWidth, warningSize, PlaceholderVerticalAlign.Center)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                NcIcon(NcIcons.Warning, contentDescription = null, tint = colors.warning.copy(alpha = fade), size = 14.dp)
+                            }
                         },
                     )
                 } else {
