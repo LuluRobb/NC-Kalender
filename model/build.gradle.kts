@@ -14,6 +14,8 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+        // Compile against the JDK 17 API only (the app runs on Android 13, API 33): newer java.time members do not exist there.
+        freeCompilerArgs.add("-Xjdk-release=17")
     }
 }
 
