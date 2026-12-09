@@ -373,6 +373,41 @@ class WriteChecks {
                 " | read-only=" + r.first(Ns.OC, "read-only")?.textContent
         }
 
+    /**
+     * One probe about the calendar colour of a sharee or a subscription (user decision: the colour is always the server colour).
+     * A failed probe is a result, not a failed check: it only decides whether the app may offer the colour change there.
+     */
+    private fun Facts.colourProbe(label: String, block: () -> String) {
+        val outcome = try {
+            "JA, " + block()
+        } catch (e: ServerCheckError) {
+            "NEIN, " + e.message
+        } catch (e: RuntimeException) {
+            "NEIN, ${e.javaClass.simpleName}"
+        }
+        add("ERGEBNIS Farbe $label: $outcome")
+    }
+
+    private fun hex(rgb: Int?) = rgb?.let { "#%06X".format(it and 0xFFFFFF) } ?: "-"
+
+    /** The sharee sets a colour on its copy (app request), reads it back with the app parser, and the owner's colour must stay. */
+    private fun Facts.shareeColour(stage: String, copy: RemoteCalendar, rgb: Int) {
+        colourProbe("$stage sharee setzt Farbe") {
+            runBlocking { s2().dav.updateCalendar(copy.href, null, rgb) }.need("PROPPATCH Farbe (user2)")
+            "PROPPATCH ok"
+        }
+        colourProbe("$stage sharee liest Farbe zurueck") {
+            val back = sharedCopy()?.colorRgb?.and(0xFFFFFF)
+            expect(back == rgb, "gelesen ${hex(back)} statt ${hex(rgb)}")
+            "Rueckgabe ${hex(back)}"
+        }
+        colourProbe("$stage Besitzerfarbe unveraendert") {
+            val owner = ownCalendar().colorRgb?.and(0xFFFFFF)
+            expect(owner == 0xFF8800, "Besitzer ${hex(owner)} statt #FF8800")
+            "Besitzer ${hex(owner)}"
+        }
+    }
+
     @Test
     @Order(11)
     fun `b11 share read only`() = step("b11", "Teilen an user2 nur lesen (POST, oc:invite, Sicht von user2)") {
@@ -391,6 +426,7 @@ class WriteChecks {
         val copy = sharedCopy() ?: throw ServerCheckError("Kalender fehlt in der Liste von user2")
         expect(!copy.rights.canCreate && !copy.rights.canModify && !copy.rights.canDelete, "user2 hat bei nur lesen Rechte: ${copy.rights}")
         add("oc:invite read, user2 sieht den Kalender ohne Schreibrechte")
+        shareeColour("ro", copy, 0x33AA77)
     }
 
     @Test
@@ -412,12 +448,24 @@ class WriteChecks {
         val seen = runBlocking { s1().dav.get(calHref + event.fileName) }.need("get durch user1")
         expect(seen != null, "user1 sieht den Termin von user2 nicht")
         add("oc:invite read-write, user2 hat geschrieben, user1 sieht es")
+        shareeColour("rw", copy, 0x7733AA)
     }
 
     @Test
     @Order(13)
     fun `b13 unshare`() = step("b13", "Freigabe entfernen") {
         begin(); needCalendar()
+        shareStage = "rw-remove"
+        // Best effort: user2 removes the colour of its copy with a raw PROPPATCH (the app never sends this).
+        colourProbe("b13 sharee entfernt Farbe (roh, remove)") {
+            val copy = sharedCopy() ?: throw ServerCheckError("Kalender fehlt in der Liste von user2")
+            val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propertyupdate xmlns:d=\"DAV:\" xmlns:ic=\"http://apple.com/ns/ical/\">" +
+                "<d:remove><d:prop><ic:calendar-color/></d:prop></d:remove></d:propertyupdate>"
+            val a = s2().raw.call("PROPPATCH", copy.href, body)
+            val statuses = if (a.status == 207) Xml.parse(a.body).all(Ns.DAV, "status").joinToString("/") { it.textContent.trim().substringAfter(' ').substringBefore(' ') } else "-"
+            val back = sharedCopy()?.colorRgb?.and(0xFFFFFF)
+            "HTTP ${a.status}, Status $statuses, Farbe danach ${hex(back)}"
+        }
         shareStage = "gone"
         shareUser2(null)
         val list = invites()
@@ -517,6 +565,18 @@ class WriteChecks {
         add("ERGEBNIS: SERVER_CACHE geht technisch (Kalender, nur lesen, sync-token=${cached.syncToken != null}); ETag-Liste plus multiget mit Caching-Header (Weg der App): " +
             "$listed Objekte gelistet, $events Termine gelesen nach bis zu 30 s" +
             (if (events == 0) " (0: der Server-Cache des Abos ist noch leer, das ist Sache des Servers und kein Fehler der App)" else ""))
+        // Colour of a subscription: the app path (no caching header) must be able to set it and read it back.
+        colourProbe("b14 Abo setzt Farbe") {
+            runBlocking { s1().dav.updateCalendar(path, null, 0x2266BB) }.need("PROPPATCH Farbe (Abo)")
+            "PROPPATCH ok"
+        }
+        colourProbe("b14 Abo liest Farbe zurueck") {
+            val relist = runBlocking { s1().dav.calendars(s1().home) }.need("calendars")
+            val sub = relist.subscriptions.firstOrNull { it.href.trimEnd('/') == path.trimEnd('/') } ?: throw ServerCheckError("Abo fehlt in der Liste")
+            val back = sub.colorRgb?.and(0xFFFFFF)
+            expect(back == 0x2266BB, "gelesen ${hex(back)} statt #2266BB")
+            "Rueckgabe ${hex(back)}"
+        }
         // Removing a subscription is the app's DELETE of the collection (cleanup does it again as a safety net).
         val removed = runBlocking { s1().dav.deleteCalendar(path) }.need("DELETE Abo (App)")
         expect(removed == DeleteOutcome.Deleted, "DELETE Abo: $removed")

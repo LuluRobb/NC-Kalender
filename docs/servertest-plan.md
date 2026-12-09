@@ -50,6 +50,7 @@ Lesen (immer, ändert nichts, gibt keinen Termininhalt aus):
 - [x] a2 Capabilities (OCS): dav, activity, Teilen vorhanden
 - [x] a3 current-user-principal und calendar-home-set beider Konten, Mailadressen, Standardkalender
 - [x] a4 Kalenderliste mit dem Parser der App: Namen, Farben, Rechte, Arten (eigen, geteilt, Abo, Papierkorb, Posteingang)
+  - [x] Farbe: Anzahl eigener Kalender ohne Schreibrechte und ob sie `write-properties` haben (eine Zeile `ERGEBNIS Farbe a4`, ohne Namen)
 - [x] a5 sync-collection Erstabgleich je Kalender (nur Anzahl)
 - [x] a6 calendar-multiget einiger Termine, Lesen mit `EventReader` (nur Anzahl und Fehlerklasse)
 
@@ -62,7 +63,10 @@ Schreiben (nur mit `allowWrite=true`, nur im selbst angelegten Kalender `nck-che
 - [x] b9 Serie mit Ausnahme über `EventEditor`: nach dem Server unverändert (verlustfrei)
 - [x] b10 Erinnerungen (VALARM) nach dem Server unverändert
 - [x] b11 Teilen an user2 nur lesen, b12 lesen und schreiben (user2 schreibt wirklich), b13 Freigabe entfernen; jeweils `oc:invite` und Rechte aus Sicht von user2
+  - [x] Farbe b11 (nur lesen) und b12 (lesen und schreiben): user2 setzt mit `updateCalendar` die Farbe der geteilten Kopie, liest sie mit dem App-Parser zurück, die Farbe des Besitzers bleibt `#FF8800`
+  - [x] Farbe b13: user2 entfernt die Farbe der Kopie mit rohem PROPPATCH `remove` (Best Effort, nur Ergebnis festhalten)
 - [x] b14 Abo anlegen und auflisten (nur mit `subscriptionUrl`). Bestätigt: Anlegen, Auflisten, Termine aus dem Server-Zwischenspeicher (nach `0bcf45b`: 58 Objekte über `calendar-query` aufgelistet, 58 Termine über `multiget` gelesen). `sync-collection` taugt für Abonnements nicht (0 Objekte, `InvalidSyncToken`) und ist als Befund festgehalten, die App liest sie über `calendar-query` und `multiget`
+  - [x] Farbe b14: Abo-Farbe mit `updateCalendar` ohne Caching-Header setzen und in `listing.subscriptions` zurücklesen
 - [ ] b15 Einladung an user2 (Posteingang oder Standardkalender), Antwort `PARTSTAT=ACCEPTED` kommt bei user1 an (nur mit `allowScheduling=true`). **Nicht gelaufen** (Planung nicht erlaubt, Testkonten ohne Mailadresse), bleibt offen
 - [x] b16 Activity-API: Urheber der letzten Änderungen (user1, user2), mit den echten Feldern und dem Parser der App
 - [x] b17 Testkalender löschen (landet im Papierkorb von Nextcloud)
@@ -127,6 +131,13 @@ Lauf ohne Konfigurationsdatei: alle Prüfungen sauber übersprungen, Hinweis ged
 - **Activity-API** (OCS v2, Filter `calendar`): Felder `activity_id`, `app`, `type` (`calendar` oder `calendar_event`), `user` (Urheber), `subject`, `subject_rich`, `message(_rich)`, `object_type`, `object_id`, `objects`, `link`, `icon`, `datetime`. **Nicht vorhanden:** `affecteduser`, `subject_id`, `*_self`, Kalenderadresse. Rich-Parameter `event` und `calendar`, in zusammengefassten Einträgen nummeriert (`event1`, `calendar1` ...); `event` = {id = UID, name, link}, `calendar` = {id numerisch, name = Name des Besitzers}. Eigene Änderungen nur über `user` gleich der eigenen Benutzer-ID (die App nimmt sie aus dem `current-user-principal`, nicht aus dem Login-Namen). Beim Empfänger erscheinen die Änderungen des Besitzers und umgekehrt. Zusammengefasste Einträge kann der Server abschneiden (UIDs hinter der Grenze fehlen): clientseitig nicht behebbar, die App meldet dann im Zweifel (fail-open). Der Servertext "Sie haben hat den Kalender ... aktualisiert" ist ein Fehler von Nextcloud, nicht der App.
 - **Abonnements:** MKCOL mit `cs:subscribed` gibt 201, das Abo steht mit `cs:source` in der Liste. Mit `X-NC-CalDAV-Webcal-Caching: On` füllt der Server den Zwischenspeicher (Probe: 57 Termine sofort; Endlauf: 58 Objekte aufgelistet, 58 Termine über den App-Weg gelesen); `PROPFIND` Tiefe 1 und `calendar-query` listen alle Objekte mit normalen ETags. **`sync-collection` taugt für Abonnements nicht** (207 mit 0 Objekten und dem Token `http://sabre.io/ns/sync/1` in einer Probe, `InvalidSyncToken` im Servercheck-Lauf), weil Nextcloud für Abonnements kein Änderungsprotokoll führt. Das war die Ursache der früheren "0 Termine". Der Modus der Hintergrundjobs des Testservers (AJAX oder Webcron, `cron.php` antwortet mit success) war nicht die Ursache. Entscheidung: `SubscriptionPolicy.STRATEGY = SERVER_CACHE` bestätigt, `LIST_ONLY` nicht nötig; die App liest Abonnements über `calendar-query` und `multiget` (Commit `c005168`).
 - **Ratenbegrenzung:** Der Server antwortet nach etwa 10 angelegten Kalendern oder Abos je Stunde mit 429. Der Servercheck sollte höchstens ein- bis zweimal je Stunde laufen.
+
+**Farbe von Teilnehmern und Abonnements (Lauf vom 09.12.2026, a4, b11 bis b14):**
+
+- Geteilter Kalender, nur lesen und lesen und schreiben: user2 setzt mit `updateCalendar` die Farbe seiner Kopie (PROPPATCH ok), der App-Parser liest sie zurück (`#33AA77`, `#7733AA`), die Farbe des Besitzers bleibt `#FF8800`. Die Farbe gilt also je Nutzer.
+- Rohes PROPPATCH `remove` auf `calendar-color` der Kopie: 207 mit Status 204, danach liefert die Liste wieder die Farbe des Besitzers (`#FF8800`).
+- Abonnement: `updateCalendar` ohne Caching-Header setzt die Farbe, die Liste (`listing.subscriptions`) gibt `#2266BB` zurück.
+- a4: Das Testkonto hat keine eigenen Kalender ohne Schreibrechte (0), die Aussage zu `write-properties` bei Systemkalendern bleibt offen.
 
 **Offen (nach dem Lauf):**
 

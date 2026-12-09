@@ -96,6 +96,17 @@ class ReadChecks {
             val own = c.isOwnedBy(s.principalHref)
             println("    #$n | $colour | $rights | ${if (own) "eigen" else "fremd/geteilt"} | ${c.components.joinToString("/")} | sync=${c.supportsSyncCollection}")
         }
+        // Colour change (FR colour): own calendars without write rights (system calendars) and whether the server grants them write-properties.
+        val rawPrivileges = Xml.parse(answer.body).all(Ns.DAV, "response").associate { r ->
+            r.first(Ns.DAV, "href")?.textContent?.trim().orEmpty().trimEnd('/') to
+                r.all(Ns.DAV, "privilege").map { it.kids().firstOrNull()?.localName.orEmpty() }.toSet()
+        }
+        val ownReadOnly = listing.calendars.filter { c -> c.isOwnedBy(s.principalHref) && !c.rights.canCreate && !c.rights.canModify }
+        val withProps = ownReadOnly.count { c ->
+            val p = rawPrivileges[c.href.trimEnd('/')].orEmpty()
+            "write-properties" in p || "write" in p || "all" in p
+        }
+        add("ERGEBNIS Farbe a4: eigene Kalender ohne Schreibrechte: ${ownReadOnly.size}, davon mit write-properties: $withProps")
         // Everything the raw list shows as calendar-like but the app parser dropped is worth a look (inbox, trashbin, ...).
         add("vom Parser nicht als Kalender uebernommen (ohne Home): ${kinds.size - listing.calendars.size - 1}")
     }
