@@ -73,9 +73,6 @@ fun calendarSettingsState(info: CalendarInfo): CalendarSettingsState = CalendarS
     cacheUnavailable = info.kind == CalendarKind.SUBSCRIPTION && !info.syncEnabled,
 )
 
-/** A colour choice that is on its way (see [CalendarAdminModel.pendingColor]). */
-data class PendingColor(val id: CalendarId, val color: Int)
-
 /** A colour change: [color] null removes the device colour; [server] true sends it to the server. */
 private data class ColorOp(val id: CalendarId, val color: Int?, val server: Boolean)
 
@@ -111,22 +108,22 @@ class CalendarAdminModel(
     /** True while a server action runs. */
     val busy: StateFlow<Boolean> = busyFlag.asStateFlow()
 
-    private val pendingColorFlow = MutableStateFlow<PendingColor?>(null)
+    private val pendingColorsFlow = MutableStateFlow<Map<CalendarId, Int>>(emptyMap())
 
     /**
-     * The colour the user picked last while it is still being sent to the server. The settings screen shows it as the
-     * selected circle at once, so the ring does not wait for the round trip (and does not jump back on a failure,
-     * where the colour stays on the device instead). It stays until the calendars flow shows the colour. Null when
-     * nothing is on its way.
+     * The colour the user picked last per calendar while it is still on its way (to the server or into the calendars
+     * flow). The settings screen shows it as the selected circle at once, so the ring does not wait for the round trip
+     * (and does not jump back on a failure, where the colour stays on the device instead). It stays until the calendars
+     * flow shows the colour. A calendar without an entry shows its real colour.
      */
-    val pendingColor: StateFlow<PendingColor?> = pendingColorFlow.asStateFlow()
+    val pendingColors: StateFlow<Map<CalendarId, Int>> = pendingColorsFlow.asStateFlow()
 
-    /** The colour change that waits while a server action runs; it is applied when that action is over (latest wins). */
-    private var queuedColor: ColorOp? = null
+    /** The colour change per calendar that waits while a server action runs; applied when it is over (latest wins). */
+    private val queuedColors = LinkedHashMap<CalendarId, ColorOp>()
 
-    /** The latest colour change that is not settled yet (null when the screen shows the real state). */
-    private var latestColor: ColorOp? = null
-    private var settleJob: Job? = null
+    /** The latest colour change per calendar that is not settled yet (absent when the screen shows the real state). */
+    private val latestColors = HashMap<CalendarId, ColorOp>()
+    private val settleJobs = HashMap<CalendarId, Job>()
 
     /** Shows a prompt; replaced in tests. */
     internal var showPrompt: (CalendarPrompt) -> Unit = { controller.showDialog(calendarPromptDialog(it, this)) }
@@ -161,15 +158,16 @@ class CalendarAdminModel(
      * colour is kept on the device as a fallback and the KA-06 prompt says why. Without [alsoOnServer], or on any
      * other calendar (shared, system, subscription), only the device colour is set.
      *
-     * All colour changes (server pick, device pick, [resetLocalColor], [pushColorToServer]) share one latest-wins queue:
-     * while a server action runs, a new choice replaces the one waiting and is applied when the action is over, so a
-     * device colour is never lost to a server call that finishes later. The device colour is deliberately not written
-     * before a server call: the two writes would race. Picking the colour that is already shown does nothing.
+     * All colour changes (server pick, device pick, [resetLocalColor], [pushColorToServer]) run one at a time behind the
+     * busy flag. Per calendar there is one waiting change: while a server action runs, a new choice for the same calendar
+     * replaces it and is applied when the action is over, so a device colour is never lost to a server call that finishes
+     * later. The device colour is deliberately not written before a server call: the two writes would race. Picking the
+     * colour that is already shown does nothing.
      */
     fun pickColor(id: CalendarId, color: Int, alsoOnServer: Boolean) {
         val current = current(id) ?: return
         val server = alsoOnServer && current.own
-        val wanted = latestColor?.takeIf { it.id == id && pendingColorFlow.value != null }
+        val wanted = latestColors[id]?.takeIf { it.id in pendingColorsFlow.value }
         if (wanted != null) {
             if (wanted.server == server && wanted.color != null && sameRgb(wanted.color, color)) return
         } else if (sameRgb(current.color, color) && (!server || !current.hasColorOverride)) {
@@ -184,15 +182,15 @@ class CalendarAdminModel(
         submitColor(ColorOp(id, null, server = false))
     }
 
-    /** Takes a colour change: now if nothing runs, else as the one waiting (the latest wins). */
+    /** Takes a colour change: now if nothing runs, else as the one waiting for its calendar (the latest wins). */
     private fun submitColor(op: ColorOp) {
-        settleJob?.cancel()
-        latestColor = op
-        pendingColorFlow.value = pendingOf(op)
+        settleJobs.remove(op.id)?.cancel()
+        latestColors[op.id] = op
+        setPending(op.id, pendingOf(op))
         if (op.server) {
-            if (busyFlag.compareAndSet(expect = false, update = true)) sendServerColor(op) else queuedColor = op
+            if (busyFlag.compareAndSet(expect = false, update = true)) sendServerColor(op) else queuedColors[op.id] = op
         } else if (busyFlag.value) {
-            queuedColor = op
+            queuedColors[op.id] = op
         } else {
             platform.setCalendarColor(op.id, op.color)
             settle(op)
@@ -205,38 +203,46 @@ class CalendarAdminModel(
                 platform.setCalendarServerColor(op.id, requireNotNull(op.color) and RGB)
             } catch (e: CancellationException) {
                 busyFlag.value = false
-                clearPending()
+                queuedColors.clear()
+                latestColors.clear()
+                pendingColorsFlow.value = emptyMap()
                 throw e
             } catch (_: Exception) {
                 CalendarActionResult.FAILED
             }
             busyFlag.value = false
-            val next = queuedColor
-            queuedColor = null
+            // Only a change for the calendar of this call can follow it directly; the others are drained below.
+            val next = queuedColors.remove(op.id)?.takeIf { current(it.id) != null }
             if (result == CalendarActionResult.DONE) {
                 if (next != null) submitColor(next) else settle(op)
             } else {
                 // Fallback: keep the latest choice on this device, tell why the server did not get it.
-                val keep = next ?: op
+                val keep = (next ?: op).copy(server = false)
                 platform.setCalendarColor(keep.id, keep.color)
+                latestColors[keep.id] = keep
                 settle(keep)
                 showPrompt(CalendarPrompt.Failed(result))
+            }
+            drainQueuedColors()
+        }
+    }
+
+    /** Applies the colour changes that waited while another action ran, once that action is over. */
+    private fun drainQueuedColors() {
+        if (queuedColors.isEmpty()) return
+        val ops = queuedColors.values.toList()
+        queuedColors.clear()
+        for (op in ops) {
+            if (current(op.id) == null) {
+                clearPending(op.id)
+            } else {
+                submitColor(op)
             }
         }
     }
 
-    /** Sends the colour that waited while another action ran, once that action is over. */
-    private fun drainQueuedColor() {
-        val next = queuedColor ?: return
-        queuedColor = null
-        submitColor(next)
-    }
-
     /** The colour the screen should show for [op] until the real state has caught up; null if it is not known. */
-    private fun pendingOf(op: ColorOp): PendingColor? {
-        val color = op.color ?: platform.calendars.value.firstOrNull { it.id == op.id }?.serverColor
-        return color?.let { PendingColor(op.id, it) }
-    }
+    private fun pendingOf(op: ColorOp): Int? = op.color ?: platform.calendars.value.firstOrNull { it.id == op.id }?.serverColor
 
     /**
      * The platform writes arrive asynchronously (a database write, then the calendars flow). The pending colour stays until
@@ -245,22 +251,26 @@ class CalendarAdminModel(
     private fun settle(op: ColorOp) {
         val target = pendingOf(op)
         if (target == null) {
-            clearPending()
+            clearPending(op.id)
             return
         }
-        settleJob = scope.launch {
+        settleJobs[op.id] = scope.launch {
             withTimeoutOrNull(SETTLE_TIMEOUT_MILLIS) {
                 platform.calendars.first { list ->
-                    list.firstOrNull { it.id == target.id }?.let { sameRgb(it.color, target.color) } ?: true
+                    list.firstOrNull { it.id == op.id }?.let { sameRgb(it.color, target) } ?: true
                 }
             }
-            if (pendingColorFlow.value == target) clearPending()
+            if (pendingColorsFlow.value[op.id] == target) clearPending(op.id)
         }
     }
 
-    private fun clearPending() {
-        pendingColorFlow.value = null
-        latestColor = null
+    private fun setPending(id: CalendarId, color: Int?) {
+        pendingColorsFlow.value = if (color == null) pendingColorsFlow.value - id else pendingColorsFlow.value + (id to color)
+    }
+
+    private fun clearPending(id: CalendarId) {
+        setPending(id, null)
+        latestColors.remove(id)
     }
 
     private fun sameRgb(a: Int, b: Int): Boolean = (a and RGB) == (b and RGB)
@@ -284,7 +294,7 @@ class CalendarAdminModel(
             }
             busyFlag.value = false
             if (result == CalendarActionResult.DONE) onDone() else showPrompt(CalendarPrompt.Failed(result))
-            drainQueuedColor()
+            drainQueuedColors()
         }
         return true
     }
@@ -314,7 +324,7 @@ class CalendarAdminModel(
     fun pushColorToServer(id: CalendarId) {
         val current = current(id) ?: return
         if (!current.own) return
-        val shown = pendingColorFlow.value?.takeIf { it.id == id }?.color ?: current.color
+        val shown = pendingColorsFlow.value[id] ?: current.color
         submitColor(ColorOp(id, shown, server = true))
     }
 

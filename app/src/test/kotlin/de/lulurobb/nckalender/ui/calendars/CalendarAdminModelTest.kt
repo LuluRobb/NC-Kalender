@@ -200,7 +200,7 @@ class CalendarAdminModelTest {
         assertNull(after.colorOverride)
         assertEquals(CalendarPalette.COLORS[5] and 0xFFFFFF, after.serverColor!! and 0xFFFFFF)
         assertEquals(CalendarPalette.COLORS[5] and 0xFFFFFF, after.color and 0xFFFFFF)
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
         assertTrue(e.prompts.isEmpty())
     }
 
@@ -227,7 +227,7 @@ class CalendarAdminModelTest {
         assertEquals(CalendarPalette.COLORS[5], after.colorOverride)
         assertEquals(CalendarPalette.COLORS[5], e.model.current(CalendarId(1))!!.color)
         assertEquals(listOf<CalendarPrompt>(CalendarPrompt.Failed(CalendarActionResult.OFFLINE)), e.prompts)
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
         assertFalse(e.model.busy.value)
     }
 
@@ -237,18 +237,18 @@ class CalendarAdminModelTest {
         e.platform.calendarActionGate = gate
 
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[5]), e.model.pendingColor.value)
+        assertEquals(CalendarPalette.COLORS[5], e.model.pendingColors.value[CalendarId(1)])
         assertNull(e.platform.calendars.value.first { it.id == CalendarId(1) }.colorOverride, "no device write before the call")
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[6], alsoOnServer = true)
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[7], alsoOnServer = true)
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[7]), e.model.pendingColor.value)
+        assertEquals(CalendarPalette.COLORS[7], e.model.pendingColors.value[CalendarId(1)])
         gate.complete(Unit)
 
         assertEquals(listOf("serverColor:1", "serverColor:1"), e.platform.calendarActions)
         val after = e.platform.calendars.value.first { it.id == CalendarId(1) }
         assertEquals(CalendarPalette.COLORS[7] and 0xFFFFFF, after.serverColor!! and 0xFFFFFF)
         assertNull(after.colorOverride)
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
         assertFalse(e.model.busy.value)
     }
 
@@ -275,9 +275,9 @@ class CalendarAdminModelTest {
 
         assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
         assertFalse(e.model.busy.value)
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[5]), e.model.pendingColor.value, "call done, state not yet")
+        assertEquals(CalendarPalette.COLORS[5], e.model.pendingColors.value[CalendarId(1)], "call done, state not yet")
         e.platform.applyDeferredColorWrites()
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test
@@ -287,10 +287,10 @@ class CalendarAdminModelTest {
 
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
 
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[5]), e.model.pendingColor.value)
+        assertEquals(CalendarPalette.COLORS[5], e.model.pendingColors.value[CalendarId(1)])
         assertEquals(1, e.prompts.size)
         e.platform.applyDeferredColorWrites()
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
         assertEquals(CalendarPalette.COLORS[5], e.model.current(CalendarId(1))!!.color)
     }
 
@@ -298,11 +298,11 @@ class CalendarAdminModelTest {
     fun `the pending colour is dropped after a timeout when the calendars never show it`() = withModel { e ->
         e.platform.deferColorWrites = true
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = false)
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[5]), e.model.pendingColor.value)
+        assertEquals(CalendarPalette.COLORS[5], e.model.pendingColors.value[CalendarId(1)])
 
         testScheduler.advanceTimeBy(6_000)
 
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test
@@ -312,7 +312,7 @@ class CalendarAdminModelTest {
 
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
         e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[6], alsoOnServer = false)
-        assertEquals(PendingColor(CalendarId(1), CalendarPalette.COLORS[6]), e.model.pendingColor.value)
+        assertEquals(CalendarPalette.COLORS[6], e.model.pendingColors.value[CalendarId(1)])
         assertNull(e.platform.calendars.value.first { it.id == CalendarId(1) }.colorOverride, "waits for the call")
         gate.complete(Unit)
 
@@ -320,7 +320,7 @@ class CalendarAdminModelTest {
         assertEquals(CalendarPalette.COLORS[6], after.colorOverride)
         assertEquals(CalendarPalette.COLORS[5] and 0xFFFFFF, after.serverColor!! and 0xFFFFFF)
         assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test
@@ -353,7 +353,7 @@ class CalendarAdminModelTest {
         assertNull(after.colorOverride)
         assertEquals(CalendarPalette.COLORS[0], after.color)
         assertEquals(1, e.prompts.size)
-        assertNull(e.model.pendingColor.value)
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test
@@ -404,6 +404,110 @@ class CalendarAdminModelTest {
 
         assertEquals(listOf("serverColor:1"), e.platform.calendarActions)
         assertFalse(e.model.current(CalendarId(1))!!.hasColorOverride)
+    }
+
+    @Test
+    fun `a pick on another calendar while a call runs does not replace the waiting change, call succeeds`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[4], alsoOnServer = false)
+        e.model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        assertEquals(CalendarPalette.COLORS[4], e.model.pendingColors.value[CalendarId(1)])
+        assertEquals(CalendarPalette.COLORS[6], e.model.pendingColors.value[CalendarId(2)])
+        gate.complete(Unit)
+
+        val one = e.platform.calendars.value.first { it.id == CalendarId(1) }
+        val two = e.platform.calendars.value.first { it.id == CalendarId(2) }
+        assertEquals(CalendarPalette.COLORS[4], one.colorOverride, "the change of calendar 1 survived the pick on calendar 2")
+        assertEquals(CalendarPalette.COLORS[6], two.colorOverride)
+        assertTrue(e.model.pendingColors.value.isEmpty())
+    }
+
+    @Test
+    fun `a pick on another calendar while a call runs does not leak into the fallback, call fails`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+        e.platform.calendarActionResult = CalendarActionResult.OFFLINE
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        gate.complete(Unit)
+
+        assertEquals(CalendarPalette.COLORS[5], e.platform.calendars.value.first { it.id == CalendarId(1) }.colorOverride)
+        assertEquals(CalendarPalette.COLORS[6], e.platform.calendars.value.first { it.id == CalendarId(2) }.colorOverride)
+        assertEquals(listOf<CalendarPrompt>(CalendarPrompt.Failed(CalendarActionResult.OFFLINE)), e.prompts)
+        assertTrue(e.model.pendingColors.value.isEmpty())
+    }
+
+    @Test
+    fun `a waiting server pick of another calendar is sent after the running call`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = true)
+        gate.complete(Unit)
+
+        assertEquals(listOf("serverColor:1", "serverColor:2"), e.platform.calendarActions)
+        assertEquals(CalendarPalette.COLORS[6] and 0xFFFFFF, e.platform.calendars.value.first { it.id == CalendarId(2) }.serverColor!! and 0xFFFFFF)
+        assertFalse(e.model.busy.value)
+    }
+
+    @Test
+    fun `after the fallback the same colour can be picked again with the server option on`() = withModel { e ->
+        e.platform.deferColorWrites = true
+        e.platform.calendarActionResult = CalendarActionResult.OFFLINE
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        assertEquals(CalendarPalette.COLORS[5], e.model.pendingColors.value[CalendarId(1)], "write still on its way")
+
+        e.platform.calendarActionResult = CalendarActionResult.DONE
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+
+        assertEquals(listOf("serverColor:1", "serverColor:1"), e.platform.calendarActions)
+    }
+
+    @Test
+    fun `a waiting change of a calendar that is gone is dropped`() = withModel { e ->
+        val gate = CompletableDeferred<Unit>()
+        e.platform.calendarActionGate = gate
+
+        e.model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        e.model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        e.platform.calendars.value = e.platform.calendars.value.filterNot { it.id == CalendarId(2) }
+        gate.complete(Unit)
+
+        assertTrue(e.model.pendingColors.value.isEmpty())
+        assertFalse(e.model.busy.value)
+    }
+
+    @Test
+    fun `a cancelled scope in the middle of a call leaves no pending colour and no busy flag`() = withModel { e ->
+        val job = kotlinx.coroutines.Job(backgroundScope.coroutineContext[kotlinx.coroutines.Job])
+        val model = CalendarAdminModel(e.platform, e.controller, kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + job))
+        e.platform.calendarActionGate = CompletableDeferred()
+
+        model.pickColor(CalendarId(1), CalendarPalette.COLORS[5], alsoOnServer = true)
+        model.pickColor(CalendarId(2), CalendarPalette.COLORS[6], alsoOnServer = false)
+        assertTrue(model.busy.value)
+        job.cancel()
+
+        assertFalse(model.busy.value)
+        assertTrue(model.pendingColors.value.isEmpty())
+        e.platform.calendarActionGate = null
+        model.pickColor(CalendarId(2), CalendarPalette.COLORS[7], alsoOnServer = false)
+        assertEquals(CalendarPalette.COLORS[7], e.platform.calendars.value.first { it.id == CalendarId(2) }.colorOverride, "the stale waiting change did not stay")
+    }
+
+    @Test
+    fun `reset of a calendar without a server colour shows no pending colour`() = withModel { e ->
+        e.platform.calendars.value = e.platform.calendars.value + testCalendar(9, "Lokal", serverColor = null, override = CalendarPalette.COLORS[3])
+
+        e.model.resetLocalColor(CalendarId(9))
+
+        assertNull(e.platform.calendars.value.first { it.id == CalendarId(9) }.colorOverride)
+        assertTrue(e.model.pendingColors.value.isEmpty())
     }
 
     @Test

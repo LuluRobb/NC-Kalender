@@ -110,13 +110,13 @@ fun CalendarSettingsRoute(
     )
     val state by flow.collectAsState(initial = model.current(id))
     val busy by model.busy.collectAsState()
-    val pending by model.pendingColor.collectAsState()
+    val pending by model.pendingColors.collectAsState()
     LaunchedEffect(state == null) { if (state == null) model.closeIfTop(InAppScreen.CalendarSettings(id)) }
     val current = state ?: return
     CalendarSettingsScreen(
         state = current,
         busy = busy,
-        pendingColor = pending?.takeIf { it.id == id }?.color,
+        pendingColor = pending[id],
         onBack = controller::popScreen,
         onRename = { model.rename(id, it) },
         onColor = { color, alsoOnServer -> model.pickColor(id, color, alsoOnServer) },
