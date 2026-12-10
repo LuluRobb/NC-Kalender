@@ -76,7 +76,6 @@ class SetupTextsTest {
     @Test
     fun `an http address gets the HTTPS hint (SE-01)`() {
         assertEquals("Nur HTTPS-Verbindungen sind erlaubt.", text(SetupError.HTTPS_REQUIRED.messageRes(false)))
-        assertTrue(text(R.string.setup_field_help).startsWith("Nur HTTPS."))
     }
 
     @Test
@@ -102,9 +101,11 @@ class SetupTextsTest {
         assertEquals("Im Browser anmelden", text(R.string.setup_button_login))
         assertEquals("Warte auf Bestätigung ...", text(R.string.setup_waiting_status))
         assertEquals("Abbrechen", text(R.string.setup_waiting_cancel))
-        assertEquals("Inoffizielle App für Nextcloud · GPLv3", text(R.string.setup_footer))
         assertEquals("Fast geschafft", text(R.string.perm_title))
-        assertEquals("Öffnen", text(R.string.perm_open))
+        assertEquals("Berechtigungen", text(R.string.perm_section))
+        assertEquals("Erlauben", text(R.string.perm_open))
+        assertEquals("Angemeldet als %1\$s.", text(R.string.perm_intro_user))
+        assertEquals("Noch nicht erlaubt", text(R.string.perm_missing))
         assertEquals("Erlaubt", text(R.string.perm_allowed))
         assertEquals("Weiter zum Kalender", text(R.string.perm_continue))
     }

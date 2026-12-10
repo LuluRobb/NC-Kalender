@@ -5,9 +5,7 @@
     <string name="setup_title">Connect to Nextcloud</string>
     <string name="setup_field_label">Server address</string>
     <string name="setup_field_placeholder">cloud.example.org</string>
-    <string name="setup_field_help">HTTPS only. The app never sees your password.</string>
     <string name="setup_button_login">Sign in with browser</string>
-    <string name="setup_footer">Unofficial app for Nextcloud · GPLv3</string>
 
     <string name="setup_relogin_title">Sign in again</string>
     <string name="setup_relogin_text">Nextcloud rejected the sign-in of this device. Your events and changes that have not been uploaded yet are kept.</string>
@@ -49,15 +47,13 @@
     <string name="setup_notice_revoke_failed">Access could not be ended on the server. Remove the device entry in the Nextcloud security settings.</string>
 
     <string name="perm_title">Almost done</string>
-    <string name="perm_intro">For reminders on time, the app needs two permissions.</string>
-    <string name="perm_intro_user">Signed in as %1$s. Two permissions for on-time reminders.</string>
+    <string name="perm_intro_user">Signed in as %1$s.</string>
     <string name="perm_notifications_title">Notifications</string>
-    <string name="perm_notifications_text">So that reminders can be shown.</string>
     <string name="perm_alarms_title">Exact alarms</string>
-    <string name="perm_alarms_text">For reminders exactly on time.</string>
-    <string name="perm_open">Open</string>
-    <string name="perm_open_cd">Open permission for %1$s</string>
+    <string name="perm_section">Permissions</string>
+    <string name="perm_open">Allow</string>
+    <string name="perm_open_cd">Allow %1$s</string>
+    <string name="perm_missing">Not allowed yet</string>
     <string name="perm_allowed">Allowed</string>
-    <string name="perm_missing_note">Without them, reminders are unreliable. You can allow them later in the settings.</string>
     <string name="perm_continue">Continue to calendar</string>
 </resources>

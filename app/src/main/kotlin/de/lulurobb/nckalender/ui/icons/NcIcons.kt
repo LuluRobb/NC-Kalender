@@ -50,6 +50,7 @@ object NcIcons {
     @DrawableRes val Search = R.drawable.nc_ic_search
     @DrawableRes val File = R.drawable.nc_ic_file
     @DrawableRes val External = R.drawable.nc_ic_ext
+    @DrawableRes val Login = R.drawable.nc_ic_login
     @DrawableRes val Appearance = R.drawable.nc_ic_look
     @DrawableRes val Download = R.drawable.nc_ic_down
     @DrawableRes val Info = R.drawable.nc_ic_info
@@ -77,7 +78,7 @@ object NcIcons {
         "CloudOff" to CloudOff, "Sync" to Sync, "Check" to Check, "CheckBold" to CheckBold,
         "Settings" to Settings, "ChevronRight" to ChevronRight, "ChevronLeft" to ChevronLeft,
         "ChevronDown" to ChevronDown, "Clock" to Clock, "Text" to Text, "Warning" to Warning, "Menu" to Menu,
-        "Search" to Search, "File" to File, "External" to External, "Appearance" to Appearance,
+        "Search" to Search, "File" to File, "External" to External, "Login" to Login, "Appearance" to Appearance,
         "Download" to Download, "Info" to Info, "Person" to Person, "Group" to Group, "PersonAdd" to PersonAdd,
         "Share" to Share, "Copy" to Copy, "Mail" to Mail, "Link" to Link, "Help" to Help, "Eye" to Eye,
         "Photo" to Photo, "Locate" to Locate, "Calendar" to Calendar,

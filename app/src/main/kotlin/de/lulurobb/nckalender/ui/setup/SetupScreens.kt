@@ -169,12 +169,6 @@ internal fun ServerEntryScreen(
                 ),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
             )
-            Text(
-                stringResource(R.string.setup_field_help),
-                style = NcTheme.type.bodySmall,
-                color = NcTheme.colors.label2,
-                modifier = Modifier.padding(top = 8.dp),
-            )
         }
         if (entry.addressConfirmation && entry.error != null) {
             Spacer(Modifier.height(16.dp))
@@ -186,7 +180,7 @@ internal fun ServerEntryScreen(
         }
         Spacer(Modifier.height(16.dp))
         if (entry.loginOffered) {
-            NcButton(stringResource(R.string.setup_button_login), submit, wide = true, icon = NcIcons.External)
+            NcButton(stringResource(R.string.setup_button_login), submit, wide = true, icon = NcIcons.Login)
         }
         if (entry.relogin) {
             if (entry.loginOffered) {
@@ -310,14 +304,7 @@ internal fun SetupFrame(modifier: Modifier = Modifier, content: @Composable Colu
                     .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(Modifier.padding(top = 56.dp), content = content)
-                Text(
-                    stringResource(R.string.setup_footer),
-                    style = NcTheme.type.label,
-                    color = NcTheme.colors.label3,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp),
-                )
+                Column(Modifier.padding(top = 56.dp, bottom = 24.dp), content = content)
             }
         }
     }

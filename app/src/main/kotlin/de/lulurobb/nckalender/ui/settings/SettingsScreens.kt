@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -23,7 +26,6 @@ import de.lulurobb.nckalender.model.settings.WeekStart
 import de.lulurobb.nckalender.model.update.UpdateState
 import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.ui.components.NcButton
-import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcRowDivider
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
@@ -228,7 +230,8 @@ fun RemindersScreen(
 
 /**
  * A permission row (ER-07): the name and below it "Erlaubt" in the positive colour, or "Nicht erlaubt" in the danger
- * colour with a tonal "Öffnen" button that leads to the system setting.
+ * colour as the status and a solid "Erlauben" button as the action that leads to the system setting. The whole row is
+ * the same action (one button node for a screen reader, the inner button is hidden from it).
  */
 @Composable
 private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
@@ -238,8 +241,16 @@ private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit, m
     Row(
         modifier = modifier
             .fillMaxWidth()
-            // Name and "Erlaubt" are one statement for a screen reader; with the button the row stays separate.
-            .then(if (allowed) Modifier.semantics(mergeDescendants = true) {} else Modifier)
+            .then(
+                if (allowed) {
+                    // Name and "Erlaubt" are one statement for a screen reader.
+                    Modifier.semantics(mergeDescendants = true) {}
+                } else {
+                    Modifier
+                        .clickable(onClickLabel = openDescription, role = Role.Button, onClick = onOpen)
+                        .semantics(mergeDescendants = true) { contentDescription = openDescription }
+                },
+            )
             .defaultMinSize(minHeight = NcTheme.dimens.listRowTwoLine)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -253,11 +264,11 @@ private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit, m
                     NcIcon(NcIcons.Check, contentDescription = null, tint = colors.positive, size = 16.dp)
                 }
             } else {
-                Text(stringResource(R.string.settings_permission_denied), style = NcTheme.type.bodySmall, color = colors.danger)
+                Text(stringResource(R.string.settings_permission_denied), style = NcTheme.type.bodySmallMedium, color = colors.danger)
             }
         }
         if (!allowed) {
-            NcButton(open, onOpen, Modifier.semantics { contentDescription = openDescription }, style = NcButtonStyle.Tonal, small = true)
+            NcButton(open, onOpen, Modifier.clearAndSetSemantics {}, trailingIcon = NcIcons.External)
         }
     }
 }

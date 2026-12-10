@@ -54,8 +54,8 @@
     <string name="settings_permission_exact_alarms">Genaue Alarme</string>
     <string name="settings_permission_allowed">Erlaubt</string>
     <string name="settings_permission_denied">Nicht erlaubt</string>
-    <string name="settings_permission_open">Öffnen</string>
-    <string name="settings_permission_open_cd">Systemeinstellung für %1$s öffnen</string>
+    <string name="settings_permission_open">Erlauben</string>
+    <string name="settings_permission_open_cd">%1$s erlauben</string>
 
     <!-- Account and log out (KO-06) -->
     <string name="account_key_server">Server</string>

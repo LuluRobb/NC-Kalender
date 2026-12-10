@@ -6,9 +6,7 @@
     <string name="setup_title">Mit Nextcloud verbinden</string>
     <string name="setup_field_label">Serveradresse</string>
     <string name="setup_field_placeholder">cloud.example.org</string>
-    <string name="setup_field_help">Nur HTTPS. Die App sieht dein Passwort nie.</string>
     <string name="setup_button_login">Im Browser anmelden</string>
-    <string name="setup_footer">Inoffizielle App für Nextcloud · GPLv3</string>
 
     <!-- Re-login (KO-04) -->
     <string name="setup_relogin_title">Erneut anmelden</string>
@@ -56,15 +54,13 @@
 
     <!-- Permissions "Fast geschafft" (ER-07, DESIGN 6.19) -->
     <string name="perm_title">Fast geschafft</string>
-    <string name="perm_intro">Für pünktliche Erinnerungen braucht die App zwei Berechtigungen.</string>
-    <string name="perm_intro_user">Angemeldet als %1$s. Zwei Berechtigungen für pünktliche Erinnerungen.</string>
+    <string name="perm_intro_user">Angemeldet als %1$s.</string>
     <string name="perm_notifications_title">Benachrichtigungen</string>
-    <string name="perm_notifications_text">Damit Erinnerungen angezeigt werden können.</string>
     <string name="perm_alarms_title">Genaue Alarme</string>
-    <string name="perm_alarms_text">Für Erinnerungen auf die Minute genau.</string>
-    <string name="perm_open">Öffnen</string>
-    <string name="perm_open_cd">Berechtigung für %1$s öffnen</string>
+    <string name="perm_section">Berechtigungen</string>
+    <string name="perm_open">Erlauben</string>
+    <string name="perm_open_cd">%1$s erlauben</string>
+    <string name="perm_missing">Noch nicht erlaubt</string>
     <string name="perm_allowed">Erlaubt</string>
-    <string name="perm_missing_note">Ohne sie kommen Erinnerungen nicht zuverlässig. Später in den Einstellungen möglich.</string>
     <string name="perm_continue">Weiter zum Kalender</string>
 </resources>

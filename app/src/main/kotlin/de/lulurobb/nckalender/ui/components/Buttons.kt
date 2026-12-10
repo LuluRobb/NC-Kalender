@@ -50,7 +50,7 @@ enum class NcButtonStyle {
  * A capsule button (DESIGN 5); disabled it turns grey (fill and text) like Android buttons. [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
  * are minimum heights: with a large font scale the button grows with its text. The hit area is at least 48 x 48
  * (`minimumInteractiveComponentSize`), also for the 40 and 32 dp variants. [icon] is an optional leading icon of
- * 20 dp (for example the bin of "Termin löschen"). Keyboard focus shows a ring ([ncFocusRing]).
+ * 20 dp (for example the bin of "Termin löschen"), [trailingIcon] one after the text (an action that leads elsewhere). Keyboard focus shows a ring ([ncFocusRing]).
  */
 @Composable
 fun NcButton(
@@ -62,6 +62,7 @@ fun NcButton(
     small: Boolean = false,
     enabled: Boolean = true,
     @DrawableRes icon: Int? = null,
+    @DrawableRes trailingIcon: Int? = null,
     horizontalPadding: Dp = if (small) 16.dp else 24.dp,
 ) {
     val colors = NcTheme.colors
@@ -109,6 +110,7 @@ fun NcButton(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) NcIcon(icon, contentDescription = null, tint = shownContent, size = 20.dp)
                 Text(text, style = NcTheme.type.button, color = shownContent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (trailingIcon != null) NcIcon(trailingIcon, contentDescription = null, tint = shownContent, size = 20.dp)
             }
         }
     }

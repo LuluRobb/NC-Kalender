@@ -18,7 +18,7 @@ data class PermissionsUiState(
     val exactAlarmsAllowed: Boolean,
     val userName: String?,
 ) {
-    /** True while one of the two is missing: the page shows the hint that reminders may not arrive. */
+    /** True while one of the two is missing: reminders may not arrive reliably. */
     val missing: Boolean get() = !notificationsAllowed || !exactAlarmsAllowed
 
     /** The user name stays out of logs (SE-02). */

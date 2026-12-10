@@ -1607,8 +1607,8 @@ Der App-Start macht dasselbe (Sicherheit, z. B. nach "Beenden erzwingen", das al
 
 `PermissionState(notificationsAllowed, exactAlarmsAllowed)` (`:model`) aus `NotificationManager.areNotificationsEnabled()` und `AlarmManager.canScheduleExactAlarms()` über den Port `PermissionReader`, neu gelesen bei jedem `onResume`.
 
-- Benachrichtigungen: erster Druck auf "Öffnen" fragt `POST_NOTIFICATIONS` per Laufzeitdialog; ist sie dauerhaft abgelehnt, öffnet der Button `Settings.ACTION_APP_NOTIFICATION_SETTINGS`.
-- Genaue Alarme: mit `USE_EXACT_ALARM` gibt es keinen Schalter im System. Die Zeile zeigt "Erlaubt"; nur wenn `canScheduleExactAlarms()` doch `false` liefert, erscheint "Öffnen" (App-Infos, `ACTION_APPLICATION_DETAILS_SETTINGS`). Keine Zeile für Samsungs Akku-Einstellung im MVP (Annahme 14.1 Nr. 2).
+- Benachrichtigungen: erster Druck auf "Erlauben" fragt `POST_NOTIFICATIONS` per Laufzeitdialog; ist sie dauerhaft abgelehnt, öffnet der Button `Settings.ACTION_APP_NOTIFICATION_SETTINGS`.
+- Genaue Alarme: mit `USE_EXACT_ALARM` gibt es keinen Schalter im System. Die Zeile zeigt "Erlaubt"; nur wenn `canScheduleExactAlarms()` doch `false` liefert, erscheint "Erlauben" (App-Infos, `ACTION_APPLICATION_DETAILS_SETTINGS`). Keine Zeile für Samsungs Akku-Einstellung im MVP (Annahme 14.1 Nr. 2).
 - Erreichbar in der Einrichtung ("Fast geschafft") und unter Einstellungen > Erinnerungen > Berechtigungen.
 
 ### 8.7 Standarderinnerungen (ER-02, ES-05, ES-06)

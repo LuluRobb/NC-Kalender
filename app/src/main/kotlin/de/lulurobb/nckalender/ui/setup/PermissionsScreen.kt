@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.setup
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,10 +34,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.ui.components.NcButton
-import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcFooterBar
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcRowDivider
+import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcTopBar
 import de.lulurobb.nckalender.ui.components.barSource
 import de.lulurobb.nckalender.ui.components.ncContentWidth
@@ -69,8 +72,8 @@ internal fun RefreshOnResume(refresh: () -> Unit) {
 
 /**
  * The page "Fast geschafft" (DESIGN 6.19): a large title, the intro with the account name, two permission rows and the
- * footer bar "Weiter zum Kalender". A row shows "Erlaubt" in `positive` or the button "Öffnen". The hint that reminders
- * may not arrive shows while one is missing; the page never blocks the way on (ER-07, the settings reach them later).
+ * footer bar "Weiter zum Kalender". A row shows "Erlaubt" in `positive` or the solid button "Erlauben". The page never
+ * blocks the way on (ER-07, the settings reach them later).
  */
 @Composable
 internal fun PermissionsScreen(
@@ -94,14 +97,16 @@ internal fun PermissionsScreen(
                 .padding(bottom = 96.dp),
         ) {
             NcLargeTitle(stringResource(R.string.perm_title), big = true)
-            Text(
-                if (state.userName != null) stringResource(R.string.perm_intro_user, state.userName) else stringResource(R.string.perm_intro),
-                style = NcTheme.type.body,
-                color = colors.label2,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            )
+            if (state.userName != null) {
+                Text(
+                    stringResource(R.string.perm_intro_user, state.userName),
+                    style = NcTheme.type.body,
+                    color = colors.label2,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            NcSectionHeader(stringResource(R.string.perm_section))
             PermissionGroup(state, onOpenNotifications, onOpenExactAlarms)
-            if (state.missing) PermissionNote()
         }
         NcTopBar(title = null, modifier = Modifier.align(Alignment.TopCenter))
         NcFooterBar(Modifier.align(Alignment.BottomCenter)) {
@@ -112,7 +117,7 @@ internal fun PermissionsScreen(
 
 /**
  * The group of the two permission rows (ER-07), also usable under Settings, Reminders. The notifications row asks the
- * runtime permission, the exact alarm row only shows "Öffnen" when the system does not allow them (8.6).
+ * runtime permission, the exact alarm row only shows "Erlauben" when the system does not allow them (8.6).
  */
 @Composable
 fun PermissionGroup(state: PermissionsUiState, onOpenNotifications: () -> Unit, onOpenExactAlarms: () -> Unit, modifier: Modifier = Modifier) {
@@ -125,37 +130,47 @@ fun PermissionGroup(state: PermissionsUiState, onOpenNotifications: () -> Unit, 
     ) {
         PermissionRow(
             title = stringResource(R.string.perm_notifications_title),
-            text = stringResource(R.string.perm_notifications_text),
             allowed = state.notificationsAllowed,
             onOpen = onOpenNotifications,
         )
         NcRowDivider(startInset = 16.dp)
         PermissionRow(
             title = stringResource(R.string.perm_alarms_title),
-            text = stringResource(R.string.perm_alarms_text),
             allowed = state.exactAlarmsAllowed,
             onOpen = onOpenExactAlarms,
         )
     }
 }
 
-/** One row: the title and its explanation (no line limit, the text must be readable in full), at the end "Erlaubt" or "Öffnen" (tonal, small). */
+/**
+ * One row: the title. Allowed: "Erlaubt" at the
+ * end. Missing: "Noch nicht erlaubt" in `danger` as the status and a solid "Erlauben" button as the action; the whole row
+ * is the same action (one button node for a screen reader, the inner button is hidden from it).
+ */
 @Composable
-private fun PermissionRow(title: String, text: String, allowed: Boolean, onOpen: () -> Unit) {
+private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit) {
     val colors = NcTheme.colors
     val openDescription = stringResource(R.string.perm_open_cd, title)
     Row(
         Modifier
             .fillMaxWidth()
-            // Name and "Erlaubt" are one statement for a screen reader; with the button the row stays separate.
-            .then(if (allowed) Modifier.semantics(mergeDescendants = true) {} else Modifier)
+            .then(
+                if (allowed) {
+                    // Name and "Erlaubt" are one statement for a screen reader.
+                    Modifier.semantics(mergeDescendants = true) {}
+                } else {
+                    Modifier
+                        .clickable(onClickLabel = openDescription, role = Role.Button, onClick = onOpen)
+                        .semantics(mergeDescendants = true) { contentDescription = openDescription }
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = NcTheme.type.body, color = colors.label)
-            Text(text, style = NcTheme.type.bodySmall, color = colors.label2)
+            if (!allowed) Text(stringResource(R.string.perm_missing), style = NcTheme.type.bodySmallMedium, color = colors.danger)
         }
         if (allowed) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -166,23 +181,9 @@ private fun PermissionRow(title: String, text: String, allowed: Boolean, onOpen:
             NcButton(
                 stringResource(R.string.perm_open),
                 onOpen,
-                modifier = Modifier.semantics { contentDescription = openDescription },
-                style = NcButtonStyle.Tonal,
-                small = true,
+                modifier = Modifier.clearAndSetSemantics {},
+                trailingIcon = NcIcons.External,
             )
         }
     }
-}
-
-/** The hint under the rows while a permission is missing. */
-@Composable
-private fun PermissionNote() {
-    Spacer(Modifier.height(8.dp))
-    Text(
-        stringResource(R.string.perm_missing_note),
-        style = NcTheme.type.bodySmall,
-        color = NcTheme.colors.label2,
-        // The same inset as the intro text above the group (16), so intro and footer note share one edge.
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
 }

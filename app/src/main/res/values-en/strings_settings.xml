@@ -50,8 +50,8 @@
     <string name="settings_permission_exact_alarms">Exact alarms</string>
     <string name="settings_permission_allowed">Allowed</string>
     <string name="settings_permission_denied">Not allowed</string>
-    <string name="settings_permission_open">Open</string>
-    <string name="settings_permission_open_cd">Open system setting for %1$s</string>
+    <string name="settings_permission_open">Allow</string>
+    <string name="settings_permission_open_cd">Allow %1$s</string>
 
     <string name="account_key_server">Server</string>
     <string name="account_key_user">User</string>
