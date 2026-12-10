@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * The type scale of DESIGN.md 3.2 (system font, no web fonts). Digits are tabular everywhere
+ * The type scale of DESIGN 3 (system font, no web fonts). Digits are tabular everywhere
  * (`fontFeatureSettings = "tnum"`). Sizes are in sp, so the system font scale applies.
  */
 @Immutable

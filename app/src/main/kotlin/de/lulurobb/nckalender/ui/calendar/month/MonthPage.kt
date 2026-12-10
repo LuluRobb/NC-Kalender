@@ -61,7 +61,7 @@ internal fun rememberMonthLabels(): MonthLabels {
 }
 
 /**
- * One page of the month view (AN-04, GE-05 to GE-07, DESIGN 5.5), stateless: the weekday row, the week number column with
+ * One page of the month view (AN-04, GE-05 to GE-07, DESIGN 6.5), stateless: the weekday row, the week number column with
  * ES-03, 4 to 6 rows of day cells with the day number (today filled, the selected day in the tinted circle, other months
  * quiet), the bars of all events with "+N" for what does not fit, and the tint of the days that are dragged over. The grid
  * is drawn in one canvas ([MonthPainter]); the bars are built on a background thread and appear when they are ready. The

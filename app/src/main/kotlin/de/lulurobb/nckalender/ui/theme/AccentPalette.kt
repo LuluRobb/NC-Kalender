@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /**
  * The accent colours of one theme (DA-01). All values are ARGB integers. [accentSoft] and [dayCircle] carry
- * their transparency like the CSS tokens of the design (`color-mix` with transparent), so they work on every
+ * their transparency like the tokens of the design (a colour with an alpha), so they work on every
  * surface; [dayInk] is chosen against [dayCircle] over the app background.
  */
 data class AccentColors(
@@ -31,7 +31,7 @@ data class AccentColors(
 data class SystemAccentTones(val tone40: Int, val tone80: Int)
 
 /**
- * Derives the accent colours of DESIGN.md 3.1 from the system accent tones (DA-01, 9.5). Pure functions, so the
+ * Derives the accent colours of DESIGN 2.1 from the system accent tones (DA-01, 9.5). Pure functions, so the
  * contrast rules are tested on the JVM.
  *
  * - Light: [AccentColors.accent] = tone 40, [AccentColors.accentFill] = tone 40, soft = accent 14 %, day circle =

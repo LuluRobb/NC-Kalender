@@ -9,16 +9,16 @@ class ColorMathTest {
     private val white = 0xFFFFFFFF.toInt()
     private val black = 0xFF000000.toInt()
 
-    /** Ink the click-dummy `inkFor()` gives for the palette, in palette order. */
-    private val dummyInk = listOf(
+    /** The expected ink for the palette colours, in palette order. */
+    private val paletteInk = listOf(
         ColorMath.INK_LIGHT, ColorMath.INK_LIGHT, ColorMath.INK_DARK, ColorMath.INK_LIGHT,
         ColorMath.INK_LIGHT, ColorMath.INK_LIGHT, ColorMath.INK_LIGHT, ColorMath.INK_LIGHT,
     )
 
     @Test
-    fun `DA-06 inkFor matches the click-dummy for every palette colour`() {
+    fun `DA-06 inkFor gives the expected ink for every palette colour`() {
         assertEquals(8, CalendarPalette.COLORS.size)
-        assertEquals(dummyInk, CalendarPalette.COLORS.map { ColorMath.inkFor(it) })
+        assertEquals(paletteInk, CalendarPalette.COLORS.map { ColorMath.inkFor(it) })
     }
 
     @Test

@@ -32,7 +32,7 @@ class MonthData(
     val daysWithEvents: Set<LocalDate> get() = eventCounts.keys
 
     /**
-     * The bars and "+N" of every row for cells of [cellHeightDp] (the packing of `:viewlogic`, DESIGN 5.5). A cell lower than
+     * The bars and "+N" of every row for cells of [cellHeightDp] (the packing of `:viewlogic`, DESIGN 6.5). A cell lower than
      * [COMPACT_ROW_DP] (landscape) has no room for a bar: it gets none, only "+N" with the number of all events of the day (m8).
      */
     fun rowLayouts(cellHeightDp: Float): List<MonthWeekResult> {
@@ -44,7 +44,7 @@ class MonthData(
     }
 
     companion object {
-        /** The height of a cell below which the month shows no bars (DESIGN 5.5, landscape, m8). */
+        /** The height of a cell below which the month shows no bars (DESIGN 6.5, landscape, m8). */
         const val COMPACT_ROW_DP = 46f
 
         /** Builds the data of [month] from the [occurrences] of its grid; floating and zoned times are read in [zone]. */

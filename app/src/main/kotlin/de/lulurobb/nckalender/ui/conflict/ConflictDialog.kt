@@ -69,7 +69,7 @@ fun conflictDialog(model: ConflictModel, time: TimeSource = TimeSource()): AppDi
     AppDialog(onCancel = model::later) { actions -> ConflictDialog(model, actions, time) }
 
 /**
- * The conflict dialog (SY-08, 7.7, klickdummy "Konflikt"): the wide dialog with the two versions side by side ("Deine
+ * The conflict dialog (SY-08, 7.7, DESIGN 6.17): the wide dialog with the two versions side by side ("Deine
  * Version", "Server-Version", title, date, time and location, differences marked) and the choices.
  *
  * - Both versions changed, or own deletion against a changed server version: one button under each column, "Später" below.
@@ -146,7 +146,7 @@ fun ConflictDialog(model: ConflictModel, actions: DialogActions, time: TimeSourc
     }
 }
 
-/** A choice button of a column; [primary] is the filled one ("Server übernehmen", like the dummy), the other is tonal. */
+/** A choice button of a column; [primary] is the filled one ("Server übernehmen"), the other is tonal. */
 private class Choice(val text: String, val enabled: Boolean, val primary: Boolean = false, val onClick: () -> Unit)
 
 /** The words of the dialog from the resources. */

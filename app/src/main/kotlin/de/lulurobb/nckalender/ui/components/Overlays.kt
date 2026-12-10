@@ -106,7 +106,7 @@ private fun Scrim(alpha: () -> Float, onDismiss: () -> Unit) {
 }
 
 /**
- * The sheet host (DA-05, DESIGN 4, 9.4): a bottom sheet in the same window as the content, so that Haze can blur
+ * The sheet host (DA-05, DESIGN 5, 9.4): a bottom sheet in the same window as the content, so that Haze can blur
  * what lies behind it (no `ModalBottomSheet` window). [sheet] null = closed. The sheet slides in from below in
  * 300 ms (`ease-out`), the scrim fades in; closing takes 200 ms (`ease-in`). Dragging the handle down closes
  * it when released after a third of its height or with a fling; at that moment [onDismiss] is called, the sheet
@@ -231,7 +231,7 @@ fun NcSheetTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The drawer frame (KA-07, DESIGN 5.6): from the left, the smaller of 320 dp and 86 % of the width, full height,
+ * The drawer frame (KA-07, DESIGN 6.6): from the left, the smaller of 320 dp and 86 % of the width, full height,
  * right corners 16, opaque `glass-solid` ([BarSurface] with `overlay`, review decision), shadow `el1`, 80 padding at the bottom. The scrim covers everything,
  * also the navigation bar (the host is the last child of the root `Box`). It opens in 300 ms (`ease-out`); it
  * closes by tapping the scrim, by back dispatch or by swiping the drawer to the left, at that moment [onClose] is

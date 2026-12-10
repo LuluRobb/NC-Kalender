@@ -16,7 +16,7 @@ internal object PageSwipe {
 }
 
 /**
- * The day view has no event gestures (AN-19, DESIGN 5.4): the only thing the machine decides is whether a
+ * The day view has no event gestures (AN-19, DESIGN 6.4): the only thing the machine decides is whether a
  * touch is a horizontal swipe to the neighbouring day (GE-10). Taps and vertical scrolling stay with the list.
  */
 class DaySwipeMachine(var config: GestureConfig) {

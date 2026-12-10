@@ -9,8 +9,8 @@ import java.time.LocalDate
  */
 
 /**
- * One day cell of the month widget (WI-01, DESIGN 6.13): [dotColors] are at most [MonthWidgetBuilder.MAX_DOTS] event colours,
- * [more] is the number of events beyond them (any more than zero shows one further dot in `--label-3`, no "+").
+ * One day cell of the month widget (WI-01, DESIGN 9.2): [dotColors] are at most [MonthWidgetBuilder.MAX_DOTS] event colours,
+ * [more] is the number of events beyond them (any more than zero shows one further dot in `label3`, no "+").
  */
 data class MonthCell(
     val date: LocalDate,
@@ -42,7 +42,7 @@ data class WeekEntry(
 )
 
 /**
- * One column of the week widget (DESIGN 6.13): [weekday] (11 sp) and [dayNumber] (14 sp, circled today) open the day view (WI-04);
+ * One column of the week widget (DESIGN 9.2): [weekday] (11 sp) and [dayNumber] (14 sp, circled today) open the day view (WI-04);
  * up to [WeekWidgetBuilder.MAX_BARS] [entries] as bars and [more] for the events beyond them (shown as "+N").
  */
 data class WeekDay(

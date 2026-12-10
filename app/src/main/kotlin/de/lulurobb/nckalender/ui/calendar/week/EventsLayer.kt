@@ -256,7 +256,7 @@ private class BlockText {
 }
 
 /**
- * One event block (DESIGN 5.3): full colour, radius 6, inner line of 1 px in the ink colour at 30 %, 1 px ring in the
+ * One event block (DESIGN 6.3): full colour, radius 6, inner line of 1 px in the ink colour at 30 %, 1 px ring in the
  * page colour, title 12/600 and the time line 11, hatching for read-only events, faded colours for past events
  * (35 % of the page colour mixed in, AN-15), a warning symbol before the title for a conflict. Everything is drawn
  * in one `drawWithCache` pass. The text is laid out once per [TextKey] and kept in the block, so a zoom that only changes
@@ -398,7 +398,7 @@ private fun EventBlock(
     )
 }
 
-/** The time line is one line, cut with an ellipsis when it is too wide, like the dummy (`.es`, DESIGN 5.3). */
+/** The time line is one line, cut with an ellipsis when it is too wide (DESIGN 6.3). */
 private const val TIME_LINES = 1
 
 /**

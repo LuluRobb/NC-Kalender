@@ -40,7 +40,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 internal val INTERVAL_OPTIONS: List<SyncInterval> = listOf(SyncInterval.MIN_15, SyncInterval.HOUR_1, SyncInterval.MANUAL)
 
 /**
- * The sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, DESIGN 5.11): the figures as a value
+ * The sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, DESIGN 6.13): the figures as a value
  * group ("Letzter Sync", "Wartende Änderungen", "Konflikte" only when there are some, "Fehler", "Letzter Lauf" once a
  * run happened), the notes with "OK" (they stay until acknowledged), the rejected events with "Erneut versuchen" and
  * "Server-Version übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval chips and "Jetzt synchronisieren" (tonal, full width).

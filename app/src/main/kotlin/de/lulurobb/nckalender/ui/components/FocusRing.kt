@@ -18,12 +18,12 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 /**
  * The ring rule: it shows only for an element with focus while the last input was a key (keyboard, D-pad, switch
  * access). Focus that lands on an element without such input (for example after the hardware Back key, or after a
- * touch) shows no ring (DESIGN token `--focus`, DA-06).
+ * touch) shows no ring (DESIGN 2.1 token `accent`, DA-06).
  */
 internal fun showsFocusRing(focused: Boolean, keyboardInput: Boolean): Boolean = focused && keyboardInput
 
 /**
- * The visible focus ring for keyboard and switch access (DESIGN token `--focus`, `outline: 2px`): a 2 dp ring in
+ * The visible focus ring for keyboard and switch access (DESIGN 5, DA-06): a 2 dp ring in
  * [color] (the accent) while the element that follows in the chain has focus and the input mode is keyboard
  * ([showsFocusRing]). Put it directly before `clickable`, `selectable` or `toggleable`, after `clip` and
  * `background`, so the ring follows the [shape] and sits on top of the fill. Touch use never shows it.

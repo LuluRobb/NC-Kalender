@@ -133,7 +133,7 @@ fun CalendarSettingsRoute(
 }
 
 /**
- * The calendar settings (KA-08, DESIGN 6.1), a view screen with the calendar name as large title.
+ * The calendar settings (KA-08, DESIGN 6.14), a view screen with the calendar name as large title.
  *
  * - Own calendar: field "Name" (saved when the field is left, KA-04; Done on the keyboard leaves it), "Farbe" (KA-03; a
  *   pick goes to the server), "Anzeigen" (KA-02), the [CalendarSettingsSlots.shares] slot and the footer "Kalender löschen"
@@ -190,7 +190,7 @@ fun CalendarSettingsScreen(
                     )
                 }
                 if (state.canChangeColor) {
-                    // A label above content that is no group (the circles) stands 16 from the edge like "Name" (DESIGN 4, 6.1).
+                    // A label above content that is no group (the circles) stands 16 from the edge like "Name" (DESIGN 5, 6.14).
                     NcFieldLabel(stringResource(R.string.calsettings_color), top = 24.dp)
                     ColorChoice(pendingColor ?: state.color, onColor)
                 }
@@ -287,7 +287,7 @@ internal fun BusyRow() {
 }
 
 /**
- * The name field of an own calendar: saved when it loses the focus (DESIGN 12.3). The text follows the stored name; after
+ * The name field of an own calendar: saved when it loses the focus. The text follows the stored name; after
  * a failed rename it shows the stored name again.
  */
 @Composable
@@ -313,7 +313,7 @@ private fun NameField(state: CalendarSettingsState, busy: Boolean, onRename: (St
 }
 
 /**
- * The colour circles of 36 (KA-03, DESIGN 6.1): the palette, then the circle "Eigene Farbe". A server colour outside the
+ * The colour circles of 36 (KA-03, DESIGN 6.14): the palette, then the circle "Eigene Farbe". A server colour outside the
  * palette shows on that circle as the selected one; a tap on it opens the colour dialog with the current colour. A colour
  * picked there goes to [onPick] like a preset.
  */
@@ -365,7 +365,7 @@ fun NewCalendarRoute(model: CalendarAdminModel, controller: AppController) {
 }
 
 /**
- * "Neuer Kalender" (KA-04, DESIGN 6.2), a full-screen dialog: close on the left, "Anlegen" on the right (disabled while
+ * "Neuer Kalender" (KA-04, DESIGN 6.15), a full-screen dialog: close on the left, "Anlegen" on the right (disabled while
  * the name is blank or the request runs), fields "Name" and "Farbe".
  */
 @Composable

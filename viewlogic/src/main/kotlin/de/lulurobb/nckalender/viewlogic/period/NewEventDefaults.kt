@@ -24,7 +24,7 @@ object NewEventDefaults {
     }
 
     /**
-     * Start at the next full hour of the current time (GE-08, like the click-dummy `openNewForm`): at the hour
+     * Start at the next full hour of the current time (GE-08): at the hour
      * after [now]. After 23 o'clock today that is 0:00 of the following day, on other days at most 23:00.
      * The duration is [durationMinutes] (ES-04).
      */
@@ -46,7 +46,7 @@ object NewEventDefaults {
     /**
      * New event at a point of the time axis (draft by long press GE-02, double tap GE-15): the start is the
      * touched [minute] of the day rounded down to 15 minutes, the length [durationMinutes] (ES-04), the end at
-     * most 23:59 like the click-dummy.
+     * most 23:59.
      */
     fun atMinute(day: LocalDate, minute: Int, durationMinutes: Int): NewEventTimes {
         val s = (minute.coerceIn(0, 1440) / 15 * 15).coerceAtMost(1440 - 15)

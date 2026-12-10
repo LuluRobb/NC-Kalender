@@ -42,7 +42,7 @@ fun aboutInfo(version: String, buildTime: String, commit: String, time: TimeSour
 private const val COMMIT_LENGTH = 7
 
 /**
- * "Über die App" (10.5, DESIGN 5.11): version, build and commit when known, the license GPLv3, the hint that the app
+ * "Über die App" (10.5, DESIGN 6.13): version, build and commit when known, the license GPLv3, the hint that the app
  * is unofficial, and the entry to the open source licenses.
  */
 @Composable

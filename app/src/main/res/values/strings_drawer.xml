@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Texts of the drawer, the colour sheet and the conflict dialog (AP-22b). German only (DA-03), informal address. -->
 <resources>
-    <!-- Drawer (KA-07, DESIGN 5.6) -->
+    <!-- Drawer (KA-07, DESIGN 6.6) -->
     <string name="drawer_group_own">Eigene Kalender</string>
     <string name="drawer_group_shared">Geteilt</string>
     <string name="drawer_read_only">nur lesen</string>

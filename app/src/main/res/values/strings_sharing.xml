@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Freigaben (FR-01, FR-02, DESIGN 6.1, 6.4) -->
+    <!-- Freigaben (FR-01, FR-02, DESIGN 6.14, 6.16) -->
     <string name="shares_section">Freigaben</string>
     <string name="shares_entry">Personen und Gruppen</string>
     <string name="shares_title">Freigaben</string>
@@ -24,7 +24,7 @@
     <string name="msg_shared_with">Mit %1$s geteilt</string>
     <string name="msg_share_not_applied">Mit %1$s konnte nicht geteilt werden</string>
 
-    <!-- Abonnements (FR-04, FR-05, DESIGN 5.6, 6.1, 6.6) -->
+    <!-- Abonnements (FR-04, FR-05, DESIGN 6.6, 6.14, 6.15) -->
     <string name="drawer_group_subscriptions">Abonnements</string>
     <string name="drawer_subscription">Abonnement</string>
     <string name="drawer_add_subscription">Abonnement hinzufügen</string>

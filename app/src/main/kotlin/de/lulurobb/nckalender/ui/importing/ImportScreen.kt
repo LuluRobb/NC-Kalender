@@ -104,7 +104,7 @@ class ImportActions(
 )
 
 /**
- * The import screen "Termine importieren" (IM-02, DESIGN 5.12): a full screen dialog without navigation bar, close cross, the title in the
+ * The import screen "Termine importieren" (IM-02, DESIGN 6.18): a full screen dialog without navigation bar, close cross, the title in the
  * bar and the filled button "Importieren" on the right. Below: the file line, the counts, one group per event (title, time, place, the
  * tag "Schon vorhanden"), hints for skipped older versions and tasks, and the calendar chips. A problem of the file replaces all of it
  * by a notice. Stateless.

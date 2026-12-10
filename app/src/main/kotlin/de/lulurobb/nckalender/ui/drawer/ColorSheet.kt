@@ -33,15 +33,15 @@ fun paletteIndexOf(color: Int): Int? = CalendarPalette.COLORS.indexOfFirst { sam
 
 /**
  * True if [color] is no preset: a colour of the server outside the palette, or one picked in the custom colour dialog. The
- * circle "Eigene Farbe" is the selected one then (KA-03, DESIGN 6.1).
+ * circle "Eigene Farbe" is the selected one then (KA-03, DESIGN 6.14).
  */
 fun isCustomColor(color: Int): Boolean = paletteIndexOf(color) == null
 
-/** Circle size of the dummy swatches (`.swatches button`, 32) and the margin that makes the touch target around it. */
+/** Circle size of the colour swatches (32) and the margin that makes the touch target around it. */
 private val CIRCLE_SIZE = 32.dp
 internal val CIRCLE_MARGIN = 6.dp
 
-/** Circle size of the calendar settings, "Neuer Kalender" and "Abonnement hinzufügen" (DESIGN 6.1: "Farbkreise 36"). */
+/** Circle size of the calendar settings, "Neuer Kalender" and "Abonnement hinzufügen" (DESIGN 6.14: "Farbkreise 36"). */
 internal val CIRCLE_SIZE_LARGE = 36.dp
 
 /**

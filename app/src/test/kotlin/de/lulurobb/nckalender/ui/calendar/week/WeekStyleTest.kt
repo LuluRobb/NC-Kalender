@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 class WeekStyleTest {
 
-    // The container queries of the dummy compare the content box: block size minus the padding (2 top and bottom; 5 start and 4 end,
+    // The text rules compare the content box: block size minus the padding (2 top and bottom; 5 start and 4 end,
     // or 2 and 1 in a lane under 44 dp). A block of 100 x 60 dp therefore has a content box of 91 x 56.
 
     @Test
@@ -59,7 +59,7 @@ class WeekStyleTest {
     }
 
     @Test
-    fun `the time line goes at a content width of 44 dp or less (DESIGN 5-3), not at 63`() {
+    fun `the time line goes at a content width of 44 dp or less (DESIGN 6-3), not at 63`() {
         // Content width = block width minus 5 + 4 dp of padding.
         assertFalse(EventBlockLook.of(widthDp = 53f, heightDp = 120f, laneWidthDp = 56f).showTime)
         assertTrue(EventBlockLook.of(widthDp = 54f, heightDp = 120f, laneWidthDp = 57f).showTime)

@@ -9,7 +9,7 @@ import de.lulurobb.nckalender.ui.components.NcListRow
 import de.lulurobb.nckalender.ui.components.NcSheetTitle
 import de.lulurobb.nckalender.ui.icons.NcIcons
 
-/** The content of the sheet "Termin teilen" (TE-10, DESIGN 6.11): the title and the two rows "Als .ics-Datei" and "Als Text". */
+/** The content of the sheet "Termin teilen" (TE-10, DESIGN 6.8): the title and the two rows "Als .ics-Datei" and "Als Text". */
 @Composable
 fun ColumnScope.ShareSheetContent(onFile: () -> Unit, onText: () -> Unit) {
     NcSheetTitle(stringResource(R.string.share_title))

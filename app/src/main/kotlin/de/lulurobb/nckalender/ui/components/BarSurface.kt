@@ -48,12 +48,12 @@ fun Modifier.barSource(): Modifier {
 }
 
 /**
- * The surface of a docked bar (DA-01, DESIGN 3.4): the content behind it blurred by 20 dp and tinted with `bar`
+ * The surface of a docked bar (DA-01, DESIGN 2.4): the content behind it blurred by 20 dp and tinted with `bar`
  * (90 % light, 88 % dark), or the opaque `bar-solid` when [NcTheme.barMaterial] is [BarMaterial.Opaque] or no Haze
  * state is provided. This is the only place that knows Haze (9.4), so the fallback is a switch and a later library
  * change touches one file.
  *
- * Deviations from DESIGN 3.4 (decisions of the reviews of 09.12.2026, owner rule against decorative effects): the
+ * Deviations from DESIGN 2.4 (decisions of the reviews of 09.12.2026, owner rule against decorative effects): the
  * blur has no saturation boost (the design says 160 %), because it turned the events behind a surface into pastel
  * clouds. With [overlay] (drawer and sheets) the surface is opaque `glass-solid` without blur, like dialogs: even
  * a denser tint still let the event colours bleed through these large surfaces. With [dense] (the navigation bar,
@@ -91,7 +91,7 @@ fun BarSurface(
 }
 
 /**
- * The blur style of DESIGN 3.4: blur 20, no saturation boost (see [BarSurface]), tint `bar` or `overlay-bar`, no
+ * The blur style of DESIGN 2.4: blur 20, no saturation boost (see [BarSurface]), tint `bar` or `overlay-bar`, no
  * noise, edges clamped to the bar bounds.
  */
 @Composable

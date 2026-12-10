@@ -10,7 +10,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * The key fields of one version in the conflict dialog (SY-08, klickdummy "Konflikt"): title, date, time and
+ * The key fields of one version in the conflict dialog (SY-08, DESIGN 6.17): title, date, time and
  * location, as the texts the dialog prints. Equal texts on both sides mean "no difference" and are not marked.
  */
 data class VersionFields(val title: String, val date: String, val time: String, val location: String)

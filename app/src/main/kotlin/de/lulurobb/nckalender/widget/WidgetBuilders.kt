@@ -71,7 +71,7 @@ object MonthWidgetBuilder {
 }
 
 /**
- * The week widget content (WI-02, DESIGN 6.13): the seven days of the week of [today] as columns. Each shows the weekday, the
+ * The week widget content (WI-02, DESIGN 9.2): the seven days of the week of [today] as columns. Each shows the weekday, the
  * day number and up to [MAX_BARS] events as solid bars (order of the day list, AN-19, [AgendaBuilder]) with the title and the
  * ink colour of the bar; further events are counted in `more` ("+N").
  */

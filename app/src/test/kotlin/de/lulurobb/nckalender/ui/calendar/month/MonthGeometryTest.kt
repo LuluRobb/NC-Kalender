@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The pixel geometry of the month page and the rectangles of its bars (DESIGN 5.5), on the JVM. */
+/** The pixel geometry of the month page and the rectangles of its bars (DESIGN 6.5), on the JVM. */
 class MonthGeometryTest {
 
     private val grid = MonthGrid.of(YearMonth.of(2026, 12), WeekStart.MONDAY)

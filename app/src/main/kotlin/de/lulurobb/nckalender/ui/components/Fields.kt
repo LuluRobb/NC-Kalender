@@ -43,7 +43,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * A text field of DESIGN 4: the label (14/500, `label-2`) above, flush with the left edge of the field (6 dp gap), the field `group` with radius 12, at least 52 high,
+ * A text field of DESIGN 5: the label (14/500, `label-2`) above, flush with the left edge of the field (6 dp gap), the field `group` with radius 12, at least 52 high,
  * 16 at the sides, text 16. The whole field area takes focus on tap (the padding is inside the text field, not
  * around it). Focus shows a 2 px ring in `accent`; [error] shows the ring and the message in `danger`. [note] is a
  * hint of 12 below the field. [trailing] is a slot at the end (the map button of the location field). With
@@ -205,7 +205,7 @@ private fun NcTextFieldFrame(
 }
 
 /**
- * The label above a field or a chip row (DESIGN 4): 14/500 `label-2`, 16 from the screen edge so it is flush with the
+ * The label above a field or a chip row (DESIGN 5): 14/500 `label-2`, 16 from the screen edge so it is flush with the
  * field below, [top] above (16 by default), 6 below. It is a heading for screen readers. Section headings above groups
  * use [NcSectionHeader] (32 from the edge) instead.
  */
@@ -239,7 +239,7 @@ fun NcFieldNote(text: String, modifier: Modifier = Modifier, color: Color = NcTh
 private val PAGE_EDGE = 16.dp
 
 /**
- * The pill search field of DESIGN 5.13 (also "Teilen mit" 6.4 and "Teilnehmer hinzufügen" 6.8): 52 high, radius 26, `group`,
+ * The pill search field of DESIGN 6.12 (also "Teilen mit" 6.4 and "Teilnehmer hinzufügen" 6.8): 52 high, radius 26, `group`,
  * the magnifier at the left, the clear button at the right while there is text, 16 at the sides. [description] names the
  * field for screen readers, [placeholder] stands in it while it is empty. [fieldModifier] goes to the text field itself
  * (a focus requester).

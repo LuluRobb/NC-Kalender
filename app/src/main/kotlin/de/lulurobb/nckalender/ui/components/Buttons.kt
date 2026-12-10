@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,7 +31,7 @@ import de.lulurobb.nckalender.ui.theme.FilledRipple
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
-/** The button variants of DESIGN 4: all capsules, 40 high (wide 48), text 14/600. */
+/** The button variants of DESIGN 5: all capsules, 40 high (wide 48), text 14/600. */
 enum class NcButtonStyle {
     /** `accent-fill` with white text. */
     Filled,
@@ -48,7 +47,7 @@ enum class NcButtonStyle {
 }
 
 /**
- * A capsule button (DESIGN 4); disabled it turns grey (fill and text) like Android buttons. [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
+ * A capsule button (DESIGN 5); disabled it turns grey (fill and text) like Android buttons. [wide] makes it full width and 48 high (footer bars, login), [small] 32 high. These
  * are minimum heights: with a large font scale the button grows with its text. The hit area is at least 48 x 48
  * (`minimumInteractiveComponentSize`), also for the 40 and 32 dp variants. [icon] is an optional leading icon of
  * 20 dp (for example the bin of "Termin löschen"). Keyboard focus shows a ring ([ncFocusRing]).
@@ -152,7 +151,7 @@ fun NcTextButton(
 }
 
 /**
- * An icon button: 48 touch target, 24 icon, a round ripple of 40 while pressed (DESIGN 4). [tint] is the
+ * An icon button: 48 touch target, 24 icon, a round ripple of 40 while pressed (DESIGN 5). [tint] is the
  * label colour of the second level; in bars the caller passes the label colour. Keyboard focus shows a ring.
  */
 @Composable
@@ -188,36 +187,6 @@ fun NcIconButton(
             contentAlignment = Alignment.Center,
         ) {
             NcIcon(icon, contentDescription, tint = tint)
-        }
-    }
-}
-
-/** The plus button: 56 x 56, radius 16, `accent-fill`, white plus, opaque with shadow `el3` (DESIGN 4). */
-@Composable
-fun NcFab(
-    @DrawableRes icon: Int,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NcTheme.colors
-    FilledRipple(strong = true) {
-        Box(
-            modifier = modifier
-                .size(NcTheme.dimens.fab)
-                .shadow(NcTheme.elevation.el3, NcShapes.fab)
-                .clip(NcShapes.fab)
-                .background(colors.accentFill)
-                .ncFocusRing(NcShapes.fab, colors.label)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(color = colors.onAccent),
-                    role = Role.Button,
-                    onClick = onClick,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            NcIcon(icon, contentDescription, tint = colors.onAccent)
         }
     }
 }

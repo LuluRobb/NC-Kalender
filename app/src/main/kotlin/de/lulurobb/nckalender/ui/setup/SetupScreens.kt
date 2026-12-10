@@ -122,7 +122,7 @@ internal fun SetupScreenContent(state: SetupUiState, model: SetupModel, onCancel
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The server entry (KO-02, DESIGN 5.12): no bar, 56 below the status bar, 24 at the sides, left aligned: the app name,
+ * The server entry (KO-02, DESIGN 6.19): no bar, 56 below the status bar, 24 at the sides, left aligned: the app name,
  * the title, the field "Serveradresse" with its help text, the error, the button "Im Browser anmelden". The footer line
  * sits at the bottom. The keyboard action "Go" submits. At a re-login (KO-04) there is no field: the stored address is
  * shown as text and a second button "Später" leaves the screen.
@@ -232,7 +232,7 @@ private fun ColumnScope.ReloginBody(address: String, errorText: String?) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Waiting for the browser (KO-02, DESIGN 5.12): the same grid, the explanation, the spinner with "Warte auf Bestätigung
+ * Waiting for the browser (KO-02, DESIGN 6.19): the same grid, the explanation, the spinner with "Warte auf Bestätigung
  * ...", the buttons "Anmeldeseite noch einmal öffnen" and "Abbrechen". The status line is a live region. While the
  * server cannot be reached the hint of KO-05 appears; the app keeps polling.
  */
@@ -287,7 +287,7 @@ internal fun ProgressScreen(title: String, status: String, onCancel: (() -> Unit
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The grid of the login screens (DESIGN 5.12): 56 below the status bar, 24 at the sides, the footer line "Inoffizielle App
+ * The grid of the login screens (DESIGN 6.19): 56 below the status bar, 24 at the sides, the footer line "Inoffizielle App
  * für Nextcloud, GPLv3" at the bottom (12, `label-3`). The content scrolls and lifts above the keyboard, so the button
  * stays reachable on a small screen.
  */
@@ -348,7 +348,7 @@ private fun StatusRow(text: String) {
     }
 }
 
-/** A hint area (DESIGN 5.8): `fill-3`, or the warning tone with [warning]; [announce] makes it a live region. */
+/** A hint area (DESIGN 6.8): `fill-3`, or the warning tone with [warning]; [announce] makes it a live region. */
 @Composable
 internal fun HintBox(text: String, warning: Boolean = false, announce: Boolean = false) {
     val colors = NcTheme.colors

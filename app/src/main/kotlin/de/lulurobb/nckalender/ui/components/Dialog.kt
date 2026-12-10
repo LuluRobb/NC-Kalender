@@ -56,7 +56,7 @@ data class NcDialogButton(val text: String, val onClick: () -> Unit, val destruc
 val LocalDialogExiting = compositionLocalOf { false }
 
 /**
- * The Android dialog (DESIGN 4, 9.9): opaque `glass-solid`, radius 28, shadow `el3`, padding 24 (to the visible buttons), 312
+ * The Android dialog (DESIGN 5, 9.9): opaque `glass-solid`, radius 28, shadow `el3`, padding 24 (to the visible buttons), 312
  * wide (at most the screen minus 48; [wide] uses the screen minus 24 for the conflict dialog). Heading 22/28,
  * text 14/20 `label-2`, [content] below the text, text buttons at the end with 8 between them; from three
  * buttons on they stand one below the other, right aligned. Title, text and content scroll when the dialog is
@@ -120,7 +120,7 @@ fun NcDialog(
                     .background(colors.glassSolid, NcShapes.dialog)
                     .semantics { if (title != null) paneTitle = title }
                     // 20 below: the text buttons are 48 high for touch with a visible height of 40, so their visible
-                    // edge stands 24 above the dialog edge like the padding on the other sides (DESIGN 4).
+                    // edge stands 24 above the dialog edge like the padding on the other sides (DESIGN 5).
                     .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp),
             ) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
@@ -183,5 +183,5 @@ fun NcDialog(
     }
 }
 
-/** Number of buttons from which a dialog stacks them (DESIGN 4: "Ab drei Buttons untereinander"). */
+/** Number of buttons from which a dialog stacks them (DESIGN 5: "Ab drei Buttons untereinander"). */
 const val STACK_FROM = 3

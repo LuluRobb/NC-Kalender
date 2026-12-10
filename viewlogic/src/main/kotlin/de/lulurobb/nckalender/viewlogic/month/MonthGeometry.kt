@@ -6,7 +6,7 @@ import java.time.LocalDate
 import kotlin.math.floor
 
 /**
- * Geometry of the month page in pixels, origin top left (DESIGN 5.5): the weekday row of [headerHeight] 28 dp,
+ * Geometry of the month page in pixels, origin top left (DESIGN 6.5): the weekday row of [headerHeight] 28 dp,
  * then the rows of equal height; the KW column of [weekNumberWidth] 28 dp on the left only with ES-03 (else 0).
  * Used by the month gesture machine to find the day under a finger (GE-05 to GE-07).
  */

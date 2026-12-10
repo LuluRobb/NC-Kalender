@@ -52,8 +52,8 @@ import de.lulurobb.nckalender.viewlogic.grid.Rect2
  * Draws the draft, the selected event or the selected bar over the whole page (GE-02, GE-03, GE-09, GE-12, DESIGN 7), in
  * one canvas pass: the block raised with a shadow, a ring of 2 dp in the page colour plus 1.5 dp in the darker calendar
  * colour, the title and time range, two round handles (12 dp, white, a 2 dp ring in the calendar colour; top and bottom
- * for blocks, left and right for bars), the time pill in the hour column at the dragged edge, and the tooltip "Tippen
- * zum Anlegen" over a draft. While dragging the block has the full column width (the selection says so with lane 0 of 1).
+ * for blocks, left and right for bars), the time pill in the hour column at the dragged edge.
+ * While dragging the block has the full column width (the selection says so with lane 0 of 1).
  *
  * [selection] is read in the draw phase, so each drag step redraws this one layer and recomposes nothing. [geometry]
  * is the page geometry provider (scroll and hour height are read at draw time as well). [draftColor] is the colour of
@@ -325,7 +325,7 @@ private fun DrawScope.drawBar(
     if (bar.hasEndHandle) drawHandle(Offset(box.right, centerY), colorArgb, palette.paints)
 }
 
-/** The two shadows of the raised block (`--lift-shadow`), stronger in the dark theme. */
+/** The two shadows of the raised block, stronger in the dark theme. */
 private fun DrawScope.liftShadow(topLeft: Offset, size: Size, radius: Float, fill: Color, dark: Boolean, paints: SelectionPaints) {
     val d = density
     val near = Color.Black.copy(alpha = if (dark) 0.50f else 0.10f)

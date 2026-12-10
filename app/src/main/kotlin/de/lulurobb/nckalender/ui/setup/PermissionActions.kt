@@ -72,7 +72,7 @@ private fun Context.openNotificationSettings() {
 }
 
 /** Starts a settings screen; a device without it simply does nothing (the page reads the permissions again). */
-private fun Context.startQuietly(intent: Intent) {
+internal fun Context.startQuietly(intent: Intent) {
     try {
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
@@ -80,7 +80,7 @@ private fun Context.startQuietly(intent: Intent) {
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

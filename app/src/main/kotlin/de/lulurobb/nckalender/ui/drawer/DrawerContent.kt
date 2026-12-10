@@ -42,7 +42,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The content of the drawer (KA-07, DESIGN 5.6); pass it as `drawerContent` of `AppRoot`:
+ * The content of the drawer (KA-07, DESIGN 6.6); pass it as `drawerContent` of `AppRoot`:
  * account head, the groups "Eigene Kalender", "Geteilt" and "Abonnements" with a row per calendar, a separator and the
  * entries "Neuer Kalender", "Abonnement hinzufügen" and ".ics-Datei importieren".
  *
@@ -149,7 +149,7 @@ private fun DrawerCalendarRow(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(calendar.name, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // "Abonnement" and "nur lesen" in the one helper style (12 regular, `label-2`, DESIGN 5.6).
+                // "Abonnement" and "nur lesen" in the one helper style (12 regular, `label-2`, DESIGN 6.6).
                 if (hint != null) Text(hint, style = NcTheme.type.note, color = colors.label2)
             }
             NcIconButton(icon = NcIcons.Edit, contentDescription = settingsDescription, onClick = onOpenSettings)

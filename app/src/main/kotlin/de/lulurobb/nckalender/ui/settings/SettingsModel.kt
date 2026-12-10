@@ -99,7 +99,7 @@ class SettingsModel(private val platform: AppPlatform, scope: CoroutineScope) {
 }
 
 /**
- * The letters of the avatar (DESIGN 5.11): the first letters of the first two words of the display name, else of the
+ * The letters of the avatar (DESIGN 6.13): the first letters of the first two words of the display name, else of the
  * login name (split at spaces, dots, dashes and underscores). Empty names give "?".
  */
 fun accountInitials(displayName: String?, loginName: String): String {

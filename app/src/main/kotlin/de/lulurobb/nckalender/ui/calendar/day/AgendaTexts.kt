@@ -16,7 +16,7 @@ import java.time.LocalTime
 internal data class TimeColumn(val first: String?, val second: String?, val allDay: Boolean)
 
 /**
- * The words of the day list (AN-19, DESIGN 5.4) from the resources; pure otherwise, so the tests pass the German texts
+ * The words of the day list (AN-19, DESIGN 6.4) from the resources; pure otherwise, so the tests pass the German texts
  * directly. A time is "09:00"; an end exactly at midnight reads "24:00" (14.1 Nr. 20).
  *
  * @param weekdaysShort "Mo" to "So" (index 0 is Monday), printed as "Fr." in dates

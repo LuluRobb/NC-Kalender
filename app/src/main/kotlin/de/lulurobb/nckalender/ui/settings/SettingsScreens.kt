@@ -33,7 +33,7 @@ import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /*
- * The stateless screens of the settings root and the device settings pages (DESIGN 5.11, ES-01 to ES-06, DA-02,
+ * The stateless screens of the settings root and the device settings pages (DESIGN 6.13, ES-01 to ES-06, DA-02,
  * ER-07). They take values and lambdas, so the gallery shows them without a model. The pages with their own logic
  * (account, sync, updates, about, licenses) are in their own files.
  */
@@ -53,7 +53,7 @@ internal fun settingsPageTitle(page: SettingsPage): String = stringResource(
 )
 
 /**
- * The settings root (ES-01, DESIGN 5.11): "Einstellungen" 32/40, the account card, then "Allgemein" (Darstellung,
+ * The settings root (ES-01, DESIGN 6.13): "Einstellungen" 32/40, the account card, then "Allgemein" (Darstellung,
  * Kalender, Erinnerungen), "Synchronisation" and "App" (Updates, Über die App), each row with its current value.
  * [bottomBarHeight] is the navigation bar of the main view.
  */
@@ -126,7 +126,7 @@ private fun updateSummary(state: SettingsState): String = when (val update = sta
     else -> stringResource(R.string.settings_value_installed_version, state.versionName)
 }
 
-/** Darstellung (DA-02): the choice System, Hell or Dunkel, and the language hint that opens the system language screen (DA-04, DESIGN 6.7). */
+/** Darstellung (DA-02): the choice System, Hell or Dunkel, and the language hint that opens the system language screen (DA-04, DESIGN 6.13). */
 @Composable
 fun AppearanceScreen(
     themeMode: ThemeMode,

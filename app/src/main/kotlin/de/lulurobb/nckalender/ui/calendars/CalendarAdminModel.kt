@@ -28,7 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * What the calendar settings screen shows for one calendar (KA-08, DESIGN 6.1).
+ * What the calendar settings screen shows for one calendar (KA-08, DESIGN 6.14).
  *
  * @property own an own calendar the user may manage: name field, colour, "Freigaben", delete.
  *   Shared and group calendars ([own] false) show the name as text with owner and rights, and visibility.
@@ -333,7 +333,7 @@ class CalendarAdminModel(
     }
 
     /**
-     * KA-04: the name field was left (DESIGN 12.3: saved when leaving the field). Blank or unchanged names send nothing;
+     * KA-04: the name field was left (saved when leaving the field). Blank or unchanged names send nothing;
      * the screen shows the stored name again after a failure.
      */
     fun rename(id: CalendarId, name: String) {

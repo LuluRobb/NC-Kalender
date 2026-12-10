@@ -1,7 +1,7 @@
 package de.lulurobb.nckalender.ui.calendar.week
 
 /**
- * Word-wise line breaking for the text of event blocks (DESIGN 5.3, E2): a line breaks at a space, or after a hyphen, and
+ * Word-wise line breaking for the text of event blocks (DESIGN 6.3, E2): a line breaks at a space, or after a hyphen, and
  * never inside a word. A word that is wider than a line is cut with an ellipsis on its line instead of being spread over
  * several lines, and the last allowed line ends with an ellipsis when more text follows. Pure: the width of a text comes
  * from [measure], so the rules are tested without a text engine.

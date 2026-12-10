@@ -18,7 +18,7 @@ object ColorMath {
     /** Minimum contrast of the text on an event fill (WCAG AA for normal text). */
     private const val MIN_INK_CONTRAST: Double = 4.5
 
-    /** Share of the surface colour mixed into past events (AN-15, DESIGN 3.1). */
+    /** Share of the surface colour mixed into past events (AN-15, DESIGN 2.1). */
     const val PAST_FADE: Double = 0.35
 
     /** WCAG relative luminance of the colour, alpha ignored. */
@@ -65,8 +65,8 @@ object ColorMath {
     }
 
     /**
-     * Colour or text colour of a past event (AN-15): [fade] of the [surface] mixed in, like the click-dummy
-     * (`--past-fade` 35 %). Apply it to the fill and to the ink alike.
+     * Colour or text colour of a past event (AN-15): [fade] of the [surface] mixed in (the token `pastFade`,
+     * 35 %). Apply it to the fill and to the ink alike.
      */
     fun fadePast(color: Int, surface: Int, fade: Double = PAST_FADE): Int = mix(color, surface, fade)
 }

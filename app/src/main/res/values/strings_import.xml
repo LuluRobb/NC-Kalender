@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Texts of the import screen and of the calls from other apps (AP-24: IM-01 to IM-05). German only (DA-03), informal address. -->
 <resources>
-    <!-- Import screen (IM-02, DESIGN 5.12) -->
+    <!-- Import screen (IM-02, DESIGN 6.18) -->
     <string name="import_title">Termine importieren</string>
     <string name="import_action">Importieren</string>
     <string name="import_loading">Datei wird gelesen ...</string>

@@ -143,7 +143,6 @@ private fun MoreMenuScenario() {
         onBack = {},
         onEdit = {},
         onDelete = {},
-        onOpenMap = {},
         onResolveConflict = {},
         onOpenSyncDetails = {},
         moreMenuOpen = true,

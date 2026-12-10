@@ -2,7 +2,7 @@ package de.lulurobb.nckalender.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
 
-/** Durations and curves of DESIGN.md 8. */
+/** Durations and curves of DESIGN 4.5. */
 object NcMotion {
     /** State layer, colour change. */
     const val DUR_1 = 100

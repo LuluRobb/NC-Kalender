@@ -99,7 +99,7 @@ fun SearchRoute(
     )
 }
 
-/** The stateless search tab (DESIGN 5.13). */
+/** The stateless search tab (DESIGN 6.12). */
 @Composable
 fun SearchScreen(
     query: String,
@@ -133,7 +133,7 @@ fun SearchScreen(
     }
 }
 
-/** The field (DESIGN 5.13): the shared pill search field, 52 high, radius 26, magnifier left, clear button right with text. */
+/** The field (DESIGN 6.12): the shared pill search field, 52 high, radius 26, magnifier left, clear button right with text. */
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClear: () -> Unit) {
     val focus = LocalFocusManager.current
@@ -208,7 +208,7 @@ private fun HitList(
     }
 }
 
-/** The day heading (DESIGN 5.13): 14/500, `label-2`. */
+/** The day heading (DESIGN 6.12): 14/500, `label-2`. */
 @Composable
 private fun DayHeader(day: LocalDate, weekdays: Array<String>, months: Array<String>, format: String) {
     val text = format.formatDe(weekdays[day.dayOfWeek.value - 1], day.dayOfMonth, months[day.monthValue - 1], day.year)
@@ -223,7 +223,7 @@ private fun DayHeader(day: LocalDate, weekdays: Array<String>, months: Array<Str
     )
 }
 
-/** A hit (DESIGN 5.13): at least 72 high, the colour bar 4 x 40 at the left, the title 16, the time and the location 14. Past hits fade (AN-15). */
+/** A hit (DESIGN 6.12): at least 72 high, the colour bar 4 x 40 at the left, the title 16, the time and the location 14. Past hits fade (AN-15). */
 @Composable
 private fun HitRow(
     hit: Occurrence,

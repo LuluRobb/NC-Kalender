@@ -9,7 +9,7 @@ import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
 
 /**
- * The series scope question (WH-05, DESIGN dummy `askScope`): "Nur dieser Termin", "Dieser und alle folgenden", "Alle
+ * The series scope question (WH-05, DESIGN 6.8): "Nur dieser Termin", "Dieser und alle folgenden", "Alle
  * Termine" and as tonal full-width choices, "Abbrechen" as a text button below. Only the scopes in [allowed] are offered (`allowedScopes`,
  * 14.1 Nr. 13). [onPick] runs after the dialog is closed; "Abbrechen", tapping outside and back call [onCancel].
  */

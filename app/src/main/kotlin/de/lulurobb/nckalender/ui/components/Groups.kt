@@ -40,8 +40,8 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * A group (DESIGN 4): `group` surface, radius 20, 16 dp margin at the sides. Rows inside are [NcListRow]s,
- * separated by [NcRowDivider]. A group is never nested in a card (DESIGN 2).
+ * A group (DESIGN 5): `group` surface, radius 20, 16 dp margin at the sides. Rows inside are [NcListRow]s,
+ * separated by [NcRowDivider]. A group is never nested in a card (DESIGN 1).
  */
 @Composable
 fun NcGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -68,7 +68,7 @@ fun NcSeparator(modifier: Modifier = Modifier) {
 }
 
 /**
- * A row of a group (DESIGN 4): at least 56 high (72 with a [subtitle]), 16 at the sides, an optional 24 dp
+ * A row of a group (DESIGN 5): at least 56 high (72 with a [subtitle]), 16 at the sides, an optional 24 dp
  * [icon] in `label-2` ([iconTint] `danger` for a destructive row) with 16 to the text, [trailing] at the end. [onClick] makes the row tappable with the press
  * ripple.
  */
@@ -106,7 +106,7 @@ fun NcListRow(
 }
 
 /**
- * A row with a person or group (DESIGN 6.4, 6.8, 6.9): at least [minHeight] high (72; 64 in the detail), 16 at the sides,
+ * A row with a person or group (DESIGN 6.16, 6.9, 6.8): at least [minHeight] high (72; 64 in the detail), 16 at the sides,
  * the [leading] avatar or icon in a 40 wide column, 16 to the name (16, [titleMaxLines] lines) and the [subtitle] (14
  * `label-2`, one line), an optional [trailing] part. The same row serves the hits of "Teilen mit" and "Teilnehmer
  * hinzufügen" and the attendees of the detail. [onClick] makes it one button; [enabled] false keeps it from reacting.
@@ -171,7 +171,7 @@ fun NcLargeTitle(text: String, modifier: Modifier = Modifier, big: Boolean = fal
 }
 
 /**
- * A notice area (read-only hint, invitation, conflict): radius 12, text 14/20 (DESIGN 5.8) with a leading icon 20, so a
+ * A notice area (read-only hint, invitation, conflict): radius 12, text 14/20 (DESIGN 6.8) with a leading icon 20, so a
  * notice never reads as a group. Neutral notices have the info icon in `label-2` on `fill-2` (the `fill-3` of the design
  * was too close to the group surface); [warning] notices the warning icon on `warning` at 14 %.
  */
@@ -200,7 +200,7 @@ fun NcNotice(text: String, modifier: Modifier = Modifier, warning: Boolean = fal
 }
 
 /**
- * A key and value row for value groups (settings sub pages, DESIGN 5.11): key `label-2` left, value right. A value that
+ * A key and value row for value groups (settings sub pages, DESIGN 6.13): key `label-2` left, value right. A value that
  * does not fit on the line next to the key goes below the key, start aligned, instead of wrapping right aligned.
  */
 @Composable
@@ -243,7 +243,7 @@ fun NcColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 16.dp, ou
 }
 
 /**
- * A settings row with a switch (DESIGN 4, 5.11): the whole row is one `toggleable` with `Role.Switch` and merged
+ * A settings row with a switch (DESIGN 5, 6.13): the whole row is one `toggleable` with `Role.Switch` and merged
  * semantics, so a screen reader reads title, subtitle and state as one control and a tap anywhere toggles. The
  * switch inside is display only. [enabled] false dims the row to 38 %.
  */

@@ -117,7 +117,7 @@ private fun fitSize(measurer: TextMeasurer, normal: TextStyle, bold: TextStyle, 
 }
 
 /**
- * The now line (AN-13, DESIGN 5.3), above the event blocks: 2 px in the colour `now` across today's column with a dot
+ * The now line (AN-13, DESIGN 6.3), above the event blocks: 2 px in the colour `now` across today's column with a dot
  * of 8 dp on its left edge, 1 px at 40 % across the other columns. Only drawn when today is one of the days.
  */
 @Composable

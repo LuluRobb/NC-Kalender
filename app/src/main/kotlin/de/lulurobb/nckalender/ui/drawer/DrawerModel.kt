@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The groups of the drawer (KA-07, DESIGN 5.6). Group shares cannot be told apart, so all shares are [SHARED]; subscriptions
+ * The groups of the drawer (KA-07, DESIGN 6.6). Group shares cannot be told apart, so all shares are [SHARED]; subscriptions
  * (FR-04) have their own group.
  */
 enum class DrawerGroupKind { OWN, SHARED, SUBSCRIPTIONS }
@@ -89,7 +89,7 @@ fun initialsOf(name: String): String {
     }
 }
 
-/** "https://nextcloud.example.org/" becomes "nextcloud.example.org" (DESIGN 5.6 shows the host). */
+/** "https://nextcloud.example.org/" becomes "nextcloud.example.org" (DESIGN 6.6 shows the host). */
 fun serverWithoutScheme(server: String): String =
     server.trim().replace(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://"), "").trimEnd('/')
 

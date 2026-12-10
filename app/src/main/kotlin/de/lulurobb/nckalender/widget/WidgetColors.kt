@@ -5,7 +5,7 @@ import de.lulurobb.nckalender.ui.theme.AccentPalette
 import de.lulurobb.nckalender.ui.theme.SystemAccentTones
 
 /**
- * The colours of the widgets (DESIGN 3 and 6.13): the surface `--bg` at 92 percent, the label colours and the accent fill of
+ * The colours of the widgets (DESIGN 2 and 9.2): the surface `bg` at 92 percent, the label colours and the accent fill of
  * today's circle, for the light and the dark theme. Values as ARGB integers, so the Glance views and the preview of the
  * gallery draw the same colours. The theme follows the device mode: a widget is drawn by the launcher, which gives
  * no way to ask for the app's own theme setting cheaply (the day/night pair of a Glance colour is resolved there).

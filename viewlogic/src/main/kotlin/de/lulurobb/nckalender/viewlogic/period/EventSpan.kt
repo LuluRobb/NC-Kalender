@@ -58,7 +58,7 @@ data class EventSpan(val firstDay: LocalDate, val lastDay: LocalDate, val allDay
         /**
          * The minutes the timed event occupies on [day]: from its start (0 if it began earlier) to its end
          * (1440 if it ends later or exactly at midnight). An event that would have no length is given 15
-         * minutes (like the click-dummy); the real minimum height is applied by the layout.
+         * minutes; the real minimum height is applied by the layout.
          *
          * Minutes are wall clock minutes of the zone, not elapsed time: on the day the clocks change an event
          * from 01:30 to 03:30 on 29 March 2026 in Berlin spans minutes 90 to 210 although it lasts one hour.

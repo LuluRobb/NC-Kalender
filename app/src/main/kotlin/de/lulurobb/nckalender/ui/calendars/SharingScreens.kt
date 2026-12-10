@@ -91,7 +91,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 
 // ---- calendar settings parts (FR-01, FR-04) ----
 
-/** FR-01, FR-02: section "Freigaben" of an own calendar with the row that opens the share list (DESIGN 6.1). */
+/** FR-01, FR-02: section "Freigaben" of an own calendar with the row that opens the share list (DESIGN 6.14). */
 @Composable
 fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
     // Flush with "Name" and "Farbe" above it (design review of 09.12.2026): one label edge on the whole screen.
@@ -107,7 +107,7 @@ fun ColumnScope.SharesEntry(onOpen: () -> Unit) {
 }
 
 /**
- * FR-04, DESIGN 6.1: "Abonnement", the address (wrapping), and the last update in place of the
+ * FR-04, DESIGN 6.14: "Abonnement", the address (wrapping), and the last update in place of the
  * name field; the hint in the one helper style. When the server does not deliver the events, a warning notice says so and
  * that the events loaded last are kept.
  */
@@ -157,7 +157,7 @@ internal fun failureTexts(result: CalendarActionResult): Pair<Int, Int> = when (
     CalendarActionResult.FAILED, CalendarActionResult.DONE -> R.string.calerror_failed_title to R.string.calerror_failed_text
 }
 
-// ---- "Freigaben" (FR-02, DESIGN 6.4) ----
+// ---- "Freigaben" (FR-02, DESIGN 6.16) ----
 
 /** `AppRoute.Shares`: reads the list when it opens; closes when the calendar disappears. */
 @Composable
@@ -238,7 +238,7 @@ fun SharesScreen(
     }
 }
 
-/** An avatar of 40: initials for a user, the group icon for a group (DESIGN 6.4). */
+/** An avatar of 40: initials for a user, the group icon for a group (DESIGN 6.16). */
 @Composable
 private fun ShareeAvatar(name: String, type: ShareeType) {
     if (type == ShareeType.GROUP) {
@@ -287,7 +287,7 @@ private fun ShareRow(share: CalendarShare, enabled: Boolean, onAccess: () -> Uni
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The rights chip of the dummy (DESIGN 4 chips, 6.4): 32 high, radius 8, 1 px `outline`, 14/500 with the chevron 18.
+            // The rights chip (DESIGN 5 chips, 6.16): 32 high, radius 8, 1 px `outline`, 14/500 with the chevron 18.
             Row(
                 Modifier
                     .heightIn(min = NcTheme.dimens.chip)
@@ -332,7 +332,7 @@ fun shareAccessSheet(model: ShareModel, id: CalendarId, share: CalendarShare, ti
         )
     }.titled(title)
 
-// ---- "Teilen mit" (FR-01, DESIGN 6.4) ----
+// ---- "Teilen mit" (FR-01, DESIGN 6.16) ----
 
 /** `AppRoute.ShareSearch`: the search starts empty because "Person oder Gruppe hinzufügen" resets it; rotation keeps it. */
 @Composable
@@ -428,7 +428,7 @@ private fun CandidateRow(candidate: ShareeCandidate, enabled: Boolean, onClick: 
     )
 }
 
-// ---- "Abonnement hinzufügen" (FR-05, DESIGN 6.6) ----
+// ---- "Abonnement hinzufügen" (FR-05, DESIGN 6.15) ----
 
 /** `AppRoute.AddSubscription`: address, name and colour survive rotation. */
 @Composable

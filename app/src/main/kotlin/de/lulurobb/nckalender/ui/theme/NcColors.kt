@@ -5,26 +5,24 @@ import androidx.compose.ui.graphics.Color
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
 
 /**
- * All colour tokens of DESIGN.md 3.1, light and dark (DA-01, DA-02). Screens and components use these through
- * [NcTheme.colors] and never read Material roles directly (9.3). Names follow the CSS variables
- * (`--label-2` is [label2]). Tokens that carry transparency (bars, fills, press) keep it like the design.
+ * All colour tokens of DESIGN 2.1, light and dark (DA-01, DA-02). Screens and components use these through
+ * [NcTheme.colors] and never read Material roles directly (9.3). Names follow the tokens of the design
+ * (`label2` in DESIGN 2.1). Tokens that carry transparency (bars, fills, press) keep it like the design.
  */
 @Immutable
 data class NcColors(
     val isDark: Boolean,
-    /** App background (`--bg`). */
+    /** App background. */
     val bg: Color,
-    /** Background of screens with groups (`--bg-grouped`), same value as [bg] in both themes. */
+    /** Background of screens with groups, same value as [bg] in both themes. */
     val bgGrouped: Color,
-    /** Groups, fields, account card (`--group`, `--surface`). */
+    /** Groups, fields, account card. */
     val group: Color,
-    /** Translucent bar material (`--bar`): top bar, navigation bar, footer bar (drawer and sheets are opaque, see `BarSurface`). */
+    /** Translucent bar material: top bar, navigation bar, footer bar (drawer and sheets are opaque, see `BarSurface`). */
     val bar: Color,
-    /** Opaque fallback of [bar] (`--bar-solid`). */
+    /** Opaque fallback of [bar]. */
     val barSolid: Color,
-    /** Reserve token (`--glass-thick`), currently unused. */
-    val glassThick: Color,
-    /** Opaque surface of dialogs, menus and suggestion lists (`--glass-solid`). */
+    /** Opaque surface of dialogs, menus and suggestion lists. */
     val glassSolid: Color,
     val label: Color,
     val label2: Color,
@@ -56,7 +54,7 @@ data class NcColors(
     /** Notice area of a warning: [warning] at 14 %. */
     val warningSoft: Color,
     val positive: Color,
-    /** Snackbar and tooltip surface (`--inverse`). */
+    /** Snackbar and tooltip surface. */
     val inverse: Color,
     val onInverse: Color,
     val inverseAccent: Color,
@@ -73,7 +71,7 @@ data class NcColors(
     val onWarning: Color = Color.White,
     /**
      * Denser variant of [bar] for the navigation bar, where tall coloured blocks sit right behind it: 94 % light, 92 %
-     * dark. A deviation from DESIGN 3.4 (review decision of 09.12.2026): at 90 % the events showed as coloured clouds.
+     * dark. A deviation from DESIGN 2.4 (review decision of 09.12.2026): at 90 % the events showed as coloured clouds.
      * Drawer and sheets are opaque `glass-solid` (see `BarSurface`).
      */
     val overlayBar: Color = bar,
@@ -89,7 +87,6 @@ data class NcColors(
             group = Color(0xFFF3F3F6),
             bar = Color(0xE6FFFFFF),
             barSolid = Color(0xFFFFFFFF),
-            glassThick = Color(0xE6FAFAFC),
             glassSolid = Color(0xFFF7F7F9),
             label = Color(0xFF1B1B1F),
             label2 = Color(0xFF5F636B),
@@ -130,7 +127,6 @@ data class NcColors(
             group = Color(0xFF1E1E1E),
             bar = Color(0xE0121212),
             barSolid = Color(0xFF121212),
-            glassThick = Color(0xE6202022),
             glassSolid = Color(0xFF262628),
             label = Color(0xFFE6E6EA),
             label2 = Color(0xFFA9ACB3),

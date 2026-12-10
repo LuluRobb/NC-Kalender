@@ -83,6 +83,7 @@ class AppRouteTest {
             route(stack = listOf(InAppScreen.Detail(TEST_REF), InAppScreen.Form(session))),
         )
         assertEquals(AppRoute.Recurrence, route(stack = listOf(InAppScreen.Form(session), InAppScreen.Recurrence)))
+        assertEquals(AppRoute.LocationPicker, route(stack = listOf(InAppScreen.Form(session), InAppScreen.LocationPicker)))
         assertEquals(AppRoute.Import(source), route(stack = listOf(InAppScreen.Import(source))))
         assertEquals(AppRoute.Licenses, route(stack = listOf(InAppScreen.Licenses)))
         assertEquals(
@@ -107,6 +108,7 @@ class AppRouteTest {
         assert(main.depth < detail.depth)
         assert(detail.depth < form.depth)
         assert(form.depth < AppRoute.Recurrence.depth)
+        assert(form.depth < AppRoute.LocationPicker.depth)
         assertEquals(AppRoute.Setup(SetupStep.WAITING).depth, main.depth)
     }
 

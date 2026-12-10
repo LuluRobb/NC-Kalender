@@ -9,7 +9,7 @@ import java.time.LocalTime
 data class TimeLines(val primary: String, val secondary: String?)
 
 /**
- * The words of the detail view (DESIGN 5.8, dummy `fmtRange`), pure on top of [TextSource]:
+ * The words of the detail view (DESIGN 6.8), pure on top of [TextSource]:
  * - all-day, one day: "Mittwoch, 9. Dezember 2026" over "Ganztägig"
  * - all-day, several days: "Fr., 11. Dez. bis Sonntag, 13. Dezember 2026" over "Ganztägig, 3 Tage"
  * - timed, one day: the date over "09:00 - 10:00" (an end at midnight reads "24:00")
@@ -33,7 +33,7 @@ class DetailTexts(private val source: TextSource, val dates: DateTexts) {
     private fun timed(time: TimeView.Timed): TimeLines {
         val start = time.start
         val end = time.end
-        // An event that ends exactly at midnight belongs to the day before (dummy `lastDay`, AN-19).
+        // An event that ends exactly at midnight belongs to the day before (AN-19).
         val endsAtMidnight = end.toLocalTime() == LocalTime.MIDNIGHT && end.isAfter(start)
         val lastDay = if (endsAtMidnight) end.toLocalDate().minusDays(1) else end.toLocalDate()
         if (lastDay == start.toLocalDate()) {

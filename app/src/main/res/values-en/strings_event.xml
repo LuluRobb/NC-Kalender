@@ -99,8 +99,6 @@
     <string name="detail_section_description">Description</string>
     <string name="detail_reminders_none">No reminder</string>
     <string name="detail_delete">Delete event</string>
-    <string name="detail_map_open">Open map</string>
-    <string name="detail_map_missing">No map app found.</string>
 
     <string name="scope_title_edit">What should be changed?</string>
     <string name="scope_title_delete">What should be deleted?</string>
@@ -139,7 +137,7 @@
     <string name="form_reminder_shared_note">In shared calendars, reminders apply to all users.</string>
     <string name="form_location">Location</string>
     <string name="form_description">Description</string>
-    <string name="form_map_open">Open map</string>
+    <string name="form_map_pick">Choose location on map</string>
     <string name="form_picker_ok">OK</string>
     <string name="form_picker_cancel">Cancel</string>
 

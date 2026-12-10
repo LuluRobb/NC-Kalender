@@ -18,7 +18,7 @@ import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.period.Period
 
-/** Share of the width the pages slide sideways while paging (DESIGN 8: 24 %). */
+/** Share of the width the pages slide sideways while paging (DESIGN 4.5: 24 %). */
 internal const val PAGING_SHIFT = 0.24f
 
 /**
@@ -31,7 +31,7 @@ internal fun pagingDirection(from: Period, to: Period): Int {
 }
 
 /**
- * The transition between two periods (GE-10, DESIGN 8): paging slides 24 % sideways and fades, 300 ms with `ease-out`;
+ * The transition between two periods (GE-10, DESIGN 4.5): paging slides 24 % sideways and fades, 300 ms with `ease-out`;
  * a change of the kind of period (switcher) only fades, 200 ms; with reduced motion only a fade of 100 ms.
  */
 internal fun pagingTransition(initial: Period, target: Period, reducedMotion: Boolean): ContentTransform {

@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * What "Freigaben" shows for one calendar (FR-02, DESIGN 6.4).
+ * What "Freigaben" shows for one calendar (FR-02, DESIGN 6.16).
  *
  * @property shares null until the list was read once; then the list as the server reported it last.
  * @property loadFailure why the last read failed (KA-06), null otherwise.
@@ -167,7 +167,7 @@ class ShareModel(
         }
     }
 
-    /** FR-01: a tap on a hit shares the calendar read only (DESIGN 12.3); on success the search closes with "Mit <name> geteilt". */
+    /** FR-01: a tap on a hit shares the calendar read only; on success the search closes with "Mit <name> geteilt". */
     fun pick(id: CalendarId, candidate: ShareeCandidate) {
         // S2-5 M1: never without the current list, and never for someone who already has a share (that would reset the rights).
         val shares = flow(id).value.shares ?: return

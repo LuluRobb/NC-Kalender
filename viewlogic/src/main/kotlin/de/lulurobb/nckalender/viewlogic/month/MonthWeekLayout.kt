@@ -21,17 +21,17 @@ data class MonthWeekResult(
     val totalRows: Int,
 )
 
-/** Bars and "+N" in the cells of a month row (AN-04, DESIGN 5.5). */
+/** Bars and "+N" in the cells of a month row (AN-04, DESIGN 6.5). */
 object MonthWeekLayout {
 
-    /** Month bar: 16 high with a gap of 2, starting 30 below the top of the cell (DESIGN 5.5). */
+    /** Month bar: 16 high with a gap of 2, starting 30 below the top of the cell (DESIGN 6.5). */
     const val BAR_HEIGHT = 16f
     const val BAR_GAP = 2f
     const val BARS_TOP = 30f
 
     /**
-     * Number of rows that fit into a cell of [cellHeight] (same unit as the constants, dp), at least 1. Like
-     * the click-dummy the "+N" label counts as one row.
+     * Number of rows that fit into a cell of [cellHeight] (same unit as the constants, dp), at least 1. The
+     * "+N" label counts as one row.
      */
     fun maxRowsFor(cellHeight: Float): Int =
         maxOf(1, floor((cellHeight - BARS_TOP) / (BAR_HEIGHT + BAR_GAP)).toInt())

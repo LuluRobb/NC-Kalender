@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
-/** Corner radii of DESIGN.md 3.3. */
+/** Corner radii of DESIGN 4. */
 object NcShapes {
     /** Month bars and snackbar. */
     val bar = RoundedCornerShape(4.dp)

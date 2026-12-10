@@ -51,7 +51,7 @@ import java.time.ZonedDateTime
 import java.util.Locale
 
 /**
- * Gallery scenarios of the home screen widgets (S2-4, WI-01, WI-02, DESIGN 6.13). **Approximation:** the real widgets are
+ * Gallery scenarios of the home screen widgets (S2-4, WI-01, WI-02, DESIGN 9.2). **Approximation:** the real widgets are
  * drawn by Glance in the launcher; these scenarios draw the same models (`MonthWidgetBuilder`, `WeekWidgetBuilder`,
  * `WidgetPalette`) with Compose, so layout, colours and texts can be reviewed without a launcher. Fixed time as in the
  * other scenarios: Wednesday 9 December 2026, 10:20 in Europe/Berlin. Light and dark follow the `theme` extra.
@@ -117,7 +117,7 @@ internal object WidgetScenarios {
         Box(Modifier.fillMaxWidth().padding(16.dp)) { content() }
     }
 
-    /** A neutral, mid-tone wallpaper behind the card (DESIGN 6.13), so the 92 percent surface is visible in light and dark. */
+    /** A neutral, mid-tone wallpaper behind the card (DESIGN 9.2), so the 92 percent surface is visible in light and dark. */
     @Composable
     private fun Surface(height: Int, content: @Composable () -> Unit) {
         val p = palette()

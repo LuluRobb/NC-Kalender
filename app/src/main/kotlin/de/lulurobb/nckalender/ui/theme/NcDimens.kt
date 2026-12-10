@@ -2,7 +2,7 @@ package de.lulurobb.nckalender.ui.theme
 
 import androidx.compose.ui.unit.dp
 
-/** Spacing, heights and touch targets of DESIGN.md 3.3 (CSS px = dp). Constants, not themeable. */
+/** Spacing, heights and touch targets of DESIGN 4 (in dp). Constants, not themeable. */
 object NcDimens {
     val space4 = 4.dp
     val space8 = 8.dp
@@ -21,7 +21,6 @@ object NcDimens {
     val switcherRow = 52.dp
     val segmentHeight = 36.dp
     val navBar = 72.dp
-    val gestureBar = 24.dp
     val listRow = 56.dp
     val listRowTwoLine = 72.dp
     val field = 52.dp
@@ -31,7 +30,6 @@ object NcDimens {
     val buttonSmall = 32.dp
     val chip = 32.dp
     val pill = 36.dp
-    val fab = 56.dp
     val snackbar = 48.dp
     val syncHint = 32.dp
     val menuRow = 48.dp
@@ -64,6 +62,6 @@ object NcDimens {
     val sheetHandleHeight = 4.dp
     val sheetHandleArea = 22.dp
 
-    /** Bar blur radius (DESIGN 3.4). The saturation boost of the design is dropped on purpose, see `BarSurface`. */
+    /** Bar blur radius (DESIGN 2.4). The saturation boost of the design is dropped on purpose, see `BarSurface`. */
     val barBlur = 20.dp
 }

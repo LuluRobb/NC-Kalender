@@ -24,7 +24,7 @@ sealed interface AgendaTime {
     data class EndOnly(val end: LocalTime, val endsAtMidnight: Boolean = false) : AgendaTime
 }
 
-/** Period of a multi-day event for the sub line; the UI formats the dates and joins the location with a middle dot separator (DESIGN 5.4). */
+/** Period of a multi-day event for the sub line; the UI formats the dates and joins the location with a middle dot separator (DESIGN 6.4). */
 sealed interface AgendaSpanText {
     data class Days(val first: LocalDate, val last: LocalDate) : AgendaSpanText
     data class DateTimes(val start: LocalDateTime, val end: LocalDateTime) : AgendaSpanText

@@ -9,12 +9,11 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * How the text of an event block is laid out for a block of a given size (DESIGN 5.3 and the final container queries of
- * the click-dummy). The queries compare the content box, that is the block size minus the padding: one title line up to a
+ * How the text of an event block is laid out for a block of a given size (DESIGN 6.3). The rules compare the content box, that is the block size minus the padding: one title line up to a
  * content height of 34 dp or a content width of 20 dp or less, four lines from a content height of 90 dp, else two; the
- * time line only above a content height of 50 and a content width above 44 dp (DESIGN 5.3: "schmal, unter 44 breit: ohne
- * Uhrzeit"; the dummy's last query hides it already at 63 dp, which on a 411 dp phone removes the time from every block of
- * the work week, so the text of DESIGN 5.3 wins, E1); title 11 with letter spacing -0.01 em at a content width of 63 dp or
+ * time line only above a content height of 50 and a content width above 44 dp (DESIGN 6.3: "schmal, unter 44 breit: ohne
+ * Uhrzeit"; a limit of 63 dp would remove the time from every block of
+ * the work week on a 411 dp phone, so 44 dp it is, E1); title 11 with letter spacing -0.01 em at a content width of 63 dp or
  * less. Words are never broken inside ([WordWrap]). Padding is 2 / 4 / 2 / 5 dp (top, end, bottom, start), 2 / 1 / 2 / 2 dp in a lane under
  * 44 dp. Sizes in dp.
  */
@@ -35,7 +34,7 @@ data class EventBlockLook(
         const val FOUR_LINES_HEIGHT_DP = 90f
         const val NARROW_WIDTH_DP = 63f
 
-        /** At this content width or less the time line is dropped (DESIGN 5.3). */
+        /** At this content width or less the time line is dropped (DESIGN 6.3). */
         const val NO_TIME_WIDTH_DP = 44f
         const val VERY_NARROW_WIDTH_DP = 20f
         const val NARROW_LANE_DP = 44f
@@ -77,7 +76,7 @@ internal object HourLabels {
         (1..23).filter { nowMinute == null || !TimeAxis.hourLabelHidden(it, nowMinute, hourHeight, minDistance) }
 }
 
-/** Geometry of event blocks and bars that is not part of `:viewlogic`: the drawn box inside a lane (DESIGN 5.3). */
+/** Geometry of event blocks and bars that is not part of `:viewlogic`: the drawn box inside a lane (DESIGN 6.3). */
 internal object BlockBox {
 
     /** Insets of a block inside its lane: 1 dp left, 2 dp right (3 dp between lanes with the 1 dp ring), 1 dp less in height. */
@@ -103,8 +102,8 @@ internal object BlockBox {
         Rect2(span.left + densityPx, span.top, max(span.left + densityPx, span.right - densityPx), span.bottom)
 
     /**
-     * The hatching of read-only events: lines at 135 degrees, 1 px wide every 7 px, the first at 6 px (the
-     * `repeating-linear-gradient` of the click-dummy). The result is the sums `x + y` of the lines that cross a
+     * The hatching of read-only events: lines at 135 degrees, 1 px wide every 7 px, the first at 6 px (a
+     * repeating diagonal gradient). The result is the sums `x + y` of the lines that cross a
      * box of [width] x [height] (all in the same unit); a line runs from `(c, 0)` to `(c - height, height)`.
      */
     fun hatchSums(width: Float, height: Float, unit: Float = 1f): List<Float> {
@@ -131,7 +130,7 @@ internal object WeekTimeText {
 
     fun range(start: Instant, end: Instant, zone: ZoneId): String = clock(start, zone) + " - " + clock(end, zone)
 
-    /** A minute of the day as "09:15"; 1440 (the end of the day) reads "24:00" like the click-dummy. */
+    /** A minute of the day as "09:15"; 1440 (the end of the day) reads "24:00". */
     fun minute(minuteOfDay: Int): String = AppLocale.minute(minuteOfDay)
 
     fun minuteRange(start: Int, end: Int): String = minute(start) + " - " + minute(end)

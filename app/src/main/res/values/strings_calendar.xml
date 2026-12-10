@@ -92,7 +92,7 @@
         <item quantity="other">%1$d Termine</item>
     </plurals>
 
-    <!-- Day view as list (AP-20, AN-05, AN-19, DESIGN 5.4) -->
+    <!-- Day view as list (AP-20, AN-05, AN-19, DESIGN 6.4) -->
     <string name="calendar_day_empty">Keine Termine an diesem Tag.</string>
     <string name="calendar_day_head_date">%1$d. %2$s</string>
     <string name="calendar_cd_day_back">Zurück zum Monat</string>

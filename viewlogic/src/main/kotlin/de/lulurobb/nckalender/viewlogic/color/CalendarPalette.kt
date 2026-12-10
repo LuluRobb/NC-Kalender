@@ -1,7 +1,7 @@
 package de.lulurobb.nckalender.viewlogic.color
 
 /**
- * The calendar colour palette of the design (DESIGN 3.1, `PAL`), as opaque ARGB. Used for calendars without a
+ * The calendar colour palette of the design (DESIGN 2.1, `PAL`), as opaque ARGB. Used for calendars without a
  * server colour and for the contrast tests of [ColorMath.inkFor].
  */
 object CalendarPalette {

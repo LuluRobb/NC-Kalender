@@ -25,7 +25,7 @@ data class MonthGrid(val month: YearMonth, val weekStart: WeekStart, val weeks: 
     /** The grid cells as day range for the data query. */
     val span: DateSpan get() = DateSpan(firstDay, lastDay.plusDays(1))
 
-    /** Days of the neighbouring months are shown dimmed (DESIGN 5.5). */
+    /** Days of the neighbouring months are shown dimmed (DESIGN 6.5). */
     fun isInMonth(date: LocalDate): Boolean = YearMonth.from(date) == month
 
     /** Column headers in grid order. */

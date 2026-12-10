@@ -5,7 +5,7 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppDialog
 
 /**
- * "Änderungen verwerfen?" (AN-18 rule 5, DESIGN 5.9): shown when back closes a form with unsaved changes. "Weiter
+ * "Änderungen verwerfen?" (AN-18 rule 5, DESIGN 6.9): shown when back closes a form with unsaved changes. "Weiter
  * bearbeiten" cancels (the form stays), "Verwerfen" runs [onDiscard] (the form is closed).
  */
 fun discardChangesDialog(onDiscard: () -> Unit): AppDialog = AppDialog { actions ->

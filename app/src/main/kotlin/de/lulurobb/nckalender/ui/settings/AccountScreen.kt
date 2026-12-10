@@ -25,7 +25,7 @@ import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The account page (KO-06, DESIGN 5.11): server and user as a value group, a notice when the server rejected the login
+ * The account page (KO-06, DESIGN 6.13): server and user as a value group, a notice when the server rejected the login
  * (with "Erneut anmelden", KO-04), and "Abmelden" as a red outlined full width button. While the log out runs
  * ([working]) the button reads "Melde ab ..."; it is disabled whenever [enabled] is false (counting, running). After
  * a failure ([failed]) a message with "Erneut versuchen" stands above the button (7.11: a failing `logout()` never

@@ -22,7 +22,7 @@ import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The updates page (Einstellungen > Updates, UP-01 to UP-05, 10.3, DESIGN 5.11): the installed version (and the last
+ * The updates page (Einstellungen > Updates, UP-01 to UP-05, 10.3, DESIGN 6.13): the installed version (and the last
  * check when known) as a value group, and below it what the [UpdateState] needs.
  * - not set up: a calm note ("Update-Prüfung ist noch nicht eingerichtet."), the check button dimmed, no error look
  * - idle, up to date: the check button; up to date adds "Du nutzt die neueste Version."

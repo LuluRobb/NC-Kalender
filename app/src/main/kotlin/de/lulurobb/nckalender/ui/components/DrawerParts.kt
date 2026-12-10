@@ -21,7 +21,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /*
- * Generic parts of the drawer content (DESIGN 5.6). The calendar rows themselves (colour dot, switch) belong to
+ * Generic parts of the drawer content (DESIGN 6.6). The calendar rows themselves (colour dot, switch) belong to
  * the calendar package; these are the account head, headings, hints and list entries around them.
  */
 

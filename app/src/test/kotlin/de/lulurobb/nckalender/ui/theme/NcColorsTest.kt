@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The token values of DESIGN.md 3.1 and the contrast of the text tokens (DESIGN 1 principle 6). */
+/** The token values of DESIGN 2.1 and the contrast of the text tokens (DESIGN 1 principle 6). */
 class NcColorsTest {
 
     private val light = NcColors.light(AccentPalette.derive(dark = false, tones = null))

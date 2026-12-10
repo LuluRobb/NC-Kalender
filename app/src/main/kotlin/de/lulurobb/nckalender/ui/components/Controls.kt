@@ -55,9 +55,9 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
 
 /**
- * The Android switch of DESIGN 4: 52 x 32. Off: track `fill-2` with a 2 px `outline` ring and a 16 dp `outline`
+ * The Android switch of DESIGN 5: 52 x 32. Off: track `fill-2` with a 2 px `outline` ring and a 16 dp `outline`
  * knob. On: track `accent-fill`, white 24 dp knob. The knob moves in 200 ms (`ease-out`) with `graphicsLayer`
- * (translation and scale), never through layout (DESIGN 2: no animating of width, height or position). While pressed a
+ * (translation and scale), never through layout (DESIGN 1: no animating of width, height or position). While pressed a
  * round ripple of 40 dp shows around the knob. [onCheckedChange] null makes it a pure display: put it in a row
  * that is `toggleable` (see [NcSwitchRow]), which then owns the semantics.
  */
@@ -132,7 +132,7 @@ fun NcSwitch(
     }
 }
 
-/** The radio button: ring 20 with 2 px `label-2`; selected ring `accent` with a dot of 10 (DESIGN 4). */
+/** The radio button: ring 20 with 2 px `label-2`; selected ring `accent` with a dot of 10 (DESIGN 5). */
 @Composable
 fun NcRadio(selected: Boolean, modifier: Modifier = Modifier) {
     val colors = NcTheme.colors
@@ -216,7 +216,7 @@ fun NcSwitcherRow(
 
 /**
  * A selection chip: at least 32 high, radius 8, 14/500, hit area at least 48 x 48. Off: 1 px `outline`. On:
- * `accent-soft` with accent ink text and a check mark of 18 dp in front (DESIGN 4). With [multiSelect] the chip is a
+ * `accent-soft` with accent ink text and a check mark of 18 dp in front (DESIGN 5). With [multiSelect] the chip is a
  * checkbox for screen readers (several chips can be on), else a radio button (one of a group).
  */
 @Composable
@@ -340,7 +340,7 @@ private fun ChipFrame(
 
 /**
  * An input chip with a remove cross (reminder, attendee): 1 px `outline`, at least 32 high, text 14/500. [leading] is the
- * 24 dp avatar of an attendee chip (DESIGN 5.9 point 7), 4 from the chip's left edge and 8 before the text. The cross has a
+ * 24 dp avatar of an attendee chip (DESIGN 6.9 point 7), 4 from the chip's left edge and 8 before the text. The cross has a
  * hit area of 48 x 48 (the layout is 48 high; the visible chip stays 32), it overlaps the chip's right end.
  */
 @Composable
@@ -382,7 +382,7 @@ fun NcInputChip(
     }
 }
 
-/** The "+ Erinnerung" chip: accent ink text on a 1 px `outline` (DESIGN 4, 5.9), hit area at least 48 x 48. */
+/** The "+ Erinnerung" chip: accent ink text on a 1 px `outline` (DESIGN 5, 6.9), hit area at least 48 x 48. */
 @Composable
 fun NcAddChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = NcTheme.colors
@@ -423,7 +423,7 @@ fun NcChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 /**
- * A date or time pill of the form: at least 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 5.9), hit
+ * A date or time pill of the form: at least 36 high, radius 8, `fill-2`, 16/500 with tabular digits (DESIGN 6.9), hit
  * area at least 48 x 48. [enabled] false (a locked date) keeps the pill readable: the fill stays, the text turns
  * `label-2` instead of fading the whole pill.
  */

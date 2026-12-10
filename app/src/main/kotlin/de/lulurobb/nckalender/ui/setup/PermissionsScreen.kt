@@ -68,7 +68,7 @@ internal fun RefreshOnResume(refresh: () -> Unit) {
 }
 
 /**
- * The page "Fast geschafft" (DESIGN 5.12): a large title, the intro with the account name, two permission rows and the
+ * The page "Fast geschafft" (DESIGN 6.19): a large title, the intro with the account name, two permission rows and the
  * footer bar "Weiter zum Kalender". A row shows "Erlaubt" in `positive` or the button "Öffnen". The hint that reminders
  * may not arrive shows while one is missing; the page never blocks the way on (ER-07, the settings reach them later).
  */

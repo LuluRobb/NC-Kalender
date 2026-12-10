@@ -22,7 +22,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The menu (three dots, suggestion lists; DESIGN 4): opaque `glass-solid`, radius 12, shadow `el1`, at least 200
+ * The menu (three dots, suggestion lists; DESIGN 5): opaque `glass-solid`, radius 12, shadow `el1`, at least 200
  * wide, 8 above and below. Opaque on purpose (DA-01): it needs no blur, so it may be a popup window.
  */
 @Composable
@@ -44,7 +44,7 @@ fun NcDropdownMenu(
     )
 }
 
-/** A menu row: at least 48 high, 16 at the sides, 24 dp icon in `label-2` and text 16 with 12 between (DESIGN 4). */
+/** A menu row: at least 48 high, 16 at the sides, 24 dp icon in `label-2` and text 16 with 12 between (DESIGN 5). */
 @Composable
 fun NcMenuItem(
     text: String,

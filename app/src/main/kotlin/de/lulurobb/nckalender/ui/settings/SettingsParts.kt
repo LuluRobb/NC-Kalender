@@ -68,12 +68,12 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /*
- * Building blocks of the settings pages (DESIGN 5.11). The settings row with the icon in an accent circle and the
+ * Building blocks of the settings pages (DESIGN 6.13). The settings row with the icon in an accent circle and the
  * account card exist only here; everything else comes from `ui/components`.
  */
 
 /**
- * The frame of every settings screen (DESIGN 5.7, 5.11): grouped background, the translucent top bar with a back arrow
+ * The frame of every settings screen (DESIGN 6.7, 6.13): grouped background, the translucent top bar with a back arrow
  * ([onBack] null on the root, which has none and no bar row, only the status bar area), and the [body] scrolling under the bar. The body is the blur source of
  * the bars and gets the padding that keeps its first and last content clear of the bars: [PaddingValues] with the top
  * bar and, below, [bottomBarHeight] (the navigation bar of the main view, 0 on screens without one) or the system
@@ -87,7 +87,7 @@ internal fun SettingsFrame(
     body: @Composable (PaddingValues) -> Unit,
 ) {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // The root has no back arrow and so no bar row: its title stands right under the status bar (like the dummy).
+    // The root has no back arrow and so no bar row: its title stands right under the status bar.
     val top = if (onBack != null) statusBar + NcTheme.dimens.topBar else statusBar
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottom = if (bottomBarHeight > 0.dp) bottomBarHeight else systemBottom
@@ -146,7 +146,7 @@ internal fun SettingsScrollPage(
 }
 
 /**
- * A settings row (DESIGN 5.11): at least 72 high, the [icon] in a circle of 40 dp (`accent-soft`, icon in the accent),
+ * A settings row (DESIGN 6.13): at least 72 high, the [icon] in a circle of 40 dp (`accent-soft`, icon in the accent),
  * the title (16), the current [value] (14, `label-2`) and a chevron. The whole row is one button for screen readers.
  */
 @Composable
@@ -181,7 +181,7 @@ internal fun NcSettingsRow(
     }
 }
 
-/** The account card of the root (DESIGN 5.11): avatar 48, name 18/600, server 14, chevron; opens the account page. */
+/** The account card of the root (DESIGN 6.13): avatar 48, name 18/600, server 14, chevron; opens the account page. */
 @Composable
 internal fun NcAccountCard(
     initials: String,
@@ -211,7 +211,7 @@ internal fun NcAccountCard(
 }
 
 /**
- * An option field (DESIGN 5.11): the label (14/500, `label-2`) above a wrapping row of choice chips. [text] gives the
+ * An option field (DESIGN 6.13): the label (14/500, `label-2`) above a wrapping row of choice chips. [text] gives the
  * chip text of an option. The chips are one radio group for screen readers (each chip is a radio button).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -234,7 +234,7 @@ internal fun <T> ChipField(
     }
 }
 
-/** A group of key and value rows (DESIGN 5.11); each row is one element for screen readers. */
+/** A group of key and value rows (DESIGN 6.13); each row is one element for screen readers. */
 @Composable
 internal fun KeyValueGroup(rows: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     NcGroup(modifier.padding(top = 16.dp)) {
@@ -245,7 +245,7 @@ internal fun KeyValueGroup(rows: List<Pair<String, String>>, modifier: Modifier 
     }
 }
 
-/** A full width button with the 16 dp margin of the "wide button" rows of DESIGN 5.11. */
+/** A full width button with the 16 dp margin of the "wide button" rows of DESIGN 6.13. */
 @Composable
 internal fun WideButton(
     text: String,

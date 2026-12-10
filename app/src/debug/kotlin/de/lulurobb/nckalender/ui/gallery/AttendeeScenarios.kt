@@ -45,7 +45,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * The scenarios of attendees and invitations (S2-6, TN-01 to TN-04, DESIGN 6.8, 6.9): the form with attendees and the search dialog
+ * The scenarios of attendees and invitations (S2-6, TN-01 to TN-04, DESIGN 6.9, 6.8): the form with attendees and the search dialog
  * (hits, typed mail address, offline), the detail with the answers, and an invitation in each answer state (open, accepted, maybe,
  * declined, series, imported and therefore read-only). Invented people with example.org addresses only.
  * Ids: `adb shell am start -n de.lulurobb.nckalender/.ui.gallery.GalleryActivity -e scenario <id>`.

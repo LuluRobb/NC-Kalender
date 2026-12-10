@@ -42,7 +42,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
  * @param dark light or dark, from the setting via [isDarkTheme]
  * @param accentTones the system accent, null = default blue
  * @param barMaterial [BarMaterial.Opaque] switches all bars, the drawer and the sheets to the opaque fallback
- * @param reducedMotion true when the system animation scale is 0: screens and dialogs only fade (DESIGN 8); by default
+ * @param reducedMotion true when the system animation scale is 0: screens and dialogs only fade (DESIGN 4.5); by default
  *   read from the system and kept up to date
  */
 @Composable

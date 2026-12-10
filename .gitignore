@@ -10,8 +10,6 @@ local.properties
 keystore.properties
 # Built packages.
 *.apk
-# Output of the click dummy test harness, emptied on every run.
-klickdummy/test/out/
 # Lock directory of tools/gradle-locked.sh (one Gradle run at a time).
 .gradle-lock/
 # Leftover of a removed stale lock (tools/gradle-locked.sh).

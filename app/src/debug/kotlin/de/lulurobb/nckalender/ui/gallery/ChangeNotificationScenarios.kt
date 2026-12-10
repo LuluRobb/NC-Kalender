@@ -96,7 +96,7 @@ private fun NotifyHost(prepare: FakeAppPlatform.() -> Unit = {}, start: AppContr
     }
 }
 
-/** The notification texts as the system would show them (DESIGN 5.14, 6.12), made by the real formatter of `:platform`. */
+/** The notification texts as the system would show them (DESIGN 9.3), made by the real formatter of `:platform`. */
 @Composable
 private fun TextsPreview() {
     val context = LocalContext.current

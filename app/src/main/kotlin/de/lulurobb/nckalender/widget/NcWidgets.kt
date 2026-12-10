@@ -155,7 +155,7 @@ private fun page(delta: Int): Action = actionRunCallback<MonthPageCallback>(acti
 @GlanceComposable
 private fun MonthContent(context: Context, model: MonthWidgetModel, colors: WidgetColors) {
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        // Header 44 dp (DESIGN 6.13): title left, the two arrows 40 dp right.
+        // Header 44 dp (DESIGN 9.2): title left, the two arrows 40 dp right.
         Row(modifier = GlanceModifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = model.title,
@@ -239,7 +239,7 @@ private fun Dot(color: ColorProvider) {
 @Composable
 @GlanceComposable
 private fun WeekContent(context: Context, model: WeekWidgetModel, colors: WidgetColors) {
-    // Seven columns (DESIGN 6.13): weekday 11 sp, day number 14 sp (today circled 24 dp), up to three bars 16 dp, then "+N".
+    // Seven columns (DESIGN 9.2): weekday 11 sp, day number 14 sp (today circled 24 dp), up to three bars 16 dp, then "+N".
     Row(modifier = GlanceModifier.fillMaxSize()) {
         model.days.forEach { day ->
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = 1.dp)) {

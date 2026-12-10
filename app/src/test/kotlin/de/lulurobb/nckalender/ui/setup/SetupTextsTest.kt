@@ -96,7 +96,7 @@ class SetupTextsTest {
     }
 
     @Test
-    fun `the texts of the design are in the strings file with their umlauts (DESIGN 5-12)`() {
+    fun `the texts of the design are in the strings file with their umlauts (DESIGN 6-19)`() {
         assertEquals("Mit Nextcloud verbinden", text(R.string.setup_title))
         assertEquals("Serveradresse", text(R.string.setup_field_label))
         assertEquals("Im Browser anmelden", text(R.string.setup_button_login))

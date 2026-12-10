@@ -43,7 +43,7 @@ internal data class PxRect(val left: Float, val top: Float, val right: Float, va
     val height: Float get() = bottom - top
 }
 
-/** The sizes of the month page in dp (DESIGN 5.5) and the pixel rectangles derived from them: pure, tested on the JVM. */
+/** The sizes of the month page in dp (DESIGN 6.5) and the pixel rectangles derived from them: pure, tested on the JVM. */
 internal object MonthMetrics {
     /** The weekday row. */
     const val HEADER_DP = 28f
@@ -92,7 +92,7 @@ internal object MonthMetrics {
     /** The top of the week row [row]. */
     fun rowTop(geometry: MonthGeometry, row: Int): Float = geometry.headerHeight + row * geometry.rowHeight
 
-    /** The rectangle of a bar over the columns [firstColumn]..[lastColumn] of the week row [row], in the bar row [barRow] (DESIGN 5.5). */
+    /** The rectangle of a bar over the columns [firstColumn]..[lastColumn] of the week row [row], in the bar row [barRow] (DESIGN 6.5). */
     fun barRect(geometry: MonthGeometry, density: Float, row: Int, firstColumn: Int, lastColumn: Int, barRow: Int): PxRect {
         val cellW = geometry.cellWidth
         val left = geometry.weekNumberWidth + firstColumn * cellW + BAR_INSET_DP * density
@@ -271,7 +271,7 @@ internal object MonthBarsBuilder {
 }
 
 /**
- * Draws the month page into one canvas (AN-04, DESIGN 5.5, 9.6): the lines, the weekday row, the week numbers, the day
+ * Draws the month page into one canvas (AN-04, DESIGN 6.5, 9.6): the lines, the weekday row, the week numbers, the day
  * numbers with the circles, the bars and the "+N". The labels come from the shared [MonthLabels]; the bars from
  * [MonthBarsBuilder] (passed to [draw], they may arrive later than the page). [draw] only reads what changes on its own (the
  * selected day, the dragged range, today, the clock), so a tap redraws without measuring text again. Bars and "+N" are
@@ -392,7 +392,7 @@ internal class MonthPainter(
     }
 
     private companion object {
-        /** Bars in the days of other months are shown at 50 % (DESIGN 5.5): half of the page colour is laid over them. */
+        /** Bars in the days of other months are shown at 50 % (DESIGN 6.5): half of the page colour is laid over them. */
         const val OTHER_MONTH_BAR_FADE = 0.5f
     }
 }
