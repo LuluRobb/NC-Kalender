@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Master for app/src/dev/res/drawable/ic_launcher_foreground.xml (same path data). Design: docs/DESIGN.md 9.4. -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="30" y1="32" x2="78" y2="80"><stop offset="0" stop-color="#43B45E"/><stop offset="1" stop-color="#1D6B31"/></linearGradient>
+  </defs>
+  <path fill="#00264D" fill-opacity="0.12" d="M40,34H68A10,10 0 0 1 78,44V67L63,82H40A10,10 0 0 1 30,72V44A10,10 0 0 1 40,34Z"/>
+  <path fill="url(#g1)" d="M40,32H68A10,10 0 0 1 78,42V65L63,80H40A10,10 0 0 1 30,70V42A10,10 0 0 1 40,32Z"/>
+  <path fill="#FFFFFF" fill-opacity="0.42" d="M39.1,46.5H42.9A2.6,2.6 0 0 1 45.5,49.1V52.9A2.6,2.6 0 0 1 42.9,55.5H39.1A2.6,2.6 0 0 1 36.5,52.9V49.1A2.6,2.6 0 0 1 39.1,46.5ZM52.1,46.5H55.9A2.6,2.6 0 0 1 58.5,49.1V52.9A2.6,2.6 0 0 1 55.9,55.5H52.1A2.6,2.6 0 0 1 49.5,52.9V49.1A2.6,2.6 0 0 1 52.1,46.5ZM65.1,46.5H68.9A2.6,2.6 0 0 1 71.5,49.1V52.9A2.6,2.6 0 0 1 68.9,55.5H65.1A2.6,2.6 0 0 1 62.5,52.9V49.1A2.6,2.6 0 0 1 65.1,46.5ZM39.1,59.5H42.9A2.6,2.6 0 0 1 45.5,62.1V65.9A2.6,2.6 0 0 1 42.9,68.5H39.1A2.6,2.6 0 0 1 36.5,65.9V62.1A2.6,2.6 0 0 1 39.1,59.5ZM52.1,59.5H55.9A2.6,2.6 0 0 1 58.5,62.1V65.9A2.6,2.6 0 0 1 55.9,68.5H52.1A2.6,2.6 0 0 1 49.5,65.9V62.1A2.6,2.6 0 0 1 52.1,59.5Z"/>
+  <path fill="#A8E2B5" d="M78,65L63,80V70A5,5 0 0 1 68,65Z"/>
+  <path fill="#124A22" d="M41,30A3,3 0 0 1 47,30V36A3,3 0 0 1 41,36ZM61,30A3,3 0 0 1 67,30V36A3,3 0 0 1 61,36Z"/>
+  <path fill="#FFFFFF" d="M28.5,70A10.5,10.5 0 1 1 49.5,70A10.5,10.5 0 1 1 28.5,70Z"/>
+  <path fill="#1B2A33" d="M30.5,70A8.5,8.5 0 1 1 47.5,70A8.5,8.5 0 1 1 30.5,70Z"/>
+  <path fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M37,66.9L34,70L37,73.1M41,66.9L44,70L41,73.1"/>
+</svg>

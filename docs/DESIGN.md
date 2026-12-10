@@ -4,7 +4,7 @@ Stand: 10.12.2026. Dieses Dokument beschreibt die App, wie sie gebaut ist. Es is
 
 Anforderungen stehen in `ANFORDERUNGEN.md` (Kennungen wie AN-05, GE-03, TE-01), die Architektur in `docs/architektur.md`. Maße sind in dp, Schriftgrößen in sp. Namen von Farben und Maßen sind die Namen im Code (`NcColors`, `NcDimens`, `NcTypography`, `NcShapes`, `NcMotion`). Sichtbare Texte sind die deutschen Texte aus `res/values/strings*.xml`. Englisch liegt in `res/values-en` und folgt der Gerätesprache (DA-04).
 
-Inhalt: 1 Grundsätze, 2 Farben und Tokens, 3 Typografie, 4 Maße und Abstände, 5 Komponenten, 6 Bildschirme, 7 Gesten und Bedienung, 8 Meldungen, 9 Widgets und Benachrichtigungen, 10 Barrierefreiheit, 11 Bekannte Abweichungen und offene Punkte.
+Inhalt: 1 Grundsätze, 2 Farben und Tokens, 3 Typografie, 4 Maße und Abstände, 5 Komponenten, 6 Bildschirme, 7 Gesten und Bedienung, 8 Meldungen, 9 Widgets, Benachrichtigungen und App-Icon, 10 Barrierefreiheit, 11 Bekannte Abweichungen und offene Punkte.
 
 ---
 
@@ -531,7 +531,7 @@ Es gibt keinen senkrechten Bildlauf, kein Pinch und keine Auswahl, die eine Ber�
 
 ---
 
-## 9. Widgets und Benachrichtigungen
+## 9. Widgets, Benachrichtigungen und App-Icon
 
 ### 9.1 Gemeinsames
 
@@ -550,6 +550,18 @@ Android zeichnet sie selbst. Kleines Symbol der App, Kategorie Termin.
 - **Erinnerung** (ER-03, Kanal "Erinnerungen", hohe Wichtigkeit): Titel ist der Termintitel ("(Ohne Titel)"), Text die Zeitzeile ("Heute, 14:00 - 15:00", "Morgen, ...", sonst "Mi., 9. Dez., ...", ganztägig "..., ganztägig"). Mit Ort steht er in der ausgeklappten Ansicht. Auf dem Sperrbildschirm erscheint nur "Termin-Erinnerung". Zu viele auf einmal fasst "n weitere Erinnerungen" zusammen. Tippen öffnet das Detail.
 - **Änderung in einem geteilten Kalender** (ER-08, Kanal "Änderungen in geteilten Kalendern", opt-in je Kalender): Titel "Neuer Termin", "Termin geändert" oder "Termin gelöscht", Text "<Name> hat „<Titel>“ angelegt" (bzw. geändert, gelöscht; ohne Namen "„<Titel>“ wurde angelegt"), mit Zeit nach " · ". Gruppiert je Kalender, ab mehreren eine Zusammenfassung "n Änderungen in <Kalender>". Tippen öffnet das Detail, bei "gelöscht" die Tagesansicht des Tages.
 - **Update bereit** (Kanal "Updates"): "Update bereit" - "Zum Installieren tippen".
+
+### 9.4 App-Icon
+
+Adaptives Icon (`mipmap-anydpi/ic_launcher.xml` und `ic_launcher_round.xml`, beide gleich) aus drei Vector-Drawables auf 108 x 108 (`res/drawable/ic_launcher_background`, `_foreground`, `_monochrome`). Eigene Zeichnung, kein Nextcloud-Logo (ANFORDERUNGEN 1).
+
+- **Hintergrund:** helle Kachel, Verlauf diagonal von `#FFFFFF` (oben links) nach `#DDEBF7` (unten rechts).
+- **Vordergrund:** ein blaues Kalenderblatt 48 x 48 (ab 30 / 32, Radius 10) mit Verlauf `#2AA2E8` nach `#0661A6` und einem flachen Schatten 2 darunter (`#00264D` zu 12 %). Oben zwei Ringe 6 x 12 in `#0A3D66`. Auf dem Blatt ein Raster aus fünf gleichen Tagen (9 x 9, Radius 2,6, Weiß zu 42 %), drei oben und zwei unten. Den Platz des sechsten Tages nimmt die umgeschlagene Ecke unten rechts ein (15, Rückseite `#9ED6F8`). Kein Tag ist hervorgehoben, kein Datum: ein Launcher-Icon kann den Tag nicht zeigen.
+- **Monochrom** (Themed Icons ab Android 13): dieselbe Form in einer Farbe, auf 0,84 verkleinert, die Tage ausgeschnitten, Ringe und Ecke durch eine Fuge von etwa 2 abgesetzt.
+- **Sicherheitszone:** Alles liegt im Kreis von 66 der Sicherheitszone, das Icon funktioniert unter Kreis-, Squircle- und abgerundeter Maske und bei 48 auf hellen und dunklen Hintergründen.
+- **Dev-Variante** (Build-Typ `dev`, `app/src/dev/res/drawable` überschreibt die drei Ebenen): Blatt grün (`#43B45E` nach `#1D6B31`, Ecke `#A8E2B5`, Ringe `#124A22`), Kachel Weiß nach `#DDF0E1`, dazu unten links ein Abzeichen (Kreis 8,5 in `#1B2A33` mit weißem "</>", weißer Rand 2). Im monochromen Icon ist das Abzeichen mit einer Fuge ausgeschnitten, so dass sich die Dev-App auch bei Themed Icons unterscheidet. Release und Debug haben kein Abzeichen.
+- **Vorlagen:** `design/logo/launcher-*.svg` (Release) und `launcher-dev-*.svg` (Dev). Sie haben dieselben Pfaddaten wie die Vector-Drawables (nur Pfade mit Bögen, lineare Verläufe, gerade-ungerade Füllung, im Dev-Monochrom ein Clip-Pfad). Bei einer Änderung werden Vorlage und Drawable zusammen angepasst.
+- Das kleine Symbol der Benachrichtigungen (`platform_ic_notification`, 9.3) ist ein eigenes, einfaches Kalendersymbol und gehört nicht zu diesem Icon.
 
 ---
 

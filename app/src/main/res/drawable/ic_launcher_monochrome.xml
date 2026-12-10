@@ -1,17 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Monochrome layer for themed icons (Android 13+): the same glyph, the system tints it. -->
+<!-- Themed icon (Android 13+): page silhouette, days cut out, scaled 0.84 around the centre (DESIGN 9.4). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <!-- Calendar page: frame and header band, window cut out (even-odd), six date squares inside the window. -->
-  <path
-      android:fillColor="@android:color/white"
-      android:fillType="evenOdd"
-      android:pathData="M35,34H73A5,5 0 0 1 78,39V75A5,5 0 0 1 73,80H35A5,5 0 0 1 30,75V39A5,5 0 0 1 35,34ZM34,46H74V76H34ZM40,52H46V58H40ZM51,52H57V58H51ZM62,52H68V58H62ZM40,63H46V69H40ZM51,63H57V69H51ZM62,63H68V69H62Z" />
-  <!-- Two binder rings on top of the page. -->
-  <path
-      android:fillColor="@android:color/white"
-      android:pathData="M42,30A2,2 0 0 1 46,30V38A2,2 0 0 1 42,38ZM62,30A2,2 0 0 1 66,30V38A2,2 0 0 1 62,38Z" />
+    <group android:scaleX="0.84" android:scaleY="0.84" android:pivotX="54" android:pivotY="54">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M30,42A10,10 0 0 1 39,32.05V35A5,5 0 0 0 49,35V32H59V35A5,5 0 0 0 69,35V32.05A10,10 0 0 1 78,42V62.8H68A7.2,7.2 0 0 0 60.8,70V80H40A10,10 0 0 1 30,70ZM39.1,46.5H42.9A2.6,2.6 0 0 1 45.5,49.1V52.9A2.6,2.6 0 0 1 42.9,55.5H39.1A2.6,2.6 0 0 1 36.5,52.9V49.1A2.6,2.6 0 0 1 39.1,46.5ZM52.1,46.5H55.9A2.6,2.6 0 0 1 58.5,49.1V52.9A2.6,2.6 0 0 1 55.9,55.5H52.1A2.6,2.6 0 0 1 49.5,52.9V49.1A2.6,2.6 0 0 1 52.1,46.5ZM65.1,46.5H68.9A2.6,2.6 0 0 1 71.5,49.1V52.9A2.6,2.6 0 0 1 68.9,55.5H65.1A2.6,2.6 0 0 1 62.5,52.9V49.1A2.6,2.6 0 0 1 65.1,46.5ZM39.1,59.5H42.9A2.6,2.6 0 0 1 45.5,62.1V65.9A2.6,2.6 0 0 1 42.9,68.5H39.1A2.6,2.6 0 0 1 36.5,65.9V62.1A2.6,2.6 0 0 1 39.1,59.5ZM52.1,59.5H55.9A2.6,2.6 0 0 1 58.5,62.1V65.9A2.6,2.6 0 0 1 55.9,68.5H52.1A2.6,2.6 0 0 1 49.5,65.9V62.1A2.6,2.6 0 0 1 52.1,59.5ZM41,30A3,3 0 0 1 47,30V35A3,3 0 0 1 41,35ZM61,30A3,3 0 0 1 67,30V35A3,3 0 0 1 61,35ZM78,65L63,80V70A5,5 0 0 1 68,65Z"
+            android:fillType="evenOdd" />
+    </group>
 </vector>

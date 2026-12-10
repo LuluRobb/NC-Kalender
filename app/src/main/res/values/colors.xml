@@ -2,7 +2,4 @@
 <resources>
     <!-- Same value as the light app background (token bg, DESIGN 2.1). -->
     <color name="nck_window_background">#FFFFFFFF</color>
-
-    <!-- Launcher icon: flat accent fill (token accentFill, DESIGN 2.2) behind a white calendar glyph. -->
-    <color name="ic_launcher_fill">#FF0878BA</color>
 </resources>

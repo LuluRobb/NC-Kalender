@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Master for app/src/dev/res/drawable/ic_launcher_background.xml (same path data). Design: docs/DESIGN.md 9.4. -->
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="18" y1="18" x2="90" y2="90"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DDF0E1"/></linearGradient>
+  </defs>
+  <path fill="url(#g1)" d="M0,0H108V108H0Z"/>
+</svg>

@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Own neutral calendar glyph (no third-party logo), centered in the 108dp adaptive canvas.
-     Bounds x 30..78, y 28..80 stay inside the safe zone (21..87). -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Launcher icon foreground: blue page with two rings, five day squares and the turned corner as the sixth day (DESIGN 9.4). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <!-- Calendar page: frame and header band, window cut out (even-odd), six date squares inside the window. -->
-  <path
-      android:fillColor="@android:color/white"
-      android:fillType="evenOdd"
-      android:pathData="M35,34H73A5,5 0 0 1 78,39V75A5,5 0 0 1 73,80H35A5,5 0 0 1 30,75V39A5,5 0 0 1 35,34ZM34,46H74V76H34ZM40,52H46V58H40ZM51,52H57V58H51ZM62,52H68V58H62ZM40,63H46V69H40ZM51,63H57V69H51ZM62,63H68V69H62Z" />
-  <!-- Two binder rings on top of the page. -->
-  <path
-      android:fillColor="@android:color/white"
-      android:pathData="M42,30A2,2 0 0 1 46,30V38A2,2 0 0 1 42,38ZM62,30A2,2 0 0 1 66,30V38A2,2 0 0 1 62,38Z" />
+    <path
+        android:fillColor="#00264D"
+        android:pathData="M40,34H68A10,10 0 0 1 78,44V67L63,82H40A10,10 0 0 1 30,72V44A10,10 0 0 1 40,34Z"
+        android:fillAlpha="0.12" />
+    <path
+        android:pathData="M40,32H68A10,10 0 0 1 78,42V65L63,80H40A10,10 0 0 1 30,70V42A10,10 0 0 1 40,32Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="30" android:startY="32" android:endX="78" android:endY="80" android:startColor="#2AA2E8" android:endColor="#0661A6" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.1,46.5H42.9A2.6,2.6 0 0 1 45.5,49.1V52.9A2.6,2.6 0 0 1 42.9,55.5H39.1A2.6,2.6 0 0 1 36.5,52.9V49.1A2.6,2.6 0 0 1 39.1,46.5ZM52.1,46.5H55.9A2.6,2.6 0 0 1 58.5,49.1V52.9A2.6,2.6 0 0 1 55.9,55.5H52.1A2.6,2.6 0 0 1 49.5,52.9V49.1A2.6,2.6 0 0 1 52.1,46.5ZM65.1,46.5H68.9A2.6,2.6 0 0 1 71.5,49.1V52.9A2.6,2.6 0 0 1 68.9,55.5H65.1A2.6,2.6 0 0 1 62.5,52.9V49.1A2.6,2.6 0 0 1 65.1,46.5ZM39.1,59.5H42.9A2.6,2.6 0 0 1 45.5,62.1V65.9A2.6,2.6 0 0 1 42.9,68.5H39.1A2.6,2.6 0 0 1 36.5,65.9V62.1A2.6,2.6 0 0 1 39.1,59.5ZM52.1,59.5H55.9A2.6,2.6 0 0 1 58.5,62.1V65.9A2.6,2.6 0 0 1 55.9,68.5H52.1A2.6,2.6 0 0 1 49.5,65.9V62.1A2.6,2.6 0 0 1 52.1,59.5Z"
+        android:fillAlpha="0.42" />
+    <path
+        android:fillColor="#9ED6F8"
+        android:pathData="M78,65L63,80V70A5,5 0 0 1 68,65Z" />
+    <path
+        android:fillColor="#0A3D66"
+        android:pathData="M41,30A3,3 0 0 1 47,30V36A3,3 0 0 1 41,36ZM61,30A3,3 0 0 1 67,30V36A3,3 0 0 1 61,36Z" />
 </vector>

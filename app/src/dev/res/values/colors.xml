@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Dev build type only: green instead of the Nextcloud blue, so the launcher icon differs at a
-     glance from the release app. -->
-<resources>
-    <color name="ic_launcher_fill">#FF2E7D32</color>
-</resources>
