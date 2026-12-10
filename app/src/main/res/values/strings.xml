@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All user-visible texts of NC Kalender. German only (DA-03), informal address. -->
+<resources>
+    <string name="app_name">NC Kalender</string>
+
+    <!-- Navigation bar (AN-16) -->
+    <string name="nav_calendar">Kalender</string>
+    <string name="nav_search">Suche</string>
+    <string name="nav_settings">Einstellungen</string>
+
+    <!-- Top bar of the main view (AN-01, AN-17) -->
+    <string name="view_work_week">Arbeitswoche</string>
+    <string name="view_week">Woche</string>
+    <string name="view_month">Monat</string>
+    <string name="action_today">Heute</string>
+    <string name="week_number_short">KW %1$d</string>
+
+    <!-- Descriptions of icons without text -->
+    <string name="cd_menu">Menü</string>
+    <string name="cd_back">Zurück</string>
+    <string name="cd_close">Schließen</string>
+    <string name="cd_add">Termin anlegen</string>
+    <string name="cd_edit">Bearbeiten</string>
+    <string name="drawer_pane_title">Kalender und Konto</string>
+
+    <!-- Sync hint of the main view (SY-09) -->
+    <string name="sync_hint_auth">Anmeldung abgelehnt - hier tippen zum Anmelden</string>
+    <string name="sync_hint_conflict">Konflikt - hier tippen zum Lösen</string>
+    <string name="sync_hint_offline">Offline</string>
+    <plurals name="sync_hint_offline_pending">
+        <item quantity="one">Offline - %d Änderung wartet</item>
+        <item quantity="other">Offline - %d Änderungen warten</item>
+    </plurals>
+    <plurals name="sync_hint_waiting">
+        <item quantity="one">%d Änderung wartet</item>
+        <item quantity="other">%d Änderungen warten</item>
+    </plurals>
+
+    <!-- Snackbar messages (UiMessage) -->
+    <string name="msg_undo_action">Rückgängig</string>
+    <string name="msg_event_changed">Termin geändert</string>
+    <string name="msg_event_deleted">Termin gelöscht</string>
+    <string name="msg_event_created">Termin gespeichert</string>
+    <string name="msg_event_created_hidden">Gespeichert, aber der Kalender ist ausgeblendet</string>
+    <string name="msg_undo_done">Änderung zurückgenommen</string>
+    <string name="msg_rejected_read_only">Dieser Kalender ist nur lesbar.</string>
+    <string name="msg_rejected_not_found">Der Termin wurde nicht gefunden.</string>
+    <string name="msg_rejected_end_before_start">Das Ende liegt vor dem Beginn.</string>
+    <string name="msg_rejected_scope">Das lässt sich für diesen Umfang nicht ändern.</string>
+    <plurals name="msg_imported_created">
+        <item quantity="one">%d Termin importiert</item>
+        <item quantity="other">%d Termine importiert</item>
+    </plurals>
+    <plurals name="msg_imported_updated">
+        <item quantity="one">%d Termin aktualisiert</item>
+        <item quantity="other">%d Termine aktualisiert</item>
+    </plurals>
+    <plurals name="msg_imported_older_skipped">
+        <item quantity="one">%d ältere Version übersprungen</item>
+        <item quantity="other">%d ältere Versionen übersprungen</item>
+    </plurals>
+    <string name="msg_notice_calendar_gone">Den Kalender \"%1$s\" gibt es auf dem Server nicht mehr.</string>
+    <plurals name="msg_notice_write_revoked">
+        <item quantity="one">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderung wurde verworfen.</item>
+        <item quantity="other">In \"%1$s\" darfst du nicht mehr schreiben. %2$d Änderungen wurden verworfen.</item>
+    </plurals>
+    <string name="msg_notice_rejected">Der Server hat \"%1$s\" abgelehnt. Die Änderung wurde nicht hochgeladen.</string>
+    <string name="msg_import_nothing">Nichts importiert.</string>
+    <string name="msg_undo_failed">Das Zurücknehmen hat nicht geklappt.</string>
+    <string name="msg_synced">Synchronisiert</string>
+    <string name="msg_server_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
+
+    <!-- Dialog "Änderungen verwerfen?" (AN-18) -->
+    <string name="dialog_discard_title">Änderungen verwerfen?</string>
+    <string name="dialog_discard_text">Der Termin wurde noch nicht gespeichert.</string>
+    <string name="dialog_discard_keep">Weiter bearbeiten</string>
+    <string name="dialog_discard_confirm">Verwerfen</string>
+</resources>

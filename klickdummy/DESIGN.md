@@ -1,6 +1,6 @@
 # NC Kalender - Designkonzept (Klickdummy)
 
-Stand: 08.12.2026, Fassung 4. **Dieses Dokument ist die einzige gültige Designvorgabe.** Es ersetzt die früheren Fassungen von `DESIGN.md` sowie `DESIGN-REFERENZ.md` und `DESIGN-LAYOUT.md`. Diese beiden Dateien bleiben nur zur Nachvollziehbarkeit liegen und gelten nicht mehr.
+Stand: 08.12.2026, Fassung 4, mit Nachträgen vom 09.12.2026 aus der Rückmeldung zur App in 12.5 (Rückmeldung beim Drücken, Zeile der Seitenleiste, Kalender-Einstellungen, weniger Text; **der HTML-Klickdummy ist dafür nicht nachgezogen**, in diesen Punkten gilt dieses Dokument vor dem Dummy). **Dieses Dokument ist die einzige gültige Designvorgabe.** Es ersetzt die früheren Fassungen von `DESIGN.md` sowie `DESIGN-REFERENZ.md` und `DESIGN-LAYOUT.md`. Diese beiden Dateien bleiben nur zur Nachvollziehbarkeit liegen und gelten nicht mehr.
 
 Grundlage: `ANFORDERUNGEN.md`, die Vorlage-App "Nextcloud Calendar" von Soluce Technologies (GPL-3.0, nur Anordnung und Eindruck als Vorbild, kein Code, keine Icons, keine Bilder), der Samsung-Kalender für die Termin-Gesten und die Entscheidungen des Projektinhabers vom 08.12.2026.
 
@@ -19,7 +19,7 @@ Leitsätze:
 1. **Termine sind das Farbigste.** Voll gefärbt, Schrift automatisch weiß oder dunkel. Alles andere neutral, ein blauer Akzent (bzw. aus dem Hintergrundbild).
 2. **Angedockt statt schwebend.** Leisten reichen von Rand zu Rand. Nichts schwebt als Kapsel oder Kreis über dem Inhalt außer dem Plus-Button.
 3. **Transparenz nur auf Leisten und schiebenden Flächen,** unter denen Inhalt durchläuft (obere Leiste, Navigationsleiste, Fußleiste, Seitenleiste, Bottom Sheets). Nicht auf Raster, Terminen, Listen, Feldern.
-4. **Android-Rückmeldung:** gedrückte Elemente bekommen eine kurze graue Zustandsfläche (State Layer), kein Wellen-Effekt, kein Schrumpfen.
+4. **Android-Rückmeldung:** Material-Ripple auf allen anklickbaren Elementen (12.5): Gedrückt-Anteil 10 % (hell) bzw. 12 % (dunkel) der Inhaltsfarbe, auf gefüllten Flächen (gefüllter Button, Plus-Button, gewählter Chip, Aktion der Snackbar) 24 %. Runde Elemente (Icon-Buttons, Farbkreise, Wochentagskreise, Schalter-Knopf, Zähler-Knöpfe) haben einen runden, ungebundenen Ripple. Der Fokus zeigt sich am Fokusring, nicht am Ripple. Kein Schrumpfen.
 5. **Ein Raster:** 4er-Abstände, feste Schriftstufen, feste Radien.
 6. **Hell und Dunkel gleichwertig,** Text mindestens WCAG AA.
 
@@ -58,7 +58,7 @@ Alle Werte als CSS-Variablen im Block in Abschnitt 10.
 | `--sep` | `#E4E4EA` | `#2A2A2D` | Trennlinien |
 | `--grid` / `--grid-half` | `#ECECF0` / `#F4F4F7` | `#222224` / `#1A1A1C` | Stunden- und Halbstundenlinien |
 | `--fill`, `--fill-2`, `--fill-3` | Grau 20 / 12 / 7 % | Grau 36 / 24 / 14 % | Flächen für Pillen, gedrückt, Hinweise |
-| `--press` | `rgba(27,27,31,.10)` | `rgba(255,255,255,.12)` | Zustandsfläche beim Drücken |
+| `--press` | `rgba(27,27,31,.10)` | `rgba(255,255,255,.12)` | Gedrückt-Anteil (Ripple 10 % hell bzw. 12 % dunkel der Inhaltsfarbe, 12.5) |
 | `--accent` | `#0878BA` | `#29AEF7` | Akzent für Text, Linien, Symbole |
 | `--accent-fill` | `#0878BA` | `#0878BA` | gefüllte Flächen mit weißer Schrift |
 | `--accent-soft` | Akzent 14 % | Akzent 22 % | ausgewähltes Segment, Navigations-Indikator, gewählte Chips, Zellentönung beim Ziehen im Monat (`.mc.hl`) |
@@ -114,7 +114,7 @@ backdrop-filter: blur(20px) saturate(160%);
 - **Untere Navigationsleiste:** volle Breite, 72 hoch, `--bar` mit Unschärfe, 1 px `--sep` oben, darunter die Gestenleiste. Drei gleich breite Ziele: Icon 24 in einem Indikator 56 x 32 (Radius 16), darunter Beschriftung 12/500. Aktiv: Indikator `--accent-soft`, Icon `--accent`, Text `--label` 600. Inaktiv: Icon und Text `--label-2`.
 - **Plus-Button:** 56 x 56, Radius 16, `--accent-fill`, Plus 24 weiß, `--el3`. Deckend.
 - **Buttons:** gefüllt (`--accent-fill`, weiß), tonal (`--accent-soft`, `--accent`), Rahmen (1 px `--outline`, Schrift `--accent`; zerstörend: Rahmen und Schrift `--danger`), Text (`--accent`). Alle Kapsel, 40 hoch, breit 48, 14/600.
-- **Icon-Buttons:** 48 Trefferfläche, Icon 24 `--label-2`, gedrückt runde Zustandsfläche 40.
+- **Icon-Buttons:** 48 Trefferfläche, Icon 24 `--label-2`, gedrückt runder, ungebundener Ripple (12.5).
 - **Schalter (Android):** 52 x 32. Aus: Spur `--fill-2` mit 2 px `--outline`, Knopf 16 `--outline`. An: Spur `--accent-fill`, Knopf 24 weiß.
 - **Radio:** Ring 20, 2 px `--label-2`; gewählt Ring `--accent` mit Punkt 10.
 - **Chips:** 32 hoch, Radius 8, 14/500. Auswahl-Chip aus: 1 px `--outline`; an: `--accent-soft`, Schrift `--accent`, Häkchen 18 davor. Kalender-Chip an: Kalenderfarbe mit `--ink`. Eingabe-Chip (Erinnerung, Teilnehmer): Rahmen, x rechts.
@@ -125,8 +125,8 @@ backdrop-filter: blur(20px) saturate(160%);
 - **Bottom Sheet:** volle Breite, oben Radius 28, durchscheinend `--bar` mit Unschärfe, Griff 32 x 4 `--outline` mittig 22 hoch, Inhalt 16 seitlich, Zeilen 56. Schließen durch Ziehen am Griff (DA-05).
 - **Menü (drei Punkte):** Radius 12, deckend `--glass-solid`, `--el1`, mindestens 200 breit, 8 oben und unten, Zeilen 48, Icon 24 und Text 16.
 - **Snackbar:** `--inverse`, Schrift `--on-inverse` 14, Radius 4, 48 hoch, 16 seitlich, Aktion ("Rückgängig") 14/600 `--inverse-accent` rechts. 12 über Navigationsleiste bzw. Plus-Button. Ist die Seitenleiste oder ein Sheet offen, steht sie 16 über dem unteren Rand (Klasse `lo`), und Seitenleiste bzw. Sheet haben unten 80 Innenabstand, damit ihre letzten Einträge über die Snackbar gescrollt werden können. Deckend.
-- **Tooltip** ("Tippen zum Anlegen"): `--inverse`, 12/500, Radius 4, 4 x 8 Innenabstand.
-- **Zustandsfläche beim Drücken:** `background-image: linear-gradient(var(--press), var(--press))` auf dem gedrückten Element, 100 ms.
+- **Tooltip** ("Tippen zum Anlegen"): in der App entfernt (12.5). Der Dummy zeigt ihn noch; Stil: `--inverse`, 12/500, Radius 4, 4 x 8 Innenabstand.
+- **Rückmeldung beim Drücken (Ripple):** In der App Material-Ripple mit 10 % (hell) bzw. 12 % (dunkel) der Inhaltsfarbe, auf gefüllten Flächen 24 % (12.5). Der HTML-Dummy zeigt dafür nur die graue Fläche `background-image: linear-gradient(var(--press), var(--press))`, 100 ms; sie ist die Annäherung im Dummy, nicht die Vorgabe für die App.
 
 ## 5. Layout je Bildschirm
 
@@ -163,7 +163,7 @@ Vollbild-Liste der Termine eines Tages (Agenda, wie im Samsung-Kalender), ohne Z
 
 - **Kopf** `.ag-head`: 56 hoch, 4 Innenabstand links, 16 rechts, 1 px `--sep` unten. Ganz links der Icon-Button mit Zurück-Pfeil (`ibtn dback`, Button von 4 bis 52, Icon 24 in `--label`, dadurch 16 vom Rand wie die Zurück-Pfeile der Unterbildschirme und das Menü-Icon der Hauptleiste), dann der Kreis 36 mit der Tageszahl von 56 bis 92 (`.dd`, Außenabstand 0 8px 0 4px, 18/400; an Tagen, die nicht heute sind, getönt: Fläche `--day-circle`, Ziffern `--day-ink`; heute `--accent-fill` mit `--on-accent`), daneben ab x = 100 Wochentag 16/500 (`.dn`, `--label`, heute `--accent`) und Datum "9. Dezember" 14 `--label-2` (`.dt`), beide einzeilig mit "...". Der Kopf hat keinen `gap`, die Abstände stehen in den Außenabständen. Der Text beginnt damit an derselben linken Kante (x = 100) wie die Titel der Zeilen. Der Pfeil wirkt wie Zurück in der Tagesansicht (AN-05): zurück zur Monatsansicht mit dem Monat des gerade gezeigten Tages und diesem Tag ausgewählt, auch nach Wischen auf einen anderen Tag.
 - **Liste** `.ag-scroll`: senkrecht scrollbar, 8 Innenabstand oben, 160 unten (5.2).
-- **Zeile** `.ag-row`: mindestens 56 hoch, 16 seitlich, 8 oben und unten, 12 Abstand zwischen den Teilen. Neutral, ohne Füllung in der Kalenderfarbe (wie die Suchtreffer 5.13 und die Tagesliste des Samsung-Kalenders). Zustandsfläche beim Drücken (4), mit Maus leichte Hover-Fläche. Von links nach rechts:
+- **Zeile** `.ag-row`: mindestens 56 hoch, 16 seitlich, 8 oben und unten, 12 Abstand zwischen den Teilen. Neutral, ohne Füllung in der Kalenderfarbe (wie die Suchtreffer 5.13 und die Tagesliste des Samsung-Kalenders). Ripple beim Drücken (4, 12.5), mit Maus leichte Hover-Fläche. Von links nach rechts:
   - Zeitspalte `.ag-time`, 56 breit, tabellarische Ziffern: Beginn 14/500 `--label` über Ende 12 `--label-2`. Bei ganztägigen Terminen "Ganztägig" 12/500 `--label-2` (`.ag-time.ad`).
   - Farbbalken `.ag-bar`: 4 breit, volle Zeilenhöhe, Radius 2, Kalenderfarbe (`--c`, bzw. eigene Terminfarbe [S2]).
   - `.ag-ev` mit Titel `.ag-t` (16/24, höchstens 2 Zeilen mit "...") und optional der Unterzeile `.ag-s` (14 `--label-2`, eine Zeile mit "...").
@@ -186,9 +186,9 @@ Vollbild-Liste der Termine eines Tages (Agenda, wie im Samsung-Kalender), ohne Z
 
 - Von links, Breite min(320, 86 %), volle Höhe, Radius rechts 16, durchscheinend `--bar` mit Unschärfe, `--el1`. Abdunklung 32 % über allem Übrigen einschließlich Navigationsleiste. Öffnen nur über das Menü-Icon, schließen über Abdunklung, Zurück oder Wischen nach links.
 - Inhalt, ohne Karten, als Android-Liste:
-  1. **Kontokopf** 88: 24 oben, 28 seitlich: Avatar 40 (Initialen, `--accent-soft`, `--accent`), daneben Name 16/600 und Server 14 `--label-2`. Tippen öffnet Einstellungen > Konto. Darunter 1 px `--sep` mit 28 Rand.
-  2. Je Gruppe ("Eigene Kalender", "Geteilt", "Gruppen", "Abonnements" [S2]) eine Überschrift 14/500 `--label-2` (16 oben, 8 unten, 28 seitlich) und Zeilen 56 mit 28 seitlich: Farbpunkt 16 (Tippen: Farbauswahl, KA-03), Name 16 und darunter bei Bedarf "nur lesen" bzw. "Abonnement" 12 `--label-2`, rechts eine Glocke 40 [S2] (nur bei geteilten und Gruppenkalendern, an: `--accent`, aus: durchgestrichen `--label-3`, ER-08) und der Schalter (KA-02). Tippen auf den Namen öffnet die Kalender-Einstellungen [S2] (6.1).
-  3. Hinweis 12 `--label-2` (28 seitlich): "Ausgeblendete Kalender werden weiter abgeglichen. Die Einstellung gilt nur auf diesem Gerät."
+  1. **Kontokopf** 88: 24 oben, 28 seitlich: Avatar 40 (Initialen, `--accent-soft`, `--accent`), daneben Name 16/600 und Server 14 `--label-2`. Tippen öffnet Einstellungen > Konto; Zurück führt von dort direkt zum Kalender (nicht zur Einstellungs-Wurzel, 12.5). Darunter 1 px `--sep` mit 28 Rand.
+  2. Je Gruppe ("Eigene Kalender", "Geteilt", "Gruppen", "Abonnements" [S2]) eine Überschrift 14/500 `--label-2` (16 oben, 8 unten, 28 seitlich) und Zeilen 56 mit 28 seitlich, in dieser Reihenfolge: **[Farbpunkt 16][Name][Stift][Schalter]**. Farbpunkt nur Anzeige (kein Farbblatt mehr, die Farbe wird nur in den Kalender-Einstellungen geändert), Name 16 und darunter bei Bedarf "nur lesen" bzw. "Abonnement" 12 `--label-2`, Stift 40 öffnet die Kalender-Einstellungen [S2] (6.1), auch bei nur lesbaren, geteilten und Abo-Kalendern, Schalter (KA-02). **Tippen auf die Zeile blendet den Kalender ein oder aus.** Die Glocke für Änderungsbenachrichtigungen ist aus der Seitenleiste entfernt (der Schalter steht in den Kalender-Einstellungen, ER-08). TalkBack: ein Schalter-Knoten "<Name> anzeigen, <Hinweis>" und getrennt der Stift.
+  3. (Entfallen am 09.12.2026: der Hinweis "Ausgeblendete Kalender werden weiter abgeglichen ..." steht nicht mehr in der Seitenleiste, 12.5.)
   4. 1 px `--sep`, dann Einträge 56 mit Icon 24 und Text 14/500 (28 seitlich): "Neuer Kalender" [S2], "Abonnement hinzufügen" [S2], ".ics-Datei importieren" (IM-05).
 
 ### 5.7 Gemeinsamer Aufbau der Unterbildschirme
@@ -264,16 +264,17 @@ Android-Benachrichtigung oben (8 unter der Statusleiste, 8 seitlich, Radius 24, 
 
 ### 6.1 Kalender-Einstellungen [S2]
 
-Aus der Seitenleiste (Tippen auf den Kalendernamen). Ansicht-Bildschirm, großer Titel = Kalendername.
+Aus der Seitenleiste (Stift in der Zeile des Kalenders). Ansicht-Bildschirm, großer Titel = Kalendername. Ein kleiner Drehkreis am Ende des Titels zeigt, dass gespeichert wird (kein Sprung im Layout).
 
-- **Eigener Kalender:** Feld "Name" (Speichern beim Verlassen des Feldes, KA-04); "Farbe": Farbkreise 36 in Reihen (KA-03); Gruppe mit Schalter "Anzeigen" (KA-02); Abschnitt "Freigaben" (6.4) mit Zeile "Geteilt mit 2 Personen" und Pfeil; Abschnitt "Öffentlicher Link" [KANN] (6.5); Fußleiste "Kalender löschen" Rahmen-Button rot (KA-05).
-- **Geteilter oder Gruppenkalender:** Name nur als Text, darunter "Geteilt von Anna Muster" bzw. "Gruppe Familie" und "Nur lesen" oder "Lesen und schreiben"; Farbe; Schalter "Anzeigen"; Schalter "Bei Änderungen durch andere benachrichtigen" (ER-08, Standard aus) mit Hinweis 12 "Benachrichtigungen kommen erst nach dem nächsten Abgleich.". Kein Löschen.
-- **Abonnement** [S2]: Name, Farbe, Adresse als Text (14 `--label-2`, umbrechend), Schalter "Anzeigen", Hinweis "Abonnements sind nur lesbar."
-- Ohne Serververbindung zeigen Aktionen, die den Server brauchen (Umbenennen, Löschen, Freigaben, Link), einen Dialog "Keine Verbindung zum Server. Dafür musst du im Heimnetz oder per VPN verbunden sein." (KA-06). Farbe und Anzeigen gehen offline.
+- **Eigener Kalender:** Feld "Name" (Speichern beim Verlassen des Feldes, KA-04); "Farbe": Farbkreise 36 in Reihen (KA-03), danach der Kreis "Eigene Farbe" (Dialog siehe unten); jede Wahl geht an den Server (offline: Dialog aus KA-06, Farbe unverändert); der Abschnitt fehlt bei Kalendern, deren Farbe der Server nicht ändern lässt (Systemkalender); Gruppe mit Schalter "Anzeigen" (KA-02); Abschnitt "Freigaben" (6.4) mit Zeile "Geteilt mit 2 Personen" und Pfeil; Abschnitt "Öffentlicher Link" [KANN] (6.5); Fußleiste "Kalender löschen" Rahmen-Button rot (KA-05).
+- **Geteilter oder Gruppenkalender:** Name nur als Text, darunter "Geteilt von Anna Muster" bzw. "Gruppe Familie" und "Nur lesen" oder "Lesen und schreiben"; Farbe (auch bei nur lesbaren Kalendern, gilt je Nutzer); Schalter "Anzeigen"; Schalter "Bei Änderungen durch andere benachrichtigen" (ER-08, Standard aus) (der Hinweis zum nächsten Sync ist entfallen, 12.5). Kein Löschen.
+- **Abonnement** [S2]: Name, Farbe (änderbar), Adresse als Text (14 `--label-2`, umbrechend), Schalter "Anzeigen", Hinweis "Abonnements sind nur lesbar."
+- **Eigene Farbe:** Nach den 8 Palettenkreisen folgt ein Kreis "Eigene Farbe"; er ist gewählt, wenn die Serverfarbe keine Palettenfarbe ist. Er steht auch in "Neuer Kalender" und "Abonnement hinzufügen". Er öffnet den Dialog "Eigene Farbe" mit einer Vorschau "Termin" (Schriftfarbe automatisch), den Reglern Farbton (0 bis 360), Sättigung und Helligkeit (je 0 bis 100; Fokusring bei Tastaturfokus), einem Hex-Feld #RRGGBB (Fehler erst beim Verlassen des Feldes oder bei "Fertig", solange der Wert ungültig ist; beim Einfügen von #RRGGBBAA bleiben die ersten 6 Ziffern) und den Knöpfen "Abbrechen" und "OK" (OK nur bei gültiger Farbe). Der Dialog rückt über die Tastatur. Sehr helle Farben bekommen an Farbkreisen, am Punkt der Seitenleiste und an der Vorschau eine dünne Kontur (Sehhilfe, kein WCAG-Nachweis).
+- Ohne Serververbindung zeigen Aktionen, die den Server brauchen (Umbenennen, Löschen, Freigaben, Link, Farbe), einen Dialog "Keine Verbindung zum Server. Dafür musst du im Heimnetz oder per VPN verbunden sein." (KA-06). Nur Anzeigen geht offline.
 
 ### 6.2 Neuer Kalender [S2]
 
-Vollbilddialog "Neuer Kalender" mit "Anlegen": Feld "Name", "Farbe" (Farbkreise). Danach Snackbar "Kalender angelegt" und der Kalender erscheint in der Seitenleiste.
+Vollbilddialog "Neuer Kalender" mit "Anlegen": Feld "Name", "Farbe" (Farbkreise und "Eigene Farbe"). Danach Snackbar "Kalender angelegt" und der Kalender erscheint in der Seitenleiste.
 
 ### 6.3 Kalender löschen [S2]
 
@@ -295,7 +296,7 @@ In 6.1 Gruppe "Öffentlicher Link": Schalter "Link aktiv". Ist er an: darunter d
 ### 6.6 Abonnements [S2]
 
 - In der Seitenleiste Abschnitt "Abonnements" mit den in Nextcloud bestehenden Abos (FR-04), Zeilen wie Kalender, Unterzeile "Abonnement".
-- **Hinzufügen** (aus der Seitenleiste): Vollbilddialog "Abonnement hinzufügen" mit "Hinzufügen": Feld "Adresse" (Platzhalter "https://... oder webcal://..."), Feld "Name", "Farbe". Hinweis 12: "Das Abonnement wird in Nextcloud angelegt und ist auch im Webkalender sichtbar." (FR-05).
+- **Hinzufügen** (aus der Seitenleiste): Vollbilddialog "Abonnement hinzufügen" mit "Hinzufügen": Feld "Adresse" (Platzhalter "https://... oder webcal://..."), Feld "Name", "Farbe" (Farbkreise und "Eigene Farbe"). Hinweis 12: "Das Abonnement wird in Nextcloud angelegt und ist auch im Webkalender sichtbar." (FR-05).
 
 ### 6.7 Einstellungs-Hinweis Sprache [S2]
 
@@ -347,7 +348,7 @@ Gilt in Arbeitswoche und Woche. Die Tagesansicht hat keine Termin-Gesten (5.4). 
 - **Auswahl:** Der Block wird angehoben (`--lift-shadow`), bekommt einen Ring 2 px `--bg` plus 1,5 px dunklere Kalenderfarbe und **zwei runde Ziehpunkte oben mittig und unten mittig** (12, weiß, 2 px Rand in Kalenderfarbe, Trefferfläche 44). Ist der Block niedriger als 44, reicht die Trefferfläche der Punkte nur nach außen, damit der Block selbst greifbar bleibt. Balken: Punkte links und rechts mittig.
 - **Ziehen:** oberer Punkt = Beginn, unterer = Ende (mindestens 15 Minuten), Block = verschieben (auch auf andere sichtbare Tage), alles in 15-Minuten-Schritten mit Vibration je Schritt und beim Tageswechsel. Zeiten im Block aktualisieren sich, in der Stundenspalte zeigt eine Zeitpille (`--accent-fill`, 11/600) die gezogene Kante. Automatisches Scrollen in 56 px am oberen Rand bzw. über der Navigationsleiste. Während des Ziehens volle Spaltenbreite.
 - **Während einer Auswahl:** kein Blättern, Scrollen und Pinch gehen.
-- **Neuer Termin:** Entwurf in der Farbe des vorausgewählten Kalenders mit "Neuer Termin", Standarddauer, bleibt nach dem Loslassen markiert. Tooltip "Tippen zum Anlegen" über dem Entwurf, bis der Nutzer einmal das Formular aus einem Entwurf geöffnet hat. Tippen auf den Entwurf öffnet das Formular, Tippen daneben, Zurück oder Ansichtswechsel verwerfen ihn.
+- **Neuer Termin:** Entwurf in der Farbe des vorausgewählten Kalenders mit "Neuer Termin", Standarddauer, bleibt nach dem Loslassen markiert. In der App erscheint kein Tooltip "Tippen zum Anlegen" mehr (12.5); der Dummy zeigt ihn noch. Tippen auf den Entwurf öffnet das Formular, Tippen daneben, Zurück oder Ansichtswechsel verwerfen ihn.
 - **Vorhandener Termin:** Speichern beim Beenden der Auswahl (Tippen daneben, Zurück, anderer Termin, App im Hintergrund). Serien: einmal die Frage WH-05, "Abbrechen" setzt zurück. Danach Snackbar "Termin geändert" mit "Rückgängig". Tippen auf den ausgewählten Termin öffnet die Detailansicht.
 - **Nur lesbar, Einladungen (TN-04):** langes Drücken tut nichts.
 - **Ganztags-Balken:** Auswahl nur in Arbeitswoche und Woche (die Tagesansicht hat keine Gesten, 5.4).
@@ -357,7 +358,7 @@ Gilt in Arbeitswoche und Woche. Die Tagesansicht hat keine Termin-Gesten (5.4). 
 
 | Token | Wert | Für |
 |---|---|---|
-| `--dur-1` | 100 ms | Zustandsfläche, Farbwechsel |
+| `--dur-1` | 100 ms | Ripple und Farbwechsel |
 | `--dur-2` | 200 ms | Bildschirmwechsel, Dialog, Menü, Snackbar |
 | `--dur-3` | 300 ms | Blättern, Sheet, Seitenleiste |
 | `--ease-out` | `cubic-bezier(.2,0,0,1)` | Erscheinen (Android "emphasized decelerate" angenähert) |
@@ -485,7 +486,7 @@ input,textarea{font:inherit;color:inherit}
 .muted{color:var(--label-2)}
 .small{font-size:14px;line-height:20px}
 
-/* Zustandsfläche beim Drücken (kein Ripple, kein Schrumpfen) */
+/* Zustandsfläche beim Drücken: nur im Dummy, die App nutzt Ripple (12.5) */
 #phone button,#tabs .tab{transition:background-color var(--dur-1) ease}
 #phone button:active{background-image:linear-gradient(var(--press),var(--press))}
 @media (hover:hover) and (pointer:fine){#phone button:hover{background-image:linear-gradient(rgba(120,120,128,.06),rgba(120,120,128,.06))}}
@@ -1120,13 +1121,23 @@ Zweite Rückmeldung des Projektinhabers (08.12.2026), drei Änderungen:
 - **Ausgewählter Tag im Monat** ohne Umrandung, Ring, Schatten, Zellentönung und fette Zahl, stattdessen die Zahl in einem getönten Kreis (5.5, 12.2, CSS `.mc.sel .dn`, `.mc.td.sel .dn`). Der Projektinhaber fand die Umrandung "Todes hässlich". Die Wahl des getönten Kreises stammt von Claude und ist vom Projektinhaber am 08.12.2026 bestätigt.
 - **Feinschliff nach einer Design-Durchsicht (08.12.2026):** (1) Kopf der Tagesliste ohne `gap`, Kreis `.dd` mit Außenabstand `0 8px 0 4px` also von 56 bis 92 (vorher ab 60), Wochentag und Datum ab x = 100, an derselben Kante wie die Zeilentitel (5.4). (2) Tageszahl-Kreis an Tagen, die nicht heute sind, getönt (`--day-circle`, `--day-ink`, 18/400), heute unverändert gefüllt. (3) Zwei neue Tokens `--day-circle` und `--day-ink` (3.1) für den ausgewählten Tag im Monat (Gewicht 600, heute ausgewählt bleibt gefüllt mit 500), `--accent-soft` bleibt unverändert, Kontrast der Ziffern 5,29:1 hell und 5,27:1 dunkel. (4) Vergangene Zeilen der Tagesliste blassen nur Titel, Farbbalken und Beginnzeit ab (5.4, CSS `.ag-row.past ...`). (5) Jetzt-Markierung `.ag-now` 16 statt 12 hoch, Zeilenhöhe der Uhrzeit 16 (5.4).
 
+### 12.5 Rückmeldung zur App (09.12.2026)
+
+Der Projektinhaber hat die App angesehen; in diesen Punkten gilt dieser Abschnitt, **der HTML-Klickdummy ist nicht nachgezogen** (er zeigt noch die graue Zustandsfläche, die Glocke, das Farbblatt, die Hinweistexte und den Tooltip).
+
+- **Rückmeldung beim Drücken (Leitsatz 4 geändert):** Statt der grauen Zustandsfläche ohne Wellen gilt das Material-Ripple auf allen anklickbaren Elementen. Gedrückt-Anteil 10 % (hell) bzw. 12 % (dunkel) der Inhaltsfarbe, auf gefüllten Flächen (gefüllter Button, Plus-Button, gewählter Chip, Aktion der Snackbar) 24 %. Runde Elemente (Icon-Buttons, Farbkreise, Wochentagskreise, Schalter-Knopf, Zähler-Knöpfe) bekommen einen runden, ungebundenen Ripple. Der Fokus wird vom Fokusring gezeigt, nicht vom Ripple. Das Ripple ließ sich im Emulator nicht mit einem Screenshot festhalten; es wird auf dem Telefon geprüft.
+- **Zeile der Seitenleiste (5.6, 6.1):** [Farbpunkt][Name][Stift][Schalter]. Tippen auf die Zeile blendet ein oder aus; der Stift öffnet die Kalender-Einstellungen (auch bei nur lesbaren, geteilten und Abo-Kalendern); der Farbpunkt öffnet kein Farbblatt mehr (das Farbblatt ist entfernt, die Farbe ändert man nur in den Kalender-Einstellungen); die Glocke ist aus der Seitenleiste entfernt (Änderungsbenachrichtigungen in den Kalender-Einstellungen). TalkBack: ein Schalter-Knoten "<Name> anzeigen, <Hinweis>" plus getrennt der Stift.
+- **Kalenderfarbe, überholt am 09.12.2026 (zweite Entscheidung):** Der Schalter "Farbe auch auf dem Server ändern" und "Zurücksetzen" aus der ersten Fassung sind entfernt. Die Kalenderfarbe ist **immer die Serverfarbe** (Entscheidung des Projektinhabers vom 09.12.2026): Es gibt keine reine Geräte-Farbe mehr, der Schalter "Farbe auch auf dem Server ändern" und "Zurücksetzen" sind entfernt. Jede Wahl geht an den Server; ist er nicht erreichbar, bleibt die Farbe unverändert und der Dialog aus KA-06 erscheint. Wo der Server die Farbe nicht ändern lässt (Systemkalender wie Geburtstage, also eigene Kalender ohne Schreibrechte), fehlt der Abschnitt "Farbe". Geteilte Kalender (Nutzer- und Gruppenfreigaben, auch nur lesend) und Abonnements können die Farbe ändern; bei Freigaben gilt sie je Nutzer, wie im Webkalender von Nextcloud. Geräte-Farben aus älteren Ständen werden ignoriert. Dazu der Farbwähler: Nach den 8 Palettenkreisen folgt ein Kreis "Eigene Farbe"; er ist gewählt, wenn die Serverfarbe keine Palettenfarbe ist. Er steht auch in "Neuer Kalender" und "Abonnement hinzufügen". Er öffnet den Dialog "Eigene Farbe" mit einer Vorschau "Termin" (Schriftfarbe automatisch), den Reglern Farbton (0 bis 360), Sättigung und Helligkeit (je 0 bis 100; Fokusring bei Tastaturfokus), einem Hex-Feld #RRGGBB (Fehler erst beim Verlassen des Feldes oder bei "Fertig", solange der Wert ungültig ist; beim Einfügen von #RRGGBBAA bleiben die ersten 6 Ziffern) und den Knöpfen "Abbrechen" und "OK" (OK nur bei gültiger Farbe). Der Dialog rückt über die Tastatur. Sehr helle Farben bekommen an Farbkreisen, am Punkt der Seitenleiste und an der Vorschau eine dünne Kontur (Sehhilfe, kein WCAG-Nachweis). Der Farbwähler setzt die Textfarbe mit `ColorMath.inkFor` auf mindestens 4,5 zu 1 für jede Farbe (schwarz als Rückfall im Mittelton). Der Drehkreis am Titelende zeigt weiter das Speichern.
+- **Navigation:** Vom Kontokopf der Seitenleiste zum Profil (Einstellungen > Konto) führt Zurück direkt zum Kalender. Über den Tab Einstellungen bleibt Zurück bei der Einstellungs-Wurzel (AN-18).
+- **Weniger Text:** Etwa 21 Hinweistexte sind entfallen (z. B. "Wird beim Verlassen des Feldes gespeichert", die Erklärungen zur Sichtbarkeit, der Hinweis der Seitenleiste zu ausgeblendeten Kalendern, der Tooltip "Tippen zum Anlegen" samt seiner Logik), etwa 60 Texte sind gekürzt. Wortwahl: "Sync" statt "Abgleich", "Version" statt "Fassung". In 5.6, 6.1 und 6.x können einzelne Anführungszeichen-Texte noch die alte Fassung zeigen; maßgeblich sind die Sprachdateien der App.
+
 ## 13. Abnahme
 
 1. Hell und Dunkel auf allen Bildschirmen aus Abschnitt 5 und 6.
 2. Keine schwebenden Kapseln oder runden Glas-Buttons mehr, Leisten reichen von Rand zu Rand.
 3. Kein Scrollbalken im Handy, kein seitliches Verschieben.
 4. Termine voll gefärbt, Schrift lesbar, vergangene abgeschwächt, Jetzt-Linie rot auch mit anderem Akzent.
-5. Auswahl mit zwei mittigen Ziehpunkten, Tooltip am ersten Entwurf, Speichern beim Abwählen, Snackbar mit "Rückgängig".
+5. Auswahl mit zwei mittigen Ziehpunkten (in der App ohne Tooltip), Speichern beim Abwählen, Snackbar mit "Rückgängig".
 6. Demo-Schalter "Transparenz reduzieren": alle Leisten und Overlays deckend.
 7. Keine Stufen-Hinweise im Handy und in der Seitenleiste.
 8. Tagesansicht als Liste: keine Zeitachse, Zurück-Pfeil am linken Rand (Menü-Icon und Pfeile 16 vom Rand), Datumskreis von 56 bis 92 und Text ab 100 wie die Zeilentitel, neutrale Zeilen mit Farbbalken, Jetzt-Markierung nur an heute, leerer Tag mit Text, keine Termin-Gesten, hell und dunkel.

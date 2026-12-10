@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Attendees and invitations (S2-6: TN-01 to TN-04, DESIGN 6.8, 6.9). German only for now (DA-03), informal address. -->
+<resources>
+    <!-- Form field (TN-01, DESIGN 5.9 point 7) -->
+    <string name="att_field">Teilnehmer</string>
+    <string name="att_add">Teilnehmer</string>
+    <string name="att_remove_cd">%1$s entfernen</string>
+    <string name="att_rejected">Teilnehmer lassen sich hier nicht ändern.</string>
+    <string name="att_external_warning">Externe Teilnehmer können nicht antworten - dein Server ist von außen nicht erreichbar.</string>
+
+    <!-- Search dialog (TN-01, DESIGN 6.8) -->
+    <string name="att_picker_title">Teilnehmer hinzufügen</string>
+    <string name="att_picker_done">Fertig</string>
+    <string name="att_search_placeholder">Name oder E-Mail-Adresse</string>
+    <string name="att_add_mail">E-Mail-Adresse hinzufügen: %1$s</string>
+    <string name="att_section_users">Nextcloud-Nutzer</string>
+    <string name="att_section_contacts">Kontakte</string>
+    <string name="att_offline">Suche braucht eine Verbindung zum Server. E-Mail-Adressen kannst du trotzdem eingeben.</string>
+    <string name="att_search_failed">Die Suche hat nicht geklappt. E-Mail-Adressen kannst du trotzdem eingeben.</string>
+    <string name="att_no_hits">Keine Treffer</string>
+    <string name="att_searching">Suche läuft …</string>
+    <string name="att_min_chars">Mindestens zwei Zeichen eingeben.</string>
+
+    <!-- Detail (TN-02, TN-03, DESIGN 5.8 points 4 and 6, 6.9) -->
+    <string name="att_detail_title">Teilnehmer</string>
+    <string name="att_organizer_name">%1$s · Organisator</string>
+    <string name="att_you">%1$s (du)</string>
+    <string name="att_status_accepted">Zugesagt</string>
+    <string name="att_status_declined">Abgesagt</string>
+    <string name="att_status_tentative">Vielleicht</string>
+    <string name="att_status_open">Offen</string>
+    <string name="att_invitation_from">Einladung von %1$s</string>
+    <string name="att_invitation">Einladung</string>
+    <string name="att_answer_accept">Zusagen</string>
+    <string name="att_answer_maybe">Vielleicht</string>
+    <string name="att_answer_decline">Absagen</string>
+    <string name="att_answer_series_note">Die Antwort gilt für alle Termine der Serie.</string>
+    <string name="att_answer_sent">Antwort gesendet</string>
+    <string name="att_answer_queued">Antwort wird gesendet, sobald der Server erreichbar ist</string>
+</resources>

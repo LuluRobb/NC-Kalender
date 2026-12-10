@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the import screen and of the calls from other apps, English (DA-04). -->
+<resources>
+    <string name="import_title">Import events</string>
+    <string name="import_action">Import</string>
+    <string name="import_loading">Reading file ...</string>
+    <string name="import_file">File: %1$s</string>
+    <string name="import_file_unnamed">Unnamed file</string>
+    <string name="import_untitled">(No title)</string>
+    <string name="import_calendar">Calendar</string>
+
+    <plurals name="import_events_in_file">
+        <item quantity="one">%d event in the file</item>
+        <item quantity="other">%d events in the file</item>
+    </plurals>
+    <plurals name="import_count_new">
+        <item quantity="one">%d new event</item>
+        <item quantity="other">%d new events</item>
+    </plurals>
+    <plurals name="import_count_updated">
+        <item quantity="one">%d event will be updated</item>
+        <item quantity="other">%d events will be updated</item>
+    </plurals>
+    <plurals name="import_count_older">
+        <item quantity="one">%d event will be skipped (existing one is newer)</item>
+        <item quantity="other">%d events will be skipped (existing ones are newer)</item>
+    </plurals>
+    <plurals name="import_count_tasks">
+        <item quantity="one">%d task in the file will be skipped</item>
+        <item quantity="other">%d tasks in the file will be skipped</item>
+    </plurals>
+
+    <string name="import_tag_existing">Already exists - will be updated</string>
+    <string name="import_tag_existing_in">Already exists in %1$s - will be updated</string>
+    <string name="import_when_same_day">%1$s, %2$s - %3$s</string>
+    <string name="import_when_span">%1$s, %2$s - %3$s, %4$s</string>
+    <string name="import_when_all_day">%1$s, all day</string>
+    <string name="import_when_all_day_span">%1$s - %2$s, all day</string>
+
+    <string name="import_problem_no_events">The file contains no events.</string>
+    <string name="import_problem_unreadable">The file could not be read.</string>
+    <string name="import_problem_too_large">The file is too large. The maximum is 10 MB.</string>
+    <string name="import_problem_session_gone">The import is no longer open. Please open the file again.</string>
+
+    <string name="import_notice_nothing">Nothing was imported.</string>
+    <string name="import_notice_failed">That did not work. Please try again.</string>
+
+    <string name="external_need_account">Sign in to NC Kalender first. Then you can hand the event or file over to the app again.</string>
+    <string name="external_need_account_title">Not signed in yet</string>
+    <string name="external_unsupported_title">Request not possible</string>
+    <string name="external_unsupported">NC Kalender does not support this request.</string>
+    <string name="external_open_app">Open NC Kalender</string>
+    <string name="external_close">Close</string>
+    <string name="external_waiting">Opening ...</string>
+</resources>

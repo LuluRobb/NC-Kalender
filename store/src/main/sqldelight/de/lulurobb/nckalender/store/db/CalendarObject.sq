@@ -1,0 +1,250 @@
+-- Calendar objects (one .ics resource each). The raw text is the truth, all other columns are derived (5.1).
+-- List queries name their columns and never select the raw ics text (M10, CursorWindow limit); only objectContent does.
+
+CREATE TABLE calendar_object (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  calendar_id INTEGER NOT NULL REFERENCES calendar(id) ON DELETE CASCADE,
+  href TEXT NOT NULL,                    -- normalized server path; new objects: "<calendar href><uuid>.ics", chosen locally
+  uid TEXT NOT NULL,
+  component TEXT NOT NULL,               -- VEVENT | VTODO | VJOURNAL | OTHER (main component)
+  etag TEXT,                             -- last known server ETag exactly as received; NULL = never confirmed by the server
+  ics TEXT,                              -- current local content (raw iCalendar); never selected in list queries
+  ics_file TEXT,                         -- set instead of ics for objects over 1 MB (file in noBackupFilesDir)
+  state TEXT NOT NULL DEFAULT 'CLEAN',   -- CLEAN | PENDING | CONFLICT | REJECTED (5.5)
+  deleted INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- tombstone: deleted locally, server delete pending; hidden in the UI
+  ever_sent INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- 1 as soon as a PUT was started (M4)
+  local_version INTEGER NOT NULL DEFAULT 0, -- +1 per local edit, guards uploads against concurrent edits
+  reject_status INTEGER,                 -- HTTP status of the final rejection (M6), no text
+  summary TEXT,                          -- derived, for lists and later search (SU-01)
+  location TEXT,
+  description TEXT,
+  is_recurring INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  is_invitation INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- ORGANIZER is someone else and an ATTENDEE is the user (14.1 Nr. 7)
+  first_start_utc INTEGER,
+  last_end_utc INTEGER,                  -- NULL = endless series (or not known: more occurrences than the expander's cap)
+  occurrences_incomplete INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- 1 = the expander reported truncated, timedOut or invalidRule for this object: rows may be missing (5.3)
+  suppress_scheduling INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- imported invitations: send x-nc-scheduling: false
+  updated_at INTEGER NOT NULL,
+  UNIQUE (calendar_id, href)
+);
+CREATE INDEX calendar_object_uid ON calendar_object(uid);
+
+-- Inserts a new object (downloaded: state CLEAN with etag; created locally: state PENDING, etag NULL, local_version 1).
+-- The caller then reads the id with selectObjectIdByHref.
+insertObject:
+INSERT INTO calendar_object(calendar_id, href, uid, component, etag, ics, ics_file, state, local_version, suppress_scheduling,
+                            summary, location, description, is_recurring, is_invitation, first_start_utc, last_end_utc, updated_at)
+VALUES (:calendarId, :href, :uid, :component, :etag, :ics, :icsFile, :state, :localVersion, :suppressScheduling,
+        :summary, :location, :description, :isRecurring, :isInvitation, :firstStartUtc, :lastEndUtc, :updatedAt);
+
+selectObjectIdByHref:
+SELECT id FROM calendar_object WHERE calendar_id = :calendarId AND href = :href;
+
+-- The single raw text read (M10): ics, or the file name in ics_file for objects over 1 MB.
+objectContent:
+SELECT ics, ics_file FROM calendar_object WHERE id = :id;
+
+-- All columns except the raw text.
+selectObjectById:
+SELECT id, calendar_id, href, uid, component, etag, ics_file, state, deleted, ever_sent, local_version, reject_status,
+       summary, location, description, is_recurring, is_invitation, first_start_utc, last_end_utc, suppress_scheduling, updated_at
+FROM calendar_object WHERE id = :id;
+
+selectObjectByHref:
+SELECT id, calendar_id, href, uid, component, etag, ics_file, state, deleted, ever_sent, local_version, reject_status,
+       summary, location, description, is_recurring, is_invitation, first_start_utc, last_end_utc, suppress_scheduling, updated_at
+FROM calendar_object WHERE calendar_id = :calendarId AND href = :href;
+
+-- IM-04
+objectsByUid:
+SELECT id, calendar_id, href, etag, state, deleted FROM calendar_object WHERE uid = :uid;
+
+-- Full comparison (7.5 step 4.3): what the local side knows of a calendar.
+selectObjectSyncInfo:
+SELECT id, href, etag, state, deleted, local_version FROM calendar_object WHERE calendar_id = :calendarId;
+
+-- Objects that need occurrences (VEVENT, not a tombstone), e.g. after a window extension or zone change (5.3).
+selectEventObjectIds:
+SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0;
+
+selectRecurringEventObjectIds:
+SELECT id FROM calendar_object WHERE component = 'VEVENT' AND deleted = 0 AND is_recurring = 1;
+
+-- The same including tombstones, with the calendar id (one read per window step instead of one per object). A tombstone
+-- can become visible again (resetToServer), so its rows are kept up to date like the others (5.3).
+selectEventObjectRefs:
+SELECT id, calendar_id FROM calendar_object WHERE component = 'VEVENT';
+
+selectRecurringEventObjectRefs:
+SELECT id, calendar_id FROM calendar_object WHERE component = 'VEVENT' AND is_recurring = 1;
+
+-- Replaces the content with a server version (download inside a transaction that re-read the state, TAKE_SERVER):
+-- state CLEAN, local_version kept. For the result of an upload use replaceObjectFromServerIfVersion.
+replaceObjectFromServer:
+UPDATE calendar_object
+SET uid = :uid, component = :component, etag = :etag, ics = :ics, ics_file = :icsFile,
+    state = 'CLEAN', deleted = 0, reject_status = NULL,
+    summary = :summary, location = :location, description = :description,
+    is_recurring = :isRecurring, is_invitation = :isInvitation,
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc, updated_at = :updatedAt
+WHERE id = :id;
+
+-- Reload after Stored(null) (7.5 step 3.3): applies only while the object still has the local_version that was uploaded
+-- (and is not a conflict), so it never overwrites a newer local edit.
+replaceObjectFromServerIfVersion:
+UPDATE calendar_object
+SET uid = :uid, component = :component, etag = :etag, ics = :ics, ics_file = :icsFile,
+    state = 'CLEAN', deleted = 0, reject_status = NULL,
+    summary = :summary, location = :location, description = :description,
+    is_recurring = :isRecurring, is_invitation = :isInvitation,
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc, updated_at = :updatedAt
+WHERE id = :id AND local_version = :localVersion AND state = 'PENDING' AND deleted = 0;
+
+-- A local edit (SY-03, 7.6): new content and derived columns, local_version + 1.
+-- State becomes PENDING (also from REJECTED); a CONFLICT stays blocked until the user chooses.
+updateObjectLocalEdit:
+UPDATE calendar_object
+SET ics = :ics, ics_file = :icsFile,
+    summary = :summary, location = :location, description = :description,
+    is_recurring = :isRecurring, is_invitation = :isInvitation,
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc,
+    local_version = local_version + 1,
+    state = CASE WHEN state = 'CONFLICT' THEN 'CONFLICT' ELSE 'PENDING' END,
+    reject_status = NULL,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+-- Recomputes only the derived columns of an unchanged raw text (parser upgrade, repair). For VEVENT objects.
+updateObjectDerived:
+UPDATE calendar_object
+SET component = :component, summary = :summary, location = :location, description = :description,
+    is_recurring = :isRecurring, is_invitation = :isInvitation,
+    first_start_utc = :firstStartUtc, last_end_utc = :lastEndUtc,
+    occurrences_incomplete = :occurrencesIncomplete
+WHERE id = :id;
+
+-- The same for objects that are not a VEVENT (VTODO, VJOURNAL, other): the event specific columns stay as they are.
+updateObjectTextColumns:
+UPDATE calendar_object
+SET component = :component, summary = :summary, location = :location, description = :description,
+    occurrences_incomplete = 0
+WHERE id = :id;
+
+-- Sets or clears the marker together with a rebuild that does not touch the other derived columns (unreadable text).
+setObjectOccurrencesIncomplete:
+UPDATE calendar_object SET occurrences_incomplete = :incomplete WHERE id = :id;
+
+-- A window step found that the expander could not deliver everything for this object (truncated, timed out, invalid rule).
+markObjectOccurrencesIncomplete:
+UPDATE calendar_object SET occurrences_incomplete = 1 WHERE id = :id AND occurrences_incomplete = 0;
+
+-- For the detail screen: rows of this object may be missing. NULL result = no such object.
+selectOccurrencesIncomplete:
+SELECT occurrences_incomplete FROM calendar_object WHERE id = :id;
+
+-- Lifts a tombstone (undo of a local delete, import onto a deleted copy): the object is visible again, local_version + 1 (a DELETE
+-- in flight no longer applies), state PENDING (a CONFLICT stays blocked). The caller fixes the queue row (PUT).
+restoreObjectTombstone:
+UPDATE calendar_object
+SET deleted = 0,
+    local_version = local_version + 1,
+    state = CASE WHEN state = 'CONFLICT' THEN 'CONFLICT' ELSE 'PENDING' END,
+    reject_status = NULL,
+    updated_at = :updatedAt
+WHERE id = :id AND deleted = 1;
+
+-- Only decides the header of the next PUT (x-nc-scheduling: false); no new version, no queue change.
+setObjectSuppressScheduling:
+UPDATE calendar_object SET suppress_scheduling = :suppress WHERE id = :id;
+
+-- Local delete of an object the server may know (7.6): tombstone, hidden in the UI, DELETE waits in the queue.
+-- A CONFLICT stays blocked.
+markObjectDeleted:
+UPDATE calendar_object
+SET deleted = 1,
+    local_version = local_version + 1,
+    state = CASE WHEN state = 'CONFLICT' THEN 'CONFLICT' ELSE 'PENDING' END,
+    reject_status = NULL,
+    updated_at = :updatedAt
+WHERE id = :id;
+
+-- Unguarded state change, for transitions the user or a download decides (conflict resolution). Not for upload results.
+setObjectState:
+UPDATE calendar_object SET state = :state WHERE id = :id;
+
+-- Upload result: the state changes only while the object still has the local_version that was sent.
+setObjectStateIfVersion:
+UPDATE calendar_object SET state = :state WHERE id = :id AND local_version = :localVersion;
+
+-- M6: final rejection of the version that was sent; a newer local edit (higher local_version) is not rejected.
+markObjectRejectedIfVersion:
+UPDATE calendar_object SET state = 'REJECTED', reject_status = :rejectStatus
+WHERE id = :id AND local_version = :localVersion AND state = 'PENDING';
+
+-- Back to the server's side after write access was revoked or the user took the server version (7.5 step 2, 7.7):
+-- state CLEAN, no tombstone, ETag NULL (so the next download does not skip the object as an echo), local_version + 1
+-- (an upload in flight no longer applies). The caller also removes the queue row and conflict row.
+resetObjectToServer:
+UPDATE calendar_object
+SET state = 'CLEAN', deleted = 0, etag = NULL, reject_status = NULL, local_version = local_version + 1
+WHERE id = :id;
+
+setObjectDeletedFlag:
+UPDATE calendar_object SET deleted = :deleted WHERE id = :id;
+
+setObjectEtag:
+UPDATE calendar_object SET etag = :etag WHERE id = :id;
+
+-- M4: set in the transaction before a PUT starts.
+setObjectEverSent:
+UPDATE calendar_object SET ever_sent = 1 WHERE id = :id;
+
+-- 7.5 step 3.5 (409 no-uid-conflict): the object lives under another address on the server.
+setObjectHref:
+UPDATE calendar_object SET href = :href WHERE id = :id;
+
+-- 7.5 step 3.3: after the upload was confirmed and nothing changed meanwhile. Only PENDING becomes CLEAN, never a
+-- CONFLICT or REJECTED object.
+markObjectCleanIfVersion:
+UPDATE calendar_object SET state = 'CLEAN', reject_status = NULL
+WHERE id = :id AND local_version = :localVersion AND deleted = 0 AND state = 'PENDING';
+
+deleteObject:
+DELETE FROM calendar_object WHERE id = :id;
+
+-- All file names that objects and open conflicts refer to (the orphan removal of the objects folder, 5.2). One statement,
+-- so the answer is consistent without a transaction. Does not read the texts.
+selectReferencedFileNames:
+SELECT ics_file AS name FROM calendar_object WHERE ics_file IS NOT NULL
+UNION
+SELECT server_ics_file FROM conflict WHERE server_ics_file IS NOT NULL;
+
+-- 5.5: objects that are not in sync with the server (pending, conflict, rejected). For the logout warning (7.11).
+unsyncedCount:
+SELECT COUNT(*) FROM calendar_object WHERE state <> 'CLEAN';
+
+rejectedCount:
+SELECT COUNT(*) FROM calendar_object WHERE state = 'REJECTED';
+
+-- 7.5 step 2: what waits in a calendar that disappears or loses write access.
+selectUnsyncedObjectsOfCalendar:
+SELECT id, href, etag, state, deleted, ever_sent, summary FROM calendar_object
+WHERE calendar_id = :calendarId AND state <> 'CLEAN'
+ORDER BY id;
+
+unsyncedCountOfCalendar:
+SELECT COUNT(*) FROM calendar_object WHERE calendar_id = :calendarId AND state <> 'CLEAN';
+
+-- SY-10: rejected objects for the sync details.
+selectRejectedObjects:
+SELECT o.id, o.calendar_id, c.display_name AS calendar_name, o.href, o.summary, o.etag, o.reject_status, o.updated_at
+FROM calendar_object o
+JOIN calendar c ON c.id = o.calendar_id
+WHERE o.state = 'REJECTED'
+ORDER BY o.updated_at, o.id;
+
+-- TE-04: the locations used by events, with their use count and the latest start (a local query, no network). Ranking is done by the caller.
+selectLocationUses:
+SELECT location, COUNT(*) AS uses, MAX(COALESCE(first_start_utc, 0)) AS latest FROM calendar_object
+WHERE component = 'VEVENT' AND deleted = 0 AND location IS NOT NULL AND location <> ''
+GROUP BY location;

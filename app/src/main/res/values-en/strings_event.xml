@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the event detail, the series scope question, the event form, the reminder sheet and the recurrence screen, English (DA-04). -->
+<resources>
+    <string-array name="event_weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+    <string-array name="event_weekdays_circle">
+        <item>Mo</item>
+        <item>Tu</item>
+        <item>We</item>
+        <item>Th</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>Su</item>
+    </string-array>
+    <string-array name="event_weekdays_long">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+    <string-array name="event_months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string-array name="event_months_long">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="event_ordinals">
+        <item>first</item>
+        <item>second</item>
+        <item>third</item>
+        <item>fourth</item>
+        <item>fifth</item>
+        <item>last</item>
+    </string-array>
+
+    <string name="event_date_short">%1$s, %3$s %2$d</string>
+    <string name="event_date_short_year">%1$s, %3$s %2$d, %4$d</string>
+    <string name="event_date_long">%1$s, %3$s %2$d, %4$d</string>
+    <string name="event_date_numeric">%2$s %1$d, %3$d</string>
+    <string name="event_untitled">(No title)</string>
+    <string name="event_not_found">Event not found.</string>
+
+    <string name="detail_notice_read_only">This calendar is read only.</string>
+    <string name="detail_notice_invitation">Invitation - read only.</string>
+    <string name="detail_notice_invitation_from">Invitation from %1$s - read only.</string>
+    <string name="detail_notice_conflict">Conflict with the server version.</string>
+    <string name="detail_notice_conflict_action">Resolve</string>
+    <string name="detail_notice_rejected">Not uploaded - the server rejected the change.</string>
+    <string name="detail_notice_rejected_action">Sync details</string>
+    <string name="detail_time_all_day">All-day</string>
+    <plurals name="detail_time_all_day_days">
+        <item quantity="one">All-day, %d day</item>
+        <item quantity="other">All-day, %d days</item>
+    </plurals>
+    <string name="detail_time_all_day_range">%1$s to %2$s</string>
+    <string name="detail_time_range">%1$s - %2$s</string>
+    <string name="detail_time_start">%1$s, %2$s</string>
+    <string name="detail_time_end">until %1$s, %2$s</string>
+    <string name="detail_calendar_own">My calendar</string>
+    <string name="detail_calendar_shared">Shared with you</string>
+    <string name="detail_calendar_group">Group calendar</string>
+    <string name="detail_calendar_subscription">Subscription</string>
+    <string name="detail_calendar_read_only_suffix">%1$s - read only</string>
+    <string name="detail_calendar_unknown">Calendar not available</string>
+    <string name="detail_recurrence_custom_note">Rule from another app - stays unchanged.</string>
+    <string name="detail_section_reminders">Reminders</string>
+    <string name="detail_section_description">Description</string>
+    <string name="detail_reminders_none">No reminder</string>
+    <string name="detail_delete">Delete event</string>
+    <string name="detail_map_open">Open map</string>
+    <string name="detail_map_missing">No map app found.</string>
+
+    <string name="scope_title_edit">What should be changed?</string>
+    <string name="scope_title_delete">What should be deleted?</string>
+    <string name="scope_this">This event only</string>
+    <string name="scope_following">This and all following events</string>
+    <string name="scope_all">All events</string>
+    <string name="scope_cancel">Cancel</string>
+    <string name="delete_title">Delete event?</string>
+    <string name="delete_text">\"%1$s\" will be deleted.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="delete_cancel">Cancel</string>
+
+    <string name="form_title_new">New event</string>
+    <string name="form_title_edit">Edit event</string>
+    <string name="form_save">Save</string>
+    <string name="form_field_title">Title</string>
+    <string name="form_calendar">Calendar</string>
+    <string name="form_calendar_locked">Cannot be changed for a single event of a series</string>
+    <string name="form_calendar_none">No writable calendar available.</string>
+    <string name="form_all_day">All-day</string>
+    <string name="form_start">Start</string>
+    <string name="form_end">End</string>
+    <string name="form_pill_date">%1$s, date: %2$s</string>
+    <string name="form_pill_time">%1$s, time: %2$s</string>
+    <string name="form_error_end_before_start">The end is before the start.</string>
+    <string name="form_error_end_not_after_start">The end must be after the start.</string>
+    <string name="form_dates_locked">The date cannot be changed for all events of this recurrence. Possible: only this event or a new recurrence.</string>
+    <string name="form_recurrence">Repeat</string>
+    <string name="form_recurrence_custom">Custom</string>
+    <string name="form_recurrence_custom_note">Rule from another app - stays unchanged.</string>
+    <string name="form_recurrence_locked">With \"This event only\" the recurrence cannot be changed.</string>
+    <string name="form_recurrence_removes">Changed single events of this series will be lost.</string>
+    <string name="form_reminders">Reminders</string>
+    <string name="form_reminder_add">Reminder</string>
+    <string name="form_reminder_remove">Remove reminder</string>
+    <string name="form_reminder_shared_note">In shared calendars, reminders apply to all users.</string>
+    <string name="form_location">Location</string>
+    <string name="form_description">Description</string>
+    <string name="form_map_open">Open map</string>
+    <string name="form_picker_ok">OK</string>
+    <string name="form_picker_cancel">Cancel</string>
+
+    <string name="rem_at_start">At start</string>
+    <plurals name="rem_minutes_before">
+        <item quantity="one">%d minute before</item>
+        <item quantity="other">%d minutes before</item>
+    </plurals>
+    <plurals name="rem_hours_before">
+        <item quantity="one">%d hour before</item>
+        <item quantity="other">%d hours before</item>
+    </plurals>
+    <plurals name="rem_days_before">
+        <item quantity="one">%d day before</item>
+        <item quantity="other">%d days before</item>
+    </plurals>
+    <plurals name="rem_weeks_before">
+        <item quantity="one">%d week before</item>
+        <item quantity="other">%d weeks before</item>
+    </plurals>
+    <string name="rem_all_day_same">Same day at %1$s</string>
+    <string name="rem_all_day_previous">Day before at %1$s</string>
+    <plurals name="rem_all_day_days_before">
+        <item quantity="one">%1$d day before at %2$s</item>
+        <item quantity="other">%1$d days before at %2$s</item>
+    </plurals>
+    <plurals name="rem_all_day_weeks_before">
+        <item quantity="one">%1$d week before at %2$s</item>
+        <item quantity="other">%1$d weeks before at %2$s</item>
+    </plurals>
+    <string name="rem_clock_hour">%1$d:00</string>
+    <string name="rem_clock_minute">%1$d:%2$02d</string>
+    <string name="rem_absolute">On %1$s at %2$s</string>
+    <string name="rem_custom">Custom reminder</string>
+    <string name="rem_kept_before">%1$s before</string>
+    <string name="rem_kept_after_start">%1$s after start</string>
+    <string name="rem_kept_before_end">%1$s before end</string>
+    <string name="rem_kept_after_end">%1$s after end</string>
+    <string name="rem_kept_at_end">At end</string>
+    <plurals name="rem_unit_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="rem_unit_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="rem_unit_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="rem_unit_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="rem_sheet_title">Add reminder</string>
+    <string name="rem_sheet_all_added">All presets have already been added.</string>
+
+    <string name="rec_title">Repeat</string>
+    <string name="rec_done">Done</string>
+    <string name="rec_section_repeat">Repeat</string>
+    <string name="rec_never">Never</string>
+    <string name="rec_daily">Daily</string>
+    <string name="rec_weekly">Weekly</string>
+    <string name="rec_monthly">Monthly</string>
+    <string name="rec_yearly">Yearly</string>
+    <string name="rec_section_interval">Interval</string>
+    <plurals name="rec_every_day">
+        <item quantity="one">Every</item>
+        <item quantity="other">Every</item>
+    </plurals>
+    <plurals name="rec_every_week">
+        <item quantity="one">Every</item>
+        <item quantity="other">Every</item>
+    </plurals>
+    <plurals name="rec_every_month">
+        <item quantity="one">Every</item>
+        <item quantity="other">Every</item>
+    </plurals>
+    <plurals name="rec_every_year">
+        <item quantity="one">Every</item>
+        <item quantity="other">Every</item>
+    </plurals>
+    <plurals name="rec_unit_day">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <plurals name="rec_unit_week">
+        <item quantity="one">week</item>
+        <item quantity="other">weeks</item>
+    </plurals>
+    <plurals name="rec_unit_month">
+        <item quantity="one">month</item>
+        <item quantity="other">months</item>
+    </plurals>
+    <plurals name="rec_unit_year">
+        <item quantity="one">year</item>
+        <item quantity="other">years</item>
+    </plurals>
+    <string name="rec_monthly_date">On day %1$d of the month</string>
+    <string name="rec_monthly_nth">On the %1$s %2$s</string>
+    <string name="rec_yearly_note">Every year on %2$s %1$d.</string>
+    <string name="rec_section_end">End</string>
+    <string name="rec_end_never">Never</string>
+    <string name="rec_end_on">On</string>
+    <string name="rec_end_after">After</string>
+    <plurals name="rec_end_count_unit">
+        <item quantity="one">occurrence</item>
+        <item quantity="other">occurrences</item>
+    </plurals>
+    <string name="rec_stepper_less">Less</string>
+    <string name="rec_stepper_more">More</string>
+    <string name="rec_stepper_value">%1$d</string>
+    <string name="rec_custom_text">Rule from another app - stays unchanged until you choose a new one.</string>
+    <string name="rec_sum_none">Does not repeat</string>
+    <string name="rec_sum_custom">Custom</string>
+    <string name="rec_sum_daily">Daily</string>
+    <string name="rec_sum_daily_n">Every %1$d days</string>
+    <string name="rec_sum_weekly">Every week on %1$s</string>
+    <string name="rec_sum_weekly_n">Every %1$d weeks on %2$s</string>
+    <string name="rec_sum_monthly">Every month on %1$s</string>
+    <string name="rec_sum_monthly_n">Every %1$d months on %2$s</string>
+    <string name="rec_sum_yearly">Every year on %1$s</string>
+    <string name="rec_sum_yearly_n">Every %1$d years on %2$s</string>
+    <string name="rec_sum_yearly_date">%2$s %1$d</string>
+    <string name="rec_sum_monthly_date">day %1$d</string>
+    <string name="rec_sum_monthly_nth">the %1$s %2$s</string>
+    <string name="rec_sum_list_and">%1$s and %2$s</string>
+    <string name="rec_sum_list_comma">%1$s, %2$s</string>
+    <string name="rec_sum_until">%1$s, until %2$s</string>
+    <string name="rec_sum_count">%1$s, %2$d times</string>
+
+    <string name="form_color">Color</string>
+    <string name="form_color_calendar">Calendar color</string>
+    <string name="form_visibility">Visibility</string>
+    <string name="form_visibility_public">Public</string>
+    <string name="form_visibility_busy">Busy only</string>
+    <string name="form_visibility_private">Private</string>
+    <string name="form_location_suggestions">Location suggestions</string>
+    <string name="detail_visibility_busy">Show as busy only</string>
+    <string name="detail_visibility_private">Private</string>
+    <string name="detail_more">More</string>
+    <string name="detail_more_duplicate">Duplicate</string>
+    <string name="detail_more_share">Share</string>
+    <string name="share_title">Share event</string>
+    <string name="share_as_file">As .ics file</string>
+    <string name="share_as_text">As text</string>
+    <string name="share_failed">Sharing is not possible.</string>
+    <string name="share_text_when">%1$s, %2$s</string>
+    <string name="share_text_location">Location: %1$s</string>
+</resources>

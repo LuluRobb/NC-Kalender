@@ -1,0 +1,16 @@
+# Weekly pull requests for newer versions of the GitHub Actions used in .github (all of them
+# are pinned by commit SHA with the version in a comment; Dependabot updates both).
+# Gradle dependencies are not listed here: release.yml reports them to GitHub through the
+# dependency submission instead (alerts only, no update pull requests).
+# The pull requests target development (main only takes pull requests from development).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-android-sdk
+    target-branch: development
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"

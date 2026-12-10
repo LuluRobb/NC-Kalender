@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the calendar views (AP-19a). German only (DA-03), informal address. -->
+<resources>
+    <!-- Title of the main view (AN-17): "Dezember 2026", "Dez. / Jan. 2027", then " - KW 50" as second part -->
+    <string-array name="calendar_months_long">
+        <item>Januar</item>
+        <item>Februar</item>
+        <item>März</item>
+        <item>April</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>August</item>
+        <item>September</item>
+        <item>Oktober</item>
+        <item>November</item>
+        <item>Dezember</item>
+    </string-array>
+    <string-array name="calendar_months_short">
+        <item>Jan.</item>
+        <item>Feb.</item>
+        <item>März</item>
+        <item>Apr.</item>
+        <item>Mai</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>Aug.</item>
+        <item>Sep.</item>
+        <item>Okt.</item>
+        <item>Nov.</item>
+        <item>Dez.</item>
+    </string-array>
+    <string name="calendar_title_month">%1$s %2$d</string>
+    <string name="calendar_title_two_months">%1$s / %2$s %3$d</string>
+
+    <!-- Day header of the week views: Monday first -->
+    <string-array name="calendar_weekdays_short">
+        <item>Mo</item>
+        <item>Di</item>
+        <item>Mi</item>
+        <item>Do</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>So</item>
+    </string-array>
+
+    <string-array name="calendar_weekdays_long">
+        <item>Montag</item>
+        <item>Dienstag</item>
+        <item>Mittwoch</item>
+        <item>Donnerstag</item>
+        <item>Freitag</item>
+        <item>Samstag</item>
+        <item>Sonntag</item>
+    </string-array>
+
+    <!-- Descriptions for screen readers -->
+    <string name="calendar_cd_day_header">%1$s, %2$d. %3$s</string>
+    <string name="calendar_cd_day_today">Heute, %1$s, %2$d. %3$s</string>
+    <string name="calendar_cd_event_timed">%1$s, %2$s bis %3$s Uhr</string>
+    <string name="calendar_cd_event_all_day">%1$s, ganztägig</string>
+    <string name="calendar_cd_event_location">%1$s, %2$s</string>
+    <string name="calendar_cd_event_read_only">%1$s, nur lesbar</string>
+    <string name="calendar_cd_event_conflict">%1$s, Konflikt</string>
+    <string name="calendar_cd_event_past">%1$s, vergangen</string>
+    <string name="calendar_cd_event_calendar">%1$s, Kalender %2$s</string>
+    <string name="calendar_cd_event_days">%1$s, vom %2$s bis %3$s</string>
+    <string name="calendar_cd_date">%1$d. %2$s</string>
+    <string name="calendar_cd_time_axis">Zeitachse</string>
+    <string name="calendar_cd_open_event">Termin öffnen</string>
+    <string name="calendar_cd_selection_draft">Neuer Termin, Entwurf, %1$s bis %2$s Uhr. Tippen öffnet das Formular.</string>
+    <string name="calendar_cd_selection_event">%1$s ausgewählt, %2$s bis %3$s Uhr</string>
+    <string name="calendar_cd_selection_bar">%1$s ausgewählt, vom %2$s bis %3$s</string>
+
+    <!-- Gestures (AP-19b): draft, hint, series question (WH-05), descriptions -->
+    <string name="calendar_draft_title">Neuer Termin</string>
+    <string name="calendar_series_title">Serientermin ändern</string>
+    <string name="calendar_series_text">Welche Termine der Serie sollen geändert werden?</string>
+    <string name="calendar_series_this">Nur dieser Termin</string>
+    <string name="calendar_series_following">Dieser und alle folgenden</string>
+    <string name="calendar_series_all">Alle Termine</string>
+    <string name="calendar_series_cancel">Abbrechen</string>
+    <string name="calendar_change_failed">Änderung konnte nicht gespeichert werden</string>
+
+    <!-- Month view (AP-20): weekday row, week number column, descriptions for screen readers -->
+    <string name="calendar_month_week_header">KW</string>
+    <string name="calendar_month_more">+%1$d</string>
+    <string name="calendar_cd_week_number">Kalenderwoche %1$d</string>
+    <string name="calendar_cd_selected">ausgewählt</string>
+    <plurals name="calendar_cd_day_events">
+        <item quantity="one">%1$d Termin</item>
+        <item quantity="other">%1$d Termine</item>
+    </plurals>
+
+    <!-- Day view as list (AP-20, AN-05, AN-19, DESIGN 5.4) -->
+    <string name="calendar_day_empty">Keine Termine an diesem Tag.</string>
+    <string name="calendar_day_head_date">%1$d. %2$s</string>
+    <string name="calendar_cd_day_back">Zurück zum Monat</string>
+    <string name="calendar_agenda_all_day">Ganztägig</string>
+    <string name="calendar_agenda_begin">Beginn</string>
+    <string name="calendar_agenda_end">Ende</string>
+    <string name="calendar_agenda_short_date">%1$s., %2$d. %3$s</string>
+    <string name="calendar_agenda_period_days">%1$s - %2$s</string>
+    <string name="calendar_agenda_period_times">%1$s, %2$s - %3$s, %4$s</string>
+    <string name="calendar_agenda_sub_with_location">%1$s · %2$s</string>
+    <string name="calendar_cd_now_marker">Jetzt, %1$s Uhr</string>
+</resources>

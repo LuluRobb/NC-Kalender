@@ -1,0 +1,57 @@
+-- SY-08: conflicts between a waiting local change and the server (7.7).
+
+CREATE TABLE conflict (
+  object_id INTEGER NOT NULL PRIMARY KEY REFERENCES calendar_object(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                    -- MODIFIED_ON_SERVER | DELETED_ON_SERVER
+  local_op TEXT NOT NULL,                -- PUT | DELETE (what was waiting)
+  server_ics TEXT,                       -- NULL when deleted on the server (or spilled to a file)
+  server_ics_file TEXT,                  -- set instead of server_ics for very large server versions (like calendar_object.ics_file)
+  server_etag TEXT,
+  detected_at INTEGER NOT NULL
+);
+
+-- Creates a conflict or overwrites an open one. An existing row keeps detected_at.
+upsertConflict:
+INSERT INTO conflict(object_id, kind, local_op, server_ics, server_ics_file, server_etag, detected_at)
+VALUES (:objectId, :kind, :localOp, :serverIcs, :serverIcsFile, :serverEtag, :detectedAt)
+ON CONFLICT(object_id) DO UPDATE SET
+  kind = excluded.kind,
+  local_op = excluded.local_op,
+  server_ics = excluded.server_ics,
+  server_ics_file = excluded.server_ics_file,
+  server_etag = excluded.server_etag;
+
+-- A newer server version while the conflict is open (7.5 step 4.4): keeps local_op and detected_at.
+updateConflictServerVersion:
+UPDATE conflict SET kind = :kind, server_ics = :serverIcs, server_ics_file = :serverIcsFile, server_etag = :serverEtag
+WHERE object_id = :objectId;
+
+-- A conflicted object that is then deleted (or edited again) locally: what waits locally changes.
+updateConflictLocalOp:
+UPDATE conflict SET local_op = :localOp WHERE object_id = :objectId;
+
+-- Both versions of one conflict, for the conflict dialog (ConflictView). Reads the server text, so only single reads.
+-- Joined with the object so that an observer is notified when the object goes away through a cascade.
+selectConflict:
+SELECT k.object_id, k.kind, k.local_op, k.server_ics, k.server_ics_file, k.server_etag, k.detected_at
+FROM conflict k JOIN calendar_object o ON o.id = k.object_id
+WHERE k.object_id = :objectId;
+
+-- Conflict list without the texts.
+selectConflicts:
+SELECT k.object_id, k.kind, k.local_op, k.server_etag, k.detected_at,
+       o.calendar_id, o.summary, o.deleted, c.display_name AS calendar_name
+FROM conflict k
+JOIN calendar_object o ON o.id = k.object_id
+JOIN calendar c ON c.id = o.calendar_id
+ORDER BY k.detected_at, k.object_id;
+
+-- Joined through object and calendar like selectConflicts: SQLDelight does not follow foreign key cascades, so an
+-- observer of this count is only notified when it reads the tables that deleteObject and deleteCalendar write.
+conflictCount:
+SELECT COUNT(*) FROM conflict k
+JOIN calendar_object o ON o.id = k.object_id
+JOIN calendar c ON c.id = o.calendar_id;
+
+deleteConflict:
+DELETE FROM conflict WHERE object_id = :objectId;

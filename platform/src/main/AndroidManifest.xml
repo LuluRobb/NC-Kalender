@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        No permissions here: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, USE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED
+        and REQUEST_INSTALL_PACKAGES are declared by the app manifest (10.4). WorkManager brings its own entries.
+    -->
+
+    <application>
+
+        <!-- The one reminder alarm (ER-03, 8.3). Not exported: only the pending intent of the app reaches it. -->
+        <receiver
+            android:name="de.lulurobb.nckalender.platform.alarm.ReminderAlarmReceiver"
+            android:exported="false" />
+
+        <!--
+            Planning is lost or wrong after these events (ER-05, 8.5). All four are protected system broadcasts; they
+            reach a receiver that is not exported, so it does not need to be open to other apps.
+        -->
+        <receiver
+            android:name="de.lulurobb.nckalender.platform.work.SystemEventsReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Status of the install session of the update (10.3). The system fills the mutable pending intent. -->
+        <receiver
+            android:name="de.lulurobb.nckalender.platform.install.InstallResultReceiver"
+            android:exported="false" />
+
+        <!--
+            Restart of the app process after logout or wipe (B1): runs in its own process, starts the launcher activity
+            and kills the old process. Shows nothing; not exported.
+        -->
+        <activity
+            android:name="de.lulurobb.nckalender.platform.system.RestartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+    </application>
+
+</manifest>

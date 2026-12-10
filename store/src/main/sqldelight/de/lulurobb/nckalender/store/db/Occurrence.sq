@@ -1,0 +1,119 @@
+-- Materialized occurrences of VEVENT objects (5.3) and the window they cover.
+
+CREATE TABLE occurrence (
+  object_id INTEGER NOT NULL REFERENCES calendar_object(id) ON DELETE CASCADE,
+  recurrence_key TEXT NOT NULL,          -- '' for single events, else RECURRENCE-ID value in DTSTART form
+  calendar_id INTEGER NOT NULL,
+  start_utc INTEGER NOT NULL,            -- all-day and floating: computed in expansion_window.zone_id
+  end_utc INTEGER NOT NULL,              -- exclusive
+  all_day INTEGER AS kotlin.Boolean NOT NULL,
+  start_day INTEGER NOT NULL,            -- epoch day of the start: all-day = the date, timed = the day in the event's own zone (zone_id; device/window zone if floating)
+  end_day INTEGER NOT NULL,              -- the same for the last day (inclusive, >= start_day); views use start_utc/end_utc, not these
+  zone_dependent INTEGER AS kotlin.Boolean NOT NULL, -- all-day or floating: recomputed after a zone change
+  zone_id TEXT,                          -- NULL = floating or all-day; else the resolved zone of the occurrence (Europe/London, UTC)
+  summary TEXT,                          -- only for overrides; NULL = inherit calendar_object.summary, '' = explicitly empty
+  location TEXT,                         -- only for overrides; NULL = inherit calendar_object.location, '' = explicitly empty
+  is_override INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  event_color TEXT,                      -- TE-05: COLOR of the source component as written (own or the master's); NULL = calendar colour. Added with schema version 2 (migrations/1.sqm)
+  PRIMARY KEY (object_id, recurrence_key),
+  CHECK (end_utc >= start_utc AND end_day >= start_day)
+);
+-- Serve selectInRange: the first branch (start inside the range) uses occurrence_start_end, the second (started before,
+-- still running at from) uses occurrence_end.
+CREATE INDEX occurrence_start_end ON occurrence(start_utc, end_utc);
+CREATE INDEX occurrence_end ON occurrence(end_utc);
+
+CREATE TABLE expansion_window (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  from_utc INTEGER NOT NULL,
+  to_utc INTEGER NOT NULL,
+  zone_id TEXT NOT NULL                  -- device zone used for all-day and floating rows
+);
+
+-- Occurrences of visible calendars in [from, to) (week, month, day).
+-- Title and location: an override row stores NULL for "inherit from the object" and an empty string for "explicitly
+-- empty" (COALESCE would otherwise fall back to the object value).
+-- A zero-length occurrence at from is inside, one at to is outside. Parameters in this order: from, to.
+-- Two branches so that both can use an index range: (1) starts in [from, to), (2) started before from and ends after
+-- from (and starts before to). The branches cannot overlap, so UNION ALL. ORDER BY names result columns (compound select).
+selectInRange:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation, o.event_color
+FROM occurrence o
+JOIN calendar c ON c.id = o.calendar_id
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.start_utc >= :from AND o.start_utc < :to
+  AND c.hidden = 0 AND obj.deleted = 0
+UNION ALL
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       c.color_override, c.server_color, c.can_modify, obj.state, obj.is_recurring, obj.is_invitation, o.event_color
+FROM occurrence o
+JOIN calendar c ON c.id = o.calendar_id
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.start_utc < :from AND o.end_utc > :from AND o.start_utc < :to
+  AND c.hidden = 0 AND obj.deleted = 0
+ORDER BY all_day DESC, start_utc, end_utc DESC, object_id, recurrence_key;
+
+-- One occurrence for the detail view and the notification (title and location via COALESCE).
+selectOccurrence:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       COALESCE(o.summary, obj.summary) AS title, COALESCE(o.location, obj.location) AS location,
+       o.is_override, obj.uid, obj.state, obj.is_recurring, obj.is_invitation
+FROM occurrence o
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.object_id = :objectId AND o.recurrence_key = :recurrenceKey;
+
+-- Rows of one object, e.g. as input of the reminder planning (8.2).
+-- Joined with the object so that an observer is notified when the object goes away through a cascade.
+selectOccurrencesOfObject:
+SELECT o.object_id, o.recurrence_key, o.calendar_id, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day,
+       o.zone_dependent, o.zone_id, o.summary, o.location, o.is_override
+FROM occurrence o
+JOIN calendar_object obj ON obj.id = o.object_id
+WHERE o.object_id = :objectId
+ORDER BY o.start_utc, o.recurrence_key;
+
+-- Replacing the rows of an object: deleteOccurrencesOfObject, then insertOccurrence per row, in one transaction.
+deleteOccurrencesOfObject:
+DELETE FROM occurrence WHERE object_id = :objectId;
+
+insertOccurrence:
+INSERT OR REPLACE INTO occurrence(object_id, recurrence_key, calendar_id, start_utc, end_utc, all_day, start_day, end_day,
+                                  zone_dependent, zone_id, summary, location, is_override)
+VALUES (:objectId, :recurrenceKey, :calendarId, :startUtc, :endUtc, :allDay, :startDay, :endDay,
+        :zoneDependent, :zoneId, :summary, :location, :isOverride);
+
+-- TE-05: sets the own colour of a row that insertOccurrence wrote (insertOccurrence itself keeps its columns).
+setOccurrenceColor:
+UPDATE occurrence SET event_color = :eventColor WHERE object_id = :objectId AND recurrence_key = :recurrenceKey;
+
+-- 5.3 rule 4: objects to expand again after a zone change.
+selectZoneDependentObjectIds:
+SELECT DISTINCT object_id FROM occurrence WHERE zone_dependent = 1;
+
+selectExpansionWindow:
+SELECT id, from_utc, to_utc, zone_id FROM expansion_window WHERE id = 1;
+
+upsertExpansionWindow:
+INSERT INTO expansion_window(id, from_utc, to_utc, zone_id) VALUES (1, :fromUtc, :toUtc, :zoneId)
+ON CONFLICT(id) DO UPDATE SET from_utc = excluded.from_utc, to_utc = excluded.to_utc, zone_id = excluded.zone_id;
+
+-- SU-01: one row per VEVENT object of the visible calendars with the stored text fields of the master and the span of the
+-- series (the search matches per object, not per occurrence). has_override = 1 when an override row exists, so the object
+-- text must be read for the own texts of the overrides. LIKE is only ASCII case-insensitive, so the caller matches.
+selectSearchObjects:
+SELECT obj.id, obj.calendar_id, obj.summary, obj.location, obj.description, obj.first_start_utc, obj.last_end_utc, obj.updated_at,
+       obj.state, obj.is_recurring, obj.is_invitation, c.color_override, c.server_color, c.can_modify,
+       CASE WHEN EXISTS (SELECT 1 FROM occurrence r WHERE r.object_id = obj.id AND r.is_override = 1) THEN 1 ELSE 0 END AS has_override
+FROM calendar_object obj
+JOIN calendar c ON c.id = obj.calendar_id
+WHERE c.hidden = 0 AND obj.deleted = 0 AND obj.component = 'VEVENT';
+
+-- SU-01: the occurrence rows of the matching objects (the own title and location of an override, NULL = inherited).
+selectSearchRows:
+SELECT o.object_id, o.recurrence_key, o.start_utc, o.end_utc, o.all_day, o.start_day, o.end_day, o.zone_id,
+       o.summary AS own_summary, o.location AS own_location, o.is_override, o.event_color
+FROM occurrence o
+WHERE o.object_id IN :objectIds;

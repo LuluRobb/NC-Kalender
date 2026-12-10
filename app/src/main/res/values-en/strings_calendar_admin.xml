@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendar management (S2-3, DA-04). English. -->
+<resources>
+    <string name="drawer_new_calendar">New calendar</string>
+    <string name="drawer_open_settings_cd">Open settings of %1$s</string>
+    <string name="drawer_visible_cd">Show %1$s</string>
+
+    <string name="calsettings_name">Name</string>
+    <string name="calsettings_color">Color</string>
+    <string name="calsettings_color_custom">Custom color</string>
+    <string name="calsettings_color_custom_open">Choose color</string>
+    <string name="colorpicker_hue">Hue</string>
+    <string name="colorpicker_saturation">Saturation</string>
+    <string name="colorpicker_brightness">Brightness</string>
+    <string name="colorpicker_degrees">%1$d°</string>
+    <string name="colorpicker_degrees_state">%1$d degrees</string>
+    <string name="colorpicker_percent">%1$d\u00A0%%</string>
+    <string name="colorpicker_percent_state">%1$d percent</string>
+    <string name="colorpicker_hex">Hex value</string>
+    <string name="colorpicker_hex_placeholder">#RRGGBB</string>
+    <string name="colorpicker_hex_error">Format #RRGGBB</string>
+    <string name="colorpicker_preview">Event</string>
+    <string name="calsettings_visible">Show</string>
+    <string name="calsettings_notify">Notify when others make changes</string>
+    <string name="calsettings_shared_by">Shared by %1$s</string>
+    <string name="calsettings_shared">Shared</string>
+    <string name="calsettings_read_only">Read only</string>
+    <string name="calsettings_read_write">Read and write</string>
+    <string name="calsettings_delete">Delete calendar</string>
+    <string name="calsettings_saving">Saving …</string>
+
+    <string name="newcal_title">New calendar</string>
+    <string name="newcal_create">Create</string>
+    <string name="newcal_name_placeholder">e.g. Family</string>
+
+    <string name="caldelete_title">Delete calendar?</string>
+    <string name="caldelete_text">All events in “%1$s” will be deleted, including for everyone it is shared with.</string>
+    <plurals name="caldelete_pending">
+        <item quantity="one">%1$d change that has not been uploaded will be lost.</item>
+        <item quantity="other">%1$d changes that have not been uploaded will be lost.</item>
+    </plurals>
+    <string name="caldelete_cancel">Cancel</string>
+    <string name="caldelete_confirm">Delete</string>
+
+    <string name="calerror_offline_title">No connection</string>
+    <string name="calerror_offline_text">Server not reachable (home network or VPN?).</string>
+    <string name="calerror_permission_title">Not allowed</string>
+    <string name="calerror_permission_text">The server does not allow this change to the calendar.</string>
+    <string name="calerror_not_found_title">Calendar not found</string>
+    <string name="calerror_not_found_text">The calendar no longer exists on the server.</string>
+    <string name="calerror_failed_title">That didn\'t work</string>
+    <string name="calerror_failed_text">The server did not accept the change. Nothing was changed.</string>
+    <string name="calerror_ok">OK</string>
+    <string name="calerror_busy_title">Sync in progress</string>
+    <string name="calerror_busy_text">Please try again in a moment.</string>
+    <string name="calsettings_system">Read only. Nextcloud manages this calendar itself.</string>
+
+    <string name="msg_calendar_created">Calendar created</string>
+    <string name="msg_calendar_deleted">Calendar deleted</string>
+</resources>

@@ -1,0 +1,70 @@
+-- SY-04: at most one waiting operation per object, ordered by seq (7.6).
+
+CREATE TABLE pending_op (
+  seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  object_id INTEGER NOT NULL UNIQUE REFERENCES calendar_object(id) ON DELETE CASCADE,
+  op TEXT NOT NULL,                      -- PUT | DELETE
+  enqueued_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,   -- failed attempts with a transient error (M6)
+  last_failure TEXT                      -- failure class only, never a message (SE-02)
+);
+
+-- SY-04: deleteOpOfObject followed by insertOp moves the object to the end of the queue. Use replaceOp to keep the place.
+deleteOpOfObject:
+DELETE FROM pending_op WHERE object_id = :objectId;
+
+insertOp:
+INSERT INTO pending_op(object_id, op, enqueued_at) VALUES (:objectId, :op, :enqueuedAt);
+
+-- Coalescing (7.6) in one statement. An existing row of the object keeps its seq (so pairs enqueued in a fixed order,
+-- like series split or calendar move, stay in order), takes the new op and enqueued_at, and gets attempts = 0.
+-- Only an object without a row is appended with a new seq at the end of the queue.
+replaceOp:
+INSERT INTO pending_op(object_id, op, enqueued_at) VALUES (:objectId, :op, :enqueuedAt)
+ON CONFLICT(object_id) DO UPDATE SET op = excluded.op, enqueued_at = excluded.enqueued_at, attempts = 0, last_failure = NULL;
+
+-- Joined with the object so that an observer is notified when the object goes away through a cascade.
+selectOpOfObject:
+SELECT p.seq, p.object_id, p.op, p.enqueued_at, p.attempts, p.last_failure
+FROM pending_op p JOIN calendar_object o ON o.id = p.object_id
+WHERE p.object_id = :objectId;
+
+-- Upload order (7.5 step 3); blocked objects (CONFLICT, REJECTED) are not listed.
+nextOps:
+SELECT p.seq, p.object_id, p.op, p.attempts, o.calendar_id, o.href, o.etag, o.uid, o.deleted, o.ever_sent,
+       o.local_version, o.suppress_scheduling
+FROM pending_op p JOIN calendar_object o ON o.id = p.object_id
+WHERE o.state = 'PENDING'
+ORDER BY p.seq;
+
+pendingCount:
+SELECT COUNT(*) FROM pending_op p JOIN calendar_object o ON o.id = p.object_id WHERE o.state = 'PENDING';
+
+-- SY-09: how long the oldest waiting change has been waiting (hint after 60 s).
+oldestPendingEnqueuedAt:
+SELECT p.enqueued_at AS oldestPendingEnqueuedAt FROM pending_op p JOIN calendar_object o ON o.id = p.object_id
+WHERE o.state = 'PENDING'
+ORDER BY p.enqueued_at
+LIMIT 1;
+
+-- M6: a transient failure (500, 502, 504) of the operation that was sent. Applies only while the object still has the
+-- local_version that was uploaded, so a newer edit (fresh row, attempts 0) is not counted.
+recordOpFailure:
+UPDATE pending_op SET attempts = attempts + 1, last_failure = :lastFailure
+WHERE object_id = :objectId
+  AND EXISTS (SELECT 1 FROM calendar_object o WHERE o.id = :objectId AND o.local_version = :localVersion);
+
+resetOpAttempts:
+UPDATE pending_op SET attempts = 0, last_failure = NULL WHERE object_id = :objectId;
+
+-- Repair at app start (5.5): objects in state PENDING that have no queue row, e.g. after an interrupted write.
+-- The caller enqueues PUT (or DELETE for a tombstone) for each.
+selectPendingObjectsWithoutOp:
+SELECT o.id, o.calendar_id, o.href, o.etag, o.deleted, o.ever_sent, o.local_version
+FROM calendar_object o
+WHERE o.state = 'PENDING' AND NOT EXISTS (SELECT 1 FROM pending_op p WHERE p.object_id = o.id)
+ORDER BY o.id;
+
+-- 7.5 step 2: write access revoked, the waiting operations of the calendar are dropped.
+deleteOpsOfCalendar:
+DELETE FROM pending_op WHERE object_id IN (SELECT id FROM calendar_object WHERE calendar_id = :calendarId);

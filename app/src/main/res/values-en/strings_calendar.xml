@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the calendar views, English (DA-04). -->
+<resources>
+    <string-array name="calendar_months_long">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="calendar_months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string name="calendar_title_month">%1$s %2$d</string>
+    <string name="calendar_title_two_months">%1$s / %2$s %3$d</string>
+
+    <string-array name="calendar_weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+
+    <string-array name="calendar_weekdays_long">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+
+    <string name="calendar_cd_day_header">%1$s, %3$s %2$d</string>
+    <string name="calendar_cd_day_today">Today, %1$s, %3$s %2$d</string>
+    <string name="calendar_cd_event_timed">%1$s, %2$s to %3$s</string>
+    <string name="calendar_cd_event_all_day">%1$s, all day</string>
+    <string name="calendar_cd_event_location">%1$s, %2$s</string>
+    <string name="calendar_cd_event_read_only">%1$s, read only</string>
+    <string name="calendar_cd_event_conflict">%1$s, conflict</string>
+    <string name="calendar_cd_event_past">%1$s, past</string>
+    <string name="calendar_cd_event_calendar">%1$s, calendar %2$s</string>
+    <string name="calendar_cd_event_days">%1$s, from %2$s to %3$s</string>
+    <string name="calendar_cd_date">%2$s %1$d</string>
+    <string name="calendar_cd_time_axis">Time axis</string>
+    <string name="calendar_cd_open_event">Open event</string>
+    <string name="calendar_cd_selection_draft">New event, draft, %1$s to %2$s. Tap to open the form.</string>
+    <string name="calendar_cd_selection_event">%1$s selected, %2$s to %3$s</string>
+    <string name="calendar_cd_selection_bar">%1$s selected, from %2$s to %3$s</string>
+
+    <string name="calendar_draft_title">New event</string>
+    <string name="calendar_series_title">Change recurring event</string>
+    <string name="calendar_series_text">Which events of the series should be changed?</string>
+    <string name="calendar_series_this">This event only</string>
+    <string name="calendar_series_following">This and all following events</string>
+    <string name="calendar_series_all">All events</string>
+    <string name="calendar_series_cancel">Cancel</string>
+    <string name="calendar_change_failed">The change could not be saved</string>
+
+    <string name="calendar_month_week_header">W</string>
+    <string name="calendar_month_more">+%1$d</string>
+    <string name="calendar_cd_week_number">Week %1$d</string>
+    <string name="calendar_cd_selected">selected</string>
+    <plurals name="calendar_cd_day_events">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
+    </plurals>
+
+    <string name="calendar_day_empty">No events on this day.</string>
+    <string name="calendar_day_head_date">%2$s %1$d</string>
+    <string name="calendar_cd_day_back">Back to month</string>
+    <string name="calendar_agenda_all_day">All-day</string>
+    <string name="calendar_agenda_begin">Start</string>
+    <string name="calendar_agenda_end">End</string>
+    <string name="calendar_agenda_short_date">%1$s, %3$s %2$d</string>
+    <string name="calendar_agenda_period_days">%1$s - %2$s</string>
+    <string name="calendar_agenda_period_times">%1$s, %2$s - %3$s, %4$s</string>
+    <string name="calendar_agenda_sub_with_location">%1$s · %2$s</string>
+    <string name="calendar_cd_now_marker">Now, %1$s</string>
+</resources>

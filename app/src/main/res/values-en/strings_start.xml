@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_teardown_title">Sign-out not completed</string>
+    <string name="start_teardown_text">Not all data could be deleted.</string>
+    <string name="start_teardown_retry">Try again</string>
+
+    <string name="start_failed_text">The calendar data could not be opened.</string>
+    <string name="start_failed_retry">Try again</string>
+</resources>

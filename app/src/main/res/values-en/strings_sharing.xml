@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shares_section">Sharing</string>
+    <string name="shares_entry">People and groups</string>
+    <string name="shares_title">Sharing</string>
+    <string name="shares_add">Add person or group</string>
+    <string name="shares_empty">Not shared with anyone yet.</string>
+    <string name="shares_retry">Try again</string>
+    <string name="shares_type_user">User</string>
+    <string name="shares_type_group">Group</string>
+    <string name="shares_type_other">Shared another way - manage in the web calendar</string>
+    <string name="shares_read_only">Read only</string>
+    <string name="shares_read_write">Read and write</string>
+    <string name="shares_remove">Remove share</string>
+    <string name="shares_access_title">Permission</string>
+    <string name="shares_access_cd">Permission of %1$s: %2$s, change</string>
+    <string name="sharesearch_title">Share with</string>
+    <string name="sharesearch_placeholder">Name of person or group</string>
+    <string name="sharesearch_clear_cd">Clear search</string>
+    <string name="sharesearch_hint">Enter at least two characters.</string>
+    <string name="sharesearch_searching">Searching …</string>
+    <string name="sharesearch_none">Nobody found.</string>
+    <string name="msg_shared_with">Shared with %1$s</string>
+    <string name="msg_share_not_applied">Could not share with %1$s</string>
+
+    <string name="drawer_group_subscriptions">Subscriptions</string>
+    <string name="drawer_subscription">Subscription</string>
+    <string name="drawer_add_subscription">Add subscription</string>
+    <string name="subsettings_kind">Subscription</string>
+    <string name="subsettings_updated">Last updated on %1$s</string>
+    <string name="subsettings_never_updated">Not updated yet</string>
+    <string name="subsettings_unavailable">The server is not providing the events right now. Saved events are kept.</string>
+    <string name="subsettings_remove">Remove subscription</string>
+    <string name="subremove_title">Remove subscription?</string>
+    <string name="subremove_text">“%1$s” is also removed in Nextcloud.</string>
+    <string name="subremove_confirm">Remove</string>
+    <string name="addsub_title">New subscription</string>
+    <string name="addsub_add">Add</string>
+    <string name="addsub_address">Address</string>
+    <string name="addsub_address_placeholder">https or webcal address of the ICS file</string>
+    <string name="addsub_address_invalid">Please provide an https or webcal address.</string>
+    <string name="addsub_name_placeholder">Name of the subscription</string>
+    <string name="msg_subscription_added">Subscription added</string>
+    <string name="msg_subscription_removed">Subscription removed</string>
+</resources>

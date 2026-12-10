@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (WI-01 bis WI-04). Nur Deutsch (DA-03), Du-Form. -->
+<resources>
+    <!-- Name in der Widget-Auswahl des Startbildschirms -->
+    <string name="widget_month_label">Monat</string>
+    <string name="widget_month_description">Der aktuelle Monat mit deinen Terminen.</string>
+    <string name="widget_week_label">Woche</string>
+    <string name="widget_week_description">Die Termine der aktuellen Woche.</string>
+
+    <!-- Ohne Konto oder bevor die Daten geöffnet sind; ein Tipp öffnet die App -->
+    <string name="widget_sign_in">In NC Kalender anmelden</string>
+
+    <!-- Start der App gescheitert oder noch nicht fertig: neutral, kein Hinweis auf das Konto -->
+    <string name="widget_open_app">NC Kalender öffnen</string>
+
+    <!-- Pfeile im Kopf des Monats-Widgets (Beschreibung für Bedienhilfen) -->
+    <string name="widget_prev_month">Vorheriger Monat</string>
+    <string name="widget_next_month">Nächster Monat</string>
+</resources>

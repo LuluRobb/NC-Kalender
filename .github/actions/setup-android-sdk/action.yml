@@ -1,0 +1,106 @@
+# Makes sure the Android SDK of the runner has what the build needs: the platform of compileSdk
+# (read from app/build.gradle.kts) and the matching build tools, with all licenses accepted.
+# The runner image ships a few SDK levels, a new compileSdk is often not among them yet. Without
+# this step the first build would depend on the Android Gradle Plugin downloading the platform
+# on its own (it only does that when the licenses are accepted). Needs a checked-out repository.
+name: Set up Android SDK
+description: Installs the Android platform and build tools of compileSdk and accepts the SDK licenses.
+
+outputs:
+  build-tools-dir:
+    description: >-
+      Directory of the build tools with apksigner and aapt2: the version of compileSdk when
+      it is there, otherwise the highest stable version (release candidates are skipped).
+      Empty when no build tools were found.
+    value: ${{ steps.sdk.outputs.build-tools-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install platform and build tools
+      id: sdk
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -z "$sdk" ] || [ ! -d "$sdk" ]; then
+          echo "::error::ANDROID_HOME is not set or does not exist on this runner"
+          exit 1
+        fi
+
+        compile_sdk=$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)
+        if [ -z "$compile_sdk" ]; then
+          echo "::error::compileSdk not found in app/build.gradle.kts"
+          exit 1
+        fi
+        echo "compileSdk is $compile_sdk"
+
+        sdkmanager=$(ls "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+        if [ -z "$sdkmanager" ]; then
+          echo "::error::sdkmanager not found in $sdk/cmdline-tools"
+          exit 1
+        fi
+
+        # Licenses first: sdkmanager and the Android Gradle Plugin both need them. "yes" ends
+        # with SIGPIPE when sdkmanager stops reading, which is fine.
+        set +o pipefail
+        yes | "$sdkmanager" --licenses > /dev/null
+        set -o pipefail
+
+        # Installs one package unless its folder exists already. Success is judged by the folder:
+        # the output format and exit code of sdkmanager differ between versions.
+        install_package() {
+          local dir="$sdk/${1/;/\/}"
+          if [ -d "$dir" ]; then
+            echo "$1 is already installed"
+            return 0
+          fi
+          echo "Installing $1"
+          yes | "$sdkmanager" --install "$1" > "${RUNNER_TEMP:-/tmp}/sdkmanager.log" 2>&1 || true
+          [ -d "$dir" ]
+        }
+
+        # Newer platforms are named android-<n>.0 (api 37 -> platforms;android-37.0), older ones
+        # android-<n>. Take whichever exists or can be installed.
+        platform_found=0
+        for candidate in "platforms;android-$compile_sdk.0" "platforms;android-$compile_sdk"; do
+          if install_package "$candidate"; then
+            platform_found=1
+            break
+          fi
+        done
+        if [ "$platform_found" -ne 1 ]; then
+          cat "${RUNNER_TEMP:-/tmp}/sdkmanager.log" || true
+          echo "::error::No SDK platform for compileSdk $compile_sdk could be installed"
+          exit 1
+        fi
+
+        # The build tools are optional here: without them the Android Gradle Plugin downloads its own.
+        if ! install_package "build-tools;$compile_sdk.0.0"; then
+          echo "::warning::build-tools;$compile_sdk.0.0 could not be installed, the Android Gradle Plugin picks its own build tools"
+        fi
+
+        # Build tools for apksigner and aapt2 (used by the release workflows): the version of
+        # compileSdk if it is complete, else the highest stable one. Names with a suffix such as
+        # 37.0.0-rc1 are skipped. The directory is handed on as an output, so the workflows do
+        # not have to guess it with ls.
+        has_tools() {
+          [ -f "$1/apksigner" ] && [ -f "$1/aapt2" ]
+        }
+        tools_dir="$sdk/build-tools/$compile_sdk.0.0"
+        if ! has_tools "$tools_dir"; then
+          tools_dir=""
+          for name in $(ls "$sdk/build-tools" 2>/dev/null | sed -n '/^[0-9][0-9]*\(\.[0-9][0-9]*\)*$/p' | sort -V -r); do
+            if has_tools "$sdk/build-tools/$name"; then
+              tools_dir="$sdk/build-tools/$name"
+              break
+            fi
+          done
+        fi
+        if [ -z "$tools_dir" ]; then
+          echo "::warning::No build tools with apksigner and aapt2 found in $sdk/build-tools"
+        else
+          echo "Build tools: $tools_dir"
+        fi
+        echo "build-tools-dir=$tools_dir" >> "$GITHUB_OUTPUT"

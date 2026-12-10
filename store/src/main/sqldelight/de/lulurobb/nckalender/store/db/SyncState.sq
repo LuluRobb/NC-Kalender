@@ -1,0 +1,38 @@
+-- SY-09, SY-10: state of the last sync runs. The single row is created by the first write (no setup step needed).
+
+CREATE TABLE sync_state (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  last_success_at INTEGER,
+  last_attempt_at INTEGER,
+  offline INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  last_upload_failed INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  problem TEXT,                          -- SyncProblem or NULL
+  problem_since INTEGER,
+  last_principal_check_at INTEGER
+);
+
+-- NULL result: nothing was ever written, read it as "never synced".
+selectSyncState:
+SELECT id, last_success_at, last_attempt_at, offline, last_upload_failed, problem, problem_since, last_principal_check_at
+FROM sync_state WHERE id = 1;
+
+-- 7.5 step 5: written at the end of every run.
+recordSyncAttempt:
+INSERT INTO sync_state(id, last_attempt_at, offline, last_upload_failed, problem, problem_since)
+VALUES (1, :attemptAt, :offline, :lastUploadFailed, :problem, :problemSince)
+ON CONFLICT(id) DO UPDATE SET
+  last_attempt_at = excluded.last_attempt_at,
+  offline = excluded.offline,
+  last_upload_failed = excluded.last_upload_failed,
+  problem = excluded.problem,
+  problem_since = excluded.problem_since;
+
+-- Only for runs that were not aborted.
+recordSyncSuccess:
+INSERT INTO sync_state(id, last_success_at) VALUES (1, :successAt)
+ON CONFLICT(id) DO UPDATE SET last_success_at = excluded.last_success_at;
+
+-- 7.3 step 2: principal data is refreshed at most once a day.
+recordPrincipalCheck:
+INSERT INTO sync_state(id, last_principal_check_at) VALUES (1, :checkedAt)
+ON CONFLICT(id) DO UPDATE SET last_principal_check_at = excluded.last_principal_check_at;

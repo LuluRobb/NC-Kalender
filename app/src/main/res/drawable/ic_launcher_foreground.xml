@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Own neutral calendar glyph (no third-party logo), centered in the 108dp adaptive canvas.
+     Bounds x 30..78, y 28..80 stay inside the safe zone (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <!-- Calendar page: frame and header band, window cut out (even-odd), six date squares inside the window. -->
+  <path
+      android:fillColor="@android:color/white"
+      android:fillType="evenOdd"
+      android:pathData="M35,34H73A5,5 0 0 1 78,39V75A5,5 0 0 1 73,80H35A5,5 0 0 1 30,75V39A5,5 0 0 1 35,34ZM34,46H74V76H34ZM40,52H46V58H40ZM51,52H57V58H51ZM62,52H68V58H62ZM40,63H46V69H40ZM51,63H57V69H51ZM62,63H68V69H62Z" />
+  <!-- Two binder rings on top of the page. -->
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M42,30A2,2 0 0 1 46,30V38A2,2 0 0 1 42,38ZM62,30A2,2 0 0 1 66,30V38A2,2 0 0 1 62,38Z" />
+</vector>

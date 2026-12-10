@@ -1,0 +1,112 @@
+package de.lulurobb.nckalender.ui.settings
+
+import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.settings.AppSettings
+import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
+import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
+import de.lulurobb.nckalender.model.settings.ThemeMode
+import de.lulurobb.nckalender.model.settings.WeekStart
+import de.lulurobb.nckalender.model.system.PermissionState
+import de.lulurobb.nckalender.model.update.UpdateState
+import de.lulurobb.nckalender.state.AppPlatform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+/** The values the settings root and the pages of the device settings show (ES-01 to ES-06, ER-07). */
+data class SettingsState(
+    val settings: AppSettings,
+    val account: AccountView?,
+    val permissions: PermissionState,
+    /** For the summary line of the "Updates" row on the root. */
+    val update: UpdateState,
+    val versionName: String,
+) {
+    /** The account holds the server address and the names and stays out of logs (SE-02). */
+    override fun toString(): String =
+        "SettingsState(settings=$settings, account=${if (account != null) "present" else "none"}, permissions=$permissions, " +
+            "update=${update::class.simpleName}, versionName=$versionName)"
+}
+
+/** The choices of ES-04 in minutes. */
+val DURATION_OPTIONS: List<Int> = listOf(15, 30, 45, 60, 90, 120)
+
+/** The choices of ES-02, in the order of the chips. */
+val WEEK_START_OPTIONS: List<WeekStart> = listOf(WeekStart.MONDAY, WeekStart.SATURDAY, WeekStart.SUNDAY)
+
+/** The choices of DA-02. */
+val THEME_OPTIONS: List<ThemeMode> = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+
+/** The choices of ES-05 (none, at start, 5, 10, 15, 30 minutes, 1 hour, 1 day before). */
+val TIMED_REMINDER_OPTIONS: List<DefaultTimedReminder> = DefaultTimedReminder.entries
+
+/** The choices of ES-06 (none, same day 9:00, day before 9:00 and 18:00). */
+val ALL_DAY_REMINDER_OPTIONS: List<DefaultAllDayReminder> = DefaultAllDayReminder.entries
+
+/**
+ * State holder of the settings root and the device settings pages Darstellung, Kalender and Erinnerungen (9.1, ES-01
+ * to ES-06, DA-02, ER-07). It reads everything from the platform; every change goes through
+ * [AppPlatform.updateSettings] with one `copy`, so the stored value is the only truth (DA-02 is app-local: the
+ * platform persists the theme where `MainActivity` reads it before the first frame, 9.5). The sync interval belongs to
+ * [SyncDetailsModel]. The scope must outlive the screen; the model stops collecting when it is cancelled.
+ */
+class SettingsModel(private val platform: AppPlatform, scope: CoroutineScope) {
+
+    val state: StateFlow<SettingsState> = combine(
+        platform.settings,
+        platform.account,
+        platform.permissions,
+        platform.update,
+    ) { settings, account, permissions, update ->
+        SettingsState(settings, account, permissions, update, platform.versionName)
+    }.stateIn(
+        scope,
+        SharingStarted.Eagerly,
+        SettingsState(
+            platform.settings.value,
+            platform.account.value,
+            platform.permissions.value,
+            platform.update.value,
+            platform.versionName,
+        ),
+    )
+
+    /** DA-02. */
+    fun setThemeMode(mode: ThemeMode) = platform.updateSettings { it.copy(themeMode = mode) }
+
+    /** ES-02. */
+    fun setWeekStart(start: WeekStart) = platform.updateSettings { it.copy(weekStart = start) }
+
+    /** ES-03. */
+    fun setShowWeekNumbers(show: Boolean) = platform.updateSettings { it.copy(showWeekNumbers = show) }
+
+    /** ES-04; a value outside [DURATION_OPTIONS] is ignored. */
+    fun setDefaultDuration(minutes: Int) {
+        if (minutes !in DURATION_OPTIONS) return
+        platform.updateSettings { it.copy(defaultDurationMinutes = minutes) }
+    }
+
+    /** ES-05. */
+    fun setDefaultTimedReminder(value: DefaultTimedReminder) = platform.updateSettings { it.copy(defaultTimedReminder = value) }
+
+    /** ES-06. */
+    fun setDefaultAllDayReminder(value: DefaultAllDayReminder) = platform.updateSettings { it.copy(defaultAllDayReminder = value) }
+
+    /** The page comes back from the system settings (ER-07): read the permissions again. */
+    fun refreshPermissions() = platform.refreshPermissions()
+}
+
+/**
+ * The letters of the avatar (DESIGN 5.11): the first letters of the first two words of the display name, else of the
+ * login name (split at spaces, dots, dashes and underscores). Empty names give "?".
+ */
+fun accountInitials(displayName: String?, loginName: String): String {
+    val source = displayName?.takeIf { it.isNotBlank() } ?: loginName
+    val letters = source.split(' ', '.', '-', '_', '@').filter { it.isNotBlank() }.take(2).map { it.first().uppercaseChar() }
+    return if (letters.isEmpty()) "?" else letters.joinToString("")
+}
+
+/** The name the account card shows: the display name, else the login name. */
+fun AccountView.shownName(): String = displayName?.takeIf { it.isNotBlank() } ?: loginName

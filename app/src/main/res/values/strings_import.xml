@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the import screen and of the calls from other apps (AP-24: IM-01 to IM-05). German only (DA-03), informal address. -->
+<resources>
+    <!-- Import screen (IM-02, DESIGN 5.12) -->
+    <string name="import_title">Termine importieren</string>
+    <string name="import_action">Importieren</string>
+    <string name="import_loading">Datei wird gelesen ...</string>
+    <string name="import_file">Datei: %1$s</string>
+    <string name="import_file_unnamed">Datei ohne Namen</string>
+    <string name="import_untitled">(Ohne Titel)</string>
+    <string name="import_calendar">Kalender</string>
+
+    <!-- Counts of the file -->
+    <plurals name="import_events_in_file">
+        <item quantity="one">%d Termin in der Datei</item>
+        <item quantity="other">%d Termine in der Datei</item>
+    </plurals>
+    <plurals name="import_count_new">
+        <item quantity="one">%d neuer Termin</item>
+        <item quantity="other">%d neue Termine</item>
+    </plurals>
+    <plurals name="import_count_updated">
+        <item quantity="one">%d Termin wird aktualisiert</item>
+        <item quantity="other">%d Termine werden aktualisiert</item>
+    </plurals>
+    <plurals name="import_count_older">
+        <item quantity="one">%d Termin wird übersprungen (vorhandener ist neuer)</item>
+        <item quantity="other">%d Termine werden übersprungen (vorhandene sind neuer)</item>
+    </plurals>
+    <plurals name="import_count_tasks">
+        <item quantity="one">%d Aufgabe in der Datei wird übersprungen</item>
+        <item quantity="other">%d Aufgaben in der Datei werden übersprungen</item>
+    </plurals>
+
+    <!-- One event -->
+    <string name="import_tag_existing">Schon vorhanden - wird aktualisiert</string>
+    <string name="import_tag_existing_in">Schon vorhanden in %1$s - wird aktualisiert</string>
+    <string name="import_when_same_day">%1$s, %2$s - %3$s</string>
+    <string name="import_when_span">%1$s, %2$s - %3$s, %4$s</string>
+    <string name="import_when_all_day">%1$s, ganztägig</string>
+    <string name="import_when_all_day_span">%1$s - %2$s, ganztägig</string>
+
+    <!-- Problems of a file (ImportProblem) -->
+    <string name="import_problem_no_events">Die Datei enthält keine Termine.</string>
+    <string name="import_problem_unreadable">Die Datei konnte nicht gelesen werden.</string>
+    <string name="import_problem_too_large">Die Datei ist zu groß. Es sind höchstens 10 MB möglich.</string>
+    <string name="import_problem_session_gone">Der Import ist nicht mehr offen. Öffne die Datei bitte noch einmal.</string>
+
+    <!-- Result that stays on the screen -->
+    <string name="import_notice_nothing">Es wurde nichts importiert.</string>
+    <string name="import_notice_failed">Das hat nicht geklappt. Bitte versuche es noch einmal.</string>
+
+    <!-- Calls from other apps (IM-01, IM-03, 10.1) -->
+    <string name="external_need_account">Melde dich zuerst in NC Kalender an. Danach kannst du den Termin oder die Datei noch einmal an die App übergeben.</string>
+    <string name="external_need_account_title">Noch nicht angemeldet</string>
+    <string name="external_unsupported_title">Aufruf nicht möglich</string>
+    <string name="external_unsupported">Dieser Aufruf wird von NC Kalender nicht unterstützt.</string>
+    <string name="external_open_app">NC Kalender öffnen</string>
+    <string name="external_close">Schließen</string>
+    <string name="external_waiting">Wird geöffnet ...</string>
+</resources>

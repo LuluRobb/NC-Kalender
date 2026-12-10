@@ -1,0 +1,42 @@
+-- One-time messages for the UI (SY-07, 14.1 Nr. 4). No foreign keys: a notice outlives the calendar it talks about.
+
+CREATE TABLE notice (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,                    -- CALENDAR_GONE | WRITE_REVOKED | OBJECT_REJECTED
+  calendar_name TEXT,
+  event_title TEXT,
+  count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  snackbar_shown INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  acknowledged INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0
+);
+
+insertNotice:
+INSERT INTO notice(kind, calendar_name, event_title, count, created_at) VALUES (:kind, :calendarName, :eventTitle, :count, :createdAt);
+
+-- Sync details: all notices until they are acknowledged.
+selectOpenNotices:
+SELECT id, kind, calendar_name, event_title, count, created_at, snackbar_shown, acknowledged
+FROM notice WHERE acknowledged = 0 ORDER BY created_at, id;
+
+-- Notices that still need their one-time snackbar.
+selectNoticesForSnackbar:
+SELECT id, kind, calendar_name, event_title, count, created_at, snackbar_shown, acknowledged
+FROM notice WHERE snackbar_shown = 0 AND acknowledged = 0 ORDER BY created_at, id;
+
+openNoticeCount:
+SELECT COUNT(*) FROM notice WHERE acknowledged = 0;
+
+markNoticeSnackbarShown:
+UPDATE notice SET snackbar_shown = 1 WHERE id = :id;
+
+-- "OK" in the sync details.
+acknowledgeNotice:
+UPDATE notice SET acknowledged = 1, snackbar_shown = 1 WHERE id = :id;
+
+acknowledgeAllNotices:
+UPDATE notice SET acknowledged = 1, snackbar_shown = 1 WHERE acknowledged = 0;
+
+-- Housekeeping for acknowledged notices.
+deleteAcknowledgedNoticesBefore:
+DELETE FROM notice WHERE acknowledged = 1 AND created_at < :createdBefore;

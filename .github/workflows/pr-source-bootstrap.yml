@@ -1,0 +1,36 @@
+# TEMPORARY file. It only exists to bootstrap the first pull request into main while main has
+# no workflows yet (pr-source.yml runs via pull_request_target from the base branch, so the
+# required check "PR source" cannot appear for that first PR).
+# It must be removed right after the first merge, because a pull_request workflow runs from
+# the head of the PR. Pull requests from forks need maintainer approval in this repository.
+# It performs the same verification as pr-source.yml.
+name: PR source bootstrap
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  check:
+    name: PR source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check head repository and branch
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            echo "::error::Pull requests into main must come from $THIS_REPO, not from a fork ($HEAD_REPO)"
+            exit 1
+          fi
+          if [ "$HEAD_REF" != "development" ]; then
+            echo "::error::Pull requests into main must come from the branch development"
+            exit 1
+          fi
+          echo "OK: source is $THIS_REPO:development"

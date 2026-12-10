@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: gallery of all building blocks and states with synthetic data (docs/architektur.md 9.10).
+     Start a scenario directly with
+     adb shell am start -n de.lulurobb.nckalender/.ui.gallery.GalleryActivity -e scenario list -e theme dark
+     Extras: scenario (id or "list"), theme (light, dark, system), glass (off = "Transparenz reduzieren"),
+     accent (default, teal, violet, gold, system). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name=".ui.gallery.GalleryActivity"
+            android:exported="true"
+            android:label="@string/gallery_label"
+            android:taskAffinity="de.lulurobb.nckalender.gallery"
+            android:theme="@style/Theme.NcKalender"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- getLaunchIntentForPackage prefers CATEGORY_INFO, so debug builds resolve to MainActivity and not to
+             the gallery. The manifest merger adds this filter to MainActivity of the main manifest; exported is repeated here
+             (same value as there) because lint checks every manifest with an intent filter on its own. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

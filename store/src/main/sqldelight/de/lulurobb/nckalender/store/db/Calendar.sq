@@ -1,0 +1,133 @@
+-- KA-01..KA-07: calendar collections of the account. Flag columns use the built-in Boolean type hint.
+
+CREATE TABLE calendar (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  href TEXT NOT NULL UNIQUE,             -- collection path, normalized (HrefNormalizer, 7.1)
+  display_name TEXT NOT NULL,
+  server_color INTEGER,                  -- ARGB from calendar-color (#RRGGBB or #RRGGBBAA, alpha ignored)
+  color_override INTEGER,                -- KA-03, this device only
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL,                    -- OWN | SHARED | SUBSCRIPTION
+  share_kind TEXT NOT NULL DEFAULT 'NONE', -- NONE | UNKNOWN | USER | GROUP (KA-07, 14.1 Nr. 1)
+  owner_display_name TEXT,
+  can_create INTEGER AS kotlin.Boolean NOT NULL,
+  can_modify INTEGER AS kotlin.Boolean NOT NULL,
+  can_delete INTEGER AS kotlin.Boolean NOT NULL,
+  components TEXT NOT NULL,              -- "VEVENT,VTODO", empty = all allowed (RFC 4791)
+  hidden INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- KA-02, this device only
+  sync_enabled INTEGER AS kotlin.Boolean NOT NULL DEFAULT 1, -- 0 for task-only lists and subscriptions in the MVP
+  ctag TEXT,
+  sync_token TEXT,                       -- stored and sent unchanged
+  supports_sync_collection INTEGER AS kotlin.Boolean NOT NULL DEFAULT 1,
+  force_full_sync INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
+  missing_count INTEGER NOT NULL DEFAULT 0, -- consecutive plausible listings without this calendar (M7)
+  last_full_sync_at INTEGER,
+  last_synced_at INTEGER,
+  notify_changes INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0, -- ER-08, this device only, default off. Added with schema version 2 (migrations/1.sqm)
+  subscription_source TEXT               -- FR-04, cs:source of a SUBSCRIPTION, NULL otherwise. Added with schema version 2 (migrations/1.sqm)
+);
+
+selectAllCalendars:
+SELECT * FROM calendar ORDER BY sort_order, id;
+
+selectSyncableCalendars:
+SELECT * FROM calendar WHERE sync_enabled = 1 ORDER BY sort_order, id;
+
+selectCalendarById:
+SELECT * FROM calendar WHERE id = :id;
+
+selectCalendarByHref:
+SELECT * FROM calendar WHERE href = :href;
+
+-- Calendars whose missing_count reached the removal threshold (7.5 step 2, M7: 2).
+selectCalendarsMissing:
+SELECT * FROM calendar WHERE missing_count >= :threshold;
+
+-- 7.5 step 2: creates a calendar or takes over the server properties of an existing one.
+-- Device-local values (hidden, color_override) and the sync bookkeeping (ctag, sync_token, ...) stay untouched.
+-- A calendar that shows up again gets missing_count = 0.
+upsertCalendar:
+INSERT INTO calendar(href, display_name, server_color, sort_order, kind, share_kind, owner_display_name,
+                     can_create, can_modify, can_delete, components, sync_enabled)
+VALUES (:href, :displayName, :serverColor, :sortOrder, :kind, :shareKind, :ownerDisplayName,
+        :canCreate, :canModify, :canDelete, :components, :syncEnabled)
+ON CONFLICT(href) DO UPDATE SET
+  display_name = excluded.display_name,
+  server_color = excluded.server_color,
+  sort_order = excluded.sort_order,
+  kind = excluded.kind,
+  share_kind = excluded.share_kind,
+  owner_display_name = excluded.owner_display_name,
+  can_create = excluded.can_create,
+  can_modify = excluded.can_modify,
+  can_delete = excluded.can_delete,
+  components = excluded.components,
+  sync_enabled = excluded.sync_enabled,
+  missing_count = 0;
+
+-- M7: after a plausible listing, every calendar that was not in it counts one missing run.
+incrementMissingCountExcept:
+UPDATE calendar SET missing_count = missing_count + 1 WHERE href NOT IN :presentHrefs;
+
+-- M7 / 404 on a collection: counts like "missing from the list".
+incrementMissingCount:
+UPDATE calendar SET missing_count = missing_count + 1 WHERE id = :id;
+
+resetMissingCount:
+UPDATE calendar SET missing_count = 0 WHERE id = :id;
+
+-- Cascades to objects, occurrences, queue rows, conflicts and reminders.
+deleteCalendar:
+DELETE FROM calendar WHERE id = :id;
+
+-- KA-02
+updateCalendarHidden:
+UPDATE calendar SET hidden = :hidden WHERE id = :id;
+
+-- FR-04: the subscribed address of a subscription, set by the calendar list sync after the upsert.
+updateCalendarSubscriptionSource:
+UPDATE calendar SET subscription_source = :source WHERE href = :href;
+
+-- ER-08
+updateCalendarNotifyChanges:
+UPDATE calendar SET notify_changes = :notifyChanges WHERE id = :id;
+
+-- Only for tests: they use it to simulate a row written by an older build. The app never writes or reads color_override any more.
+updateCalendarColorOverride:
+UPDATE calendar SET color_override = :colorOverride WHERE id = :id;
+
+-- KA-04: after the server confirmed a rename (PROPPATCH). No schema change, query only.
+updateCalendarDisplayName:
+UPDATE calendar SET display_name = :displayName WHERE id = :id;
+
+-- KA-08: after the server confirmed a new calendar-color (PROPPATCH); the device override is dropped with it.
+updateCalendarServerColor:
+UPDATE calendar SET server_color = :serverColor, color_override = NULL WHERE id = :id;
+
+-- 7.5 step 2 (write access revoked) and after a 403 on upload (calendarRights).
+updateCalendarRights:
+UPDATE calendar SET can_create = :canCreate, can_modify = :canModify, can_delete = :canDelete WHERE id = :id;
+
+updateCalendarForceFullSync:
+UPDATE calendar SET force_full_sync = :forceFullSync WHERE id = :id;
+
+updateCalendarSupportsSyncCollection:
+UPDATE calendar SET supports_sync_collection = :supportsSyncCollection WHERE id = :id;
+
+-- InvalidSyncToken (403 valid-sync-token): drop the token, the next run does a full comparison.
+clearCalendarSyncToken:
+UPDATE calendar SET sync_token = NULL WHERE id = :id;
+
+-- 7.5 step 4.7: after an incremental download was applied completely.
+updateCalendarSyncResult:
+UPDATE calendar SET ctag = :ctag, sync_token = :syncToken, last_synced_at = :syncedAt WHERE id = :id;
+
+-- 7.5 step 4.7: after a full comparison was applied completely.
+updateCalendarFullSyncResult:
+UPDATE calendar
+SET ctag = :ctag, sync_token = :syncToken, last_synced_at = :syncedAt, last_full_sync_at = :syncedAt, force_full_sync = 0
+WHERE id = :id;
+
+-- Calendar without any sync-token support (7.5 step 4.2).
+updateCalendarSyncTokenUnsupported:
+UPDATE calendar SET supports_sync_collection = 0, sync_token = NULL WHERE id = :id;

@@ -1,0 +1,64 @@
+-- KO-01: exactly one account. Flag columns use the built-in Boolean type hint, no adapter needed.
+
+CREATE TABLE account (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  server_url TEXT NOT NULL,              -- validated https base URL after status.php redirects (7.2), may contain a sub path
+  login_name TEXT NOT NULL,              -- Basic auth user from Login Flow v2 (loginName)
+  user_id TEXT NOT NULL,                 -- from current-user-principal, never built from loginName
+  display_name TEXT,
+  principal_href TEXT NOT NULL,
+  calendar_home_href TEXT NOT NULL,
+  user_addresses TEXT NOT NULL DEFAULT '', -- calendar-user-address-set (mailto:), one per line, lower case (m2)
+  default_calendar_href TEXT,            -- schedule-default-calendar-URL (TE-15)
+  last_used_calendar_href TEXT,          -- TE-15
+  server_version TEXT,                   -- from status.php
+  state TEXT NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE | AUTH_INVALID (KO-04)
+  created_at INTEGER NOT NULL
+);
+
+selectAccount:
+SELECT * FROM account WHERE id = 1;
+
+-- Creates the account row or, for a re-login of the same user, refreshes it. Keeps created_at and last_used_calendar_href.
+upsertAccount:
+INSERT INTO account(id, server_url, login_name, user_id, display_name, principal_href, calendar_home_href,
+                    user_addresses, default_calendar_href, server_version, state, created_at)
+VALUES (1, :serverUrl, :loginName, :userId, :displayName, :principalHref, :calendarHomeHref,
+        :userAddresses, :defaultCalendarHref, :serverVersion, :state, :createdAt)
+ON CONFLICT(id) DO UPDATE SET
+  server_url = excluded.server_url,
+  login_name = excluded.login_name,
+  user_id = excluded.user_id,
+  display_name = excluded.display_name,
+  principal_href = excluded.principal_href,
+  calendar_home_href = excluded.calendar_home_href,
+  user_addresses = excluded.user_addresses,
+  default_calendar_href = excluded.default_calendar_href,
+  server_version = excluded.server_version,
+  state = excluded.state;
+
+updateAccountState:
+UPDATE account SET state = :state WHERE id = 1;
+
+-- Principal discovery (7.3 step 2).
+updateAccountDiscovery:
+UPDATE account
+SET display_name = :displayName,
+    principal_href = :principalHref,
+    calendar_home_href = :calendarHomeHref,
+    user_addresses = :userAddresses,
+    default_calendar_href = :defaultCalendarHref
+WHERE id = 1;
+
+updateAccountLoginName:
+UPDATE account SET login_name = :loginName WHERE id = 1;
+
+updateServerVersion:
+UPDATE account SET server_version = :serverVersion WHERE id = 1;
+
+-- TE-15
+updateLastUsedCalendar:
+UPDATE account SET last_used_calendar_href = :href WHERE id = 1;
+
+deleteAccount:
+DELETE FROM account;

@@ -1,0 +1,46 @@
+-- AP-16 planner state: which objects the reminder planner has planned, up to when, in which zone and with which version
+-- of the planning rules. Drives the repair at start-up and after a window, zone or rule change: nothing depends on what an
+-- earlier run returned in memory, so a crash between two steps is repaired by the next run.
+
+CREATE TABLE reminder_planned (
+  object_id INTEGER NOT NULL PRIMARY KEY REFERENCES calendar_object(id) ON DELETE CASCADE,
+  planned_until INTEGER NOT NULL,        -- recurring events: end of the planned range; others: Long.MAX_VALUE
+  planned_zone TEXT NOT NULL,            -- device zone the triggers were computed in
+  planner_version INTEGER NOT NULL
+);
+
+upsertPlanned:
+INSERT INTO reminder_planned(object_id, planned_until, planned_zone, planner_version)
+VALUES (:objectId, :plannedUntil, :plannedZone, :plannerVersion)
+ON CONFLICT(object_id) DO UPDATE SET
+  planned_until = excluded.planned_until,
+  planned_zone = excluded.planned_zone,
+  planner_version = excluded.planner_version;
+
+selectPlanned:
+SELECT object_id, planned_until, planned_zone, planner_version FROM reminder_planned WHERE object_id = :objectId;
+
+-- Event objects that need planning, in id order after :afterId, at most :batch of them: never planned, planned for a shorter
+-- horizon, in another zone or by an older version of the rules. Tombstones are left out (their rows stay for an undo).
+selectObjectIdsToPlan:
+SELECT o.id FROM calendar_object o
+LEFT JOIN reminder_planned p ON p.object_id = o.id
+WHERE o.component = 'VEVENT' AND o.deleted = 0 AND o.id > :afterId
+  AND (p.object_id IS NULL OR p.planned_until < :horizon OR p.planned_zone <> :zone OR p.planner_version <> :version)
+ORDER BY o.id
+LIMIT :batch;
+
+-- A planned_at in the future (the clock was set back) would hold a reminder back for good: bring it to :now.
+clampPlannedAt:
+UPDATE reminder SET planned_at = :now WHERE object_id = :objectId AND planned_at > :now;
+
+-- Housekeeping: rows whose occurrence ended before :endedBefore and whose trigger lies before :triggerBefore are of no use.
+-- A row whose trigger is still ahead stays (alarm long after the end of an event, absolute alarm).
+deleteStaleReminders:
+DELETE FROM reminder WHERE occurrence_end_utc < :endedBefore AND trigger_utc < :triggerBefore;
+
+-- Delivered keys by the trigger time they carry (the last part of the key, see fireKey), not by the wall clock of the
+-- delivery: a clock that jumps cannot make an old key disappear while its reminder can still be delivered.
+deleteFiredByTriggerBefore:
+DELETE FROM fired_reminder
+WHERE CAST(substr(fire_key, length(rtrim(fire_key, '0123456789')) + 1) AS INTEGER) < :triggerBefore;

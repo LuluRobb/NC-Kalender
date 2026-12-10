@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_month_label">Month</string>
+    <string name="widget_month_description">The current month with your events.</string>
+    <string name="widget_week_label">Week</string>
+    <string name="widget_week_description">The events of the current week.</string>
+
+    <string name="widget_sign_in">Sign in to NC Kalender</string>
+    <string name="widget_open_app">Open NC Kalender</string>
+
+    <string name="widget_prev_month">Previous month</string>
+    <string name="widget_next_month">Next month</string>
+</resources>

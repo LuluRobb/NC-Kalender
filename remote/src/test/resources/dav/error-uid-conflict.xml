@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<d:error xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:s="http://sabredav.org/ns">
+  <s:exception>Sabre\DAV\Exception\Conflict</s:exception>
+  <s:message>Calendar object with uid already exists in this calendar collection.</s:message>
+  <c:no-uid-conflict><d:href>/remote.php/dav/calendars/alice/personal/Existing%20Event.ics</d:href></c:no-uid-conflict>
+</d:error>

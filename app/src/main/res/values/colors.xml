@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same value as the light app background in klickdummy/DESIGN.md (token bg). -->
+    <color name="nck_window_background">#FFFFFFFF</color>
+
+    <!-- Launcher icon: flat accent fill (token accent-fill in klickdummy/DESIGN.md) behind a white calendar glyph. -->
+    <color name="ic_launcher_fill">#FF0878BA</color>
+</resources>
