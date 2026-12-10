@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * What the attendee field of the form and the dialog "Teilnehmer hinzufügen" show (TN-01, TN-02, DESIGN 6.8).
+ * What the attendee field of the form and the dialog "Teilnehmer hinzufügen" show (TN-01, TN-02, DESIGN 6.9).
  *
  * @param attendees the chosen attendees in their order (the chips)
  * @param query the text of the search field
@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * @param searching a search is running
  * @param offline the last search could not reach the server: the hint "Suche braucht eine Verbindung ..." shows
  * @param failed the server answered the last search with an error
- * @param externalWarning a newly added attendee is not a Nextcloud user: the warning about the invitation links shows (DESIGN 6.8)
+ * @param externalWarning a newly added attendee is not a Nextcloud user: the warning about the invitation links shows (DESIGN 6.9)
  * @param pickerOpen the dialog "Teilnehmer hinzufügen" is open
  */
 data class AttendeeFormState(

@@ -3,11 +3,18 @@ package de.lulurobb.nckalender.wiring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.MainTab
@@ -18,6 +25,7 @@ import de.lulurobb.nckalender.ui.calendars.NewCalendarRoute
 import de.lulurobb.nckalender.ui.calendars.AddSubscriptionRoute
 import de.lulurobb.nckalender.ui.calendars.ShareSearchRoute
 import de.lulurobb.nckalender.ui.calendars.SharesRoute
+import de.lulurobb.nckalender.ui.components.LocalNavigationBarExtra
 import de.lulurobb.nckalender.ui.components.NavItem
 import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
@@ -38,7 +46,7 @@ import de.lulurobb.nckalender.ui.setup.SetupRoute
  * - Setup steps: [SetupRoute]; back and "Später" go through the controller (a left re-login returns to the main view).
  * - Main view: the calendar tab ([CalendarRoute] with the sync hint and its clock, plus button, drawer, detail and form)
  *   or the settings tab ([SettingsTabRoute]), with the navigation bar (AN-16).
- * - Detail, form and recurrence: [EventRoute]; licences: [LicensesRoute], [LicenseDetailRoute].
+ * - Detail, form, recurrence and map screen: [EventRoute]; licences: [LicensesRoute], [LicenseDetailRoute].
  * - Calendar settings and "Neuer Kalender" (KA-04 to KA-08): [CalendarSettingsRoute], [NewCalendarRoute]; sharing (FR-01,
  *   FR-02): [SharesRoute], [ShareSearchRoute]; "Abonnement hinzufügen" (FR-05): [AddSubscriptionRoute].
  * - Import of a picked `.ics` file: [ImportRoute] of the import package (IM-01 to IM-05).
@@ -63,7 +71,7 @@ fun AppContent(
                 onFinishPermissions = controller::finishPermissions,
             )
             is AppRoute.Main -> MainView(route, screens)
-            is AppRoute.Detail, is AppRoute.Form, AppRoute.Recurrence -> EventRoute(route, screens.events)
+            is AppRoute.Detail, is AppRoute.Form, AppRoute.Recurrence, AppRoute.LocationPicker -> EventRoute(route, screens.events)
             is AppRoute.Import -> if (screens.imports.handles(route)) {
                 ImportRoute(route, screens.imports, today = screens.events.today, zone = screens.events.zone)
             } else {
@@ -83,7 +91,18 @@ fun AppContent(
 @Composable
 private fun MainView(route: AppRoute.Main, screens: AppScreens) {
     val controller = screens.controller
-    val barHeight = navigationBarHeight()
+    // The bar is 72 dp at least and grows with a large font scale: the pages reserve the measured height, never less than the
+    // formula (so the first frame is right). The bar does not depend on the pages, so this cannot loop.
+    val minimumHeight = navigationBarHeight()
+    var measuredPx by remember { mutableIntStateOf(0) }
+    val measured = with(LocalDensity.current) { measuredPx.toDp() }
+    val barHeight = maxOf(minimumHeight, measured)
+    val barExtra = LocalNavigationBarExtra.current
+    val extra = barHeight - minimumHeight
+    DisposableEffect(barExtra, extra) {
+        barExtra?.value = extra
+        onDispose { barExtra?.value = 0.dp }
+    }
     val items = listOf(
         NavItem(NcIcons.Calendar, stringResource(R.string.nav_calendar)),
         NavItem(NcIcons.Search, stringResource(R.string.nav_search)),
@@ -118,7 +137,7 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
             items = items,
             selectedIndex = route.tab.ordinal,
             onSelect = { controller.selectTab(MainTab.entries[it]) },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { measuredPx = it.height },
         )
     }
 }

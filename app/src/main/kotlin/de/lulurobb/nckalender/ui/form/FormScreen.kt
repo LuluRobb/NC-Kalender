@@ -93,7 +93,8 @@ class FormActions(
     val onAddReminder: () -> Unit = {},
     val onRemoveReminder: (Int) -> Unit = {},
     val onLocation: (String) -> Unit = {},
-    val onOpenMap: () -> Unit = {},
+    /** TE-03: the map button of the location field opens the map screen. */
+    val onPickLocation: () -> Unit = {},
     val onDescription: (String) -> Unit = {},
     val onColor: (String?) -> Unit = {},
     val onVisibility: (EventVisibility) -> Unit = {},
@@ -104,7 +105,7 @@ class FormActions(
 private enum class PickerTarget { START_DATE, START_TIME, END_DATE, END_TIME }
 
 /**
- * The event form (TE-01 to TE-03, TE-07, TE-16, DESIGN 5.7 and 5.9): an edit screen with the close cross, the title 22/500 and
+ * The event form (TE-01 to TE-03, TE-07, TE-16, DESIGN 6.7 and 6.9): an edit screen with the close cross, the title 22/500 and
  * the filled "Speichern". Fields in this order: title, calendar chips (a scrolling row, only writable calendars, locked with
  * "Nur dieser Termin"), the group with "Ganztägig" and the start and end pills (the error below), the recurrence field,
  * the reminder chips with "+ Erinnerung" (the ER-11 hint for shared calendars), the location with the map button
@@ -117,7 +118,7 @@ fun FormScreen(
     today: LocalDate,
     actions: FormActions,
     modifier: Modifier = Modifier,
-    /** TN-01: the attendee field (DESIGN 5.9 point 7), drawn after the location; null = none. */
+    /** TN-01: the attendee field (DESIGN 6.9 point 7), drawn after the location; null = none. */
     attendeeField: (@Composable () -> Unit)? = null,
     /** A new value above 0 puts the focus into the location field ([FormModel.focusLocation]). */
     locationFocusRequest: Int = 0,
@@ -175,7 +176,7 @@ private fun FormFields(
     val colors = NcTheme.colors
     val titleLabel = stringResource(R.string.form_field_title)
 
-    // 1. Title (no label above it, like the dummy; the description names it for screen readers).
+    // 1. Title (no label above it; the description names it for screen readers).
     NcTextField(
         value = state.title,
         onValueChange = actions.onTitle,
@@ -261,8 +262,8 @@ private fun FormFields(
     }
     if (state.sharedCalendarHint) NcFieldNote(stringResource(R.string.form_reminder_shared_note))
 
-    // 6. Location with the map button inside the field (TE-03). Only leaving the field closes the suggestions: the first focus
-    // report after the field appears (not focused) must not close a list that is just being shown.
+    // 6. Location with the map button inside the field (TE-03: always enabled, it opens the map screen "Ort wählen").
+    // Only leaving the field closes the suggestions: the first focus report after the field appears (not focused) must not close a list that is just being shown.
     val locationRequester = remember { FocusRequester() }
     var locationFocused by remember { mutableStateOf(false) }
     LaunchedEffect(locationFocusRequest) {
@@ -286,9 +287,8 @@ private fun FormFields(
         trailing = {
             NcIconButton(
                 icon = NcIcons.Place,
-                contentDescription = stringResource(R.string.form_map_open),
-                onClick = actions.onOpenMap,
-                enabled = state.canOpenMap,
+                contentDescription = stringResource(R.string.form_map_pick),
+                onClick = actions.onPickLocation,
                 filled = true,
             )
         },
@@ -339,7 +339,7 @@ private fun PillRow(
     }
 }
 
-/** The recurrence field: the summary and an arrow, 52 high, `group` surface (DESIGN 5.9). */
+/** The recurrence field: the summary and an arrow, 52 high, `group` surface (DESIGN 6.9). */
 @Composable
 private fun SummaryRow(summary: String, onClick: () -> Unit) {
     Row(

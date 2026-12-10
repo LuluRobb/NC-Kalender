@@ -89,7 +89,7 @@ class FormComfortTest {
         model.chooseLocationSuggestion("Besprechungsraum 2")
         assertEquals("Besprechungsraum 2", model.state.value.location)
         assertTrue(model.state.value.locationSuggestions.isEmpty())
-        assertEquals("Besprechungsraum 2", model.mapQuery())
+        assertEquals("Besprechungsraum 2", model.state.value.location)
     }
 
     @Test

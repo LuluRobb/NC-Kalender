@@ -5,6 +5,7 @@ import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppSheet
+import de.lulurobb.nckalender.state.InAppScreen
 
 /**
  * What the event screens need from the app around them: navigation and the overlays of the app controller. `EventScreens`
@@ -14,6 +15,12 @@ import de.lulurobb.nckalender.state.AppSheet
 interface EventHost {
     /** Removes the top screen (the detail view). */
     fun back()
+
+    /**
+     * Removes the top screen only when it is [screen] (recurrence, map screen): a second tap while the screen is already leaving must
+     * not remove the form below it. The default for hosts without a stack is [back].
+     */
+    fun backFrom(screen: InAppScreen) = back()
 
     /** The close cross of the form: leaves, or asks "Änderungen verwerfen?" when the form has changes (AN-18). */
     fun closeForm()
@@ -25,6 +32,9 @@ interface EventHost {
     fun setFormDirty(dirty: Boolean)
 
     fun openRecurrence()
+
+    /** TE-03: opens the map screen "Ort wählen" for the location of the form on top. */
+    fun openLocationPicker() {}
 
     fun showDialog(dialog: AppDialog)
 

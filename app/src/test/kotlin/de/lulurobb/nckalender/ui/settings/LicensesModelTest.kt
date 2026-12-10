@@ -102,7 +102,8 @@ class LicensesModelTest {
             assertEquals(entry.licenses, loaded.texts.map { it.spdx }, entry.id)
             for (part in loaded.texts) {
                 assertFalse(part.missing, "${entry.id}: no text for ${part.spdx}")
-                assertTrue(part.blocks.size > 20, "${entry.id}: ${part.spdx} has ${part.blocks.size} blocks")
+                // The shortest real text (MapLibre Gestures, a BSD 2-Clause text with two short notices) has 17 blocks.
+                assertTrue(part.blocks.size > 10, "${entry.id}: ${part.spdx} has ${part.blocks.size} blocks")
             }
         }
     }

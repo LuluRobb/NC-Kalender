@@ -31,7 +31,7 @@ import de.lulurobb.nckalender.store.db.Calendar
  * - [shares] reads `oc:invite` of the calendar.
  * - [search] runs the principal search (`principal-property-search`, the way of the Nextcloud web calendar) for texts of at
  *   least [ShareeSearchResult.MIN_LENGTH] characters; the user's own principal is left out.
- * - [share] adds a share read only (DESIGN 12.3), [setAccess] changes it, [unshare] removes it. After every change `oc:invite`
+ * - [share] adds a share read only, [setAccess] changes it, [unshare] removes it. After every change `oc:invite`
  *   is read again and returned; because the server answers 200 even when it silently skipped an unknown user or group, the
  *   result says [SharesResult.notApplied] when the re-read list does not show the change. If the re-read itself fails, the
  *   result is the failure of that read (the change may have happened; the screen reloads the list).

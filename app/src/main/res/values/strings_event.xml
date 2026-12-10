@@ -103,8 +103,6 @@
     <string name="detail_section_description">Beschreibung</string>
     <string name="detail_reminders_none">Keine Erinnerung</string>
     <string name="detail_delete">Termin löschen</string>
-    <string name="detail_map_open">Karte öffnen</string>
-    <string name="detail_map_missing">Keine Karten-App gefunden.</string>
 
     <!-- Series scope question (WH-05) and delete confirmation (TE-11) -->
     <string name="scope_title_edit">Was soll geändert werden?</string>
@@ -145,7 +143,7 @@
     <string name="form_reminder_shared_note">In geteilten Kalendern gelten Erinnerungen für alle Nutzer.</string>
     <string name="form_location">Ort</string>
     <string name="form_description">Beschreibung</string>
-    <string name="form_map_open">Karte öffnen</string>
+    <string name="form_map_pick">Ort auf der Karte wählen</string>
     <string name="form_picker_ok">OK</string>
     <string name="form_picker_cancel">Abbrechen</string>
 

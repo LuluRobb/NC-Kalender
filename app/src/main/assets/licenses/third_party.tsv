@@ -12,3 +12,9 @@ dev.chrisbanes.haze:*	Haze	Apache-2.0	https://github.com/chrisbanes/haze
 com.google.guava:listenablefuture	Guava ListenableFuture	Apache-2.0	https://github.com/google/guava
 org.jspecify:jspecify	JSpecify	Apache-2.0	https://jspecify.dev
 com.squareup.okhttp3:okhttp*	OkHttp Public Suffix List	MPL-2.0	https://publicsuffix.org
+org.maplibre.gl:android-sdk-opengl	MapLibre Native Android	LicenseRef-MapLibre-Native	https://github.com/maplibre/maplibre-native
+org.maplibre.gl:maplibre-android-gestures	MapLibre Android Gestures	LicenseRef-MapLibre-Gestures	https://github.com/maplibre/maplibre-gestures-android
+org.maplibre.gl:android-sdk-geojson	MapLibre Java (GeoJSON, Turf)	Apache-2.0	https://github.com/maplibre/maplibre-java
+org.maplibre.gl:android-sdk-turf	MapLibre Java (GeoJSON, Turf)	Apache-2.0	https://github.com/maplibre/maplibre-java
+com.jakewharton.timber:timber	Timber	Apache-2.0	https://github.com/JakeWharton/timber
+com.google.code.gson:gson	Gson	Apache-2.0	https://github.com/google/gson

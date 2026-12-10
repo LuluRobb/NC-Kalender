@@ -19,6 +19,10 @@ import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.place.DeviceFix
+import de.lulurobb.nckalender.model.place.GeoBounds
+import de.lulurobb.nckalender.model.place.GeoPoint
+import de.lulurobb.nckalender.model.place.PlaceResult
 import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
@@ -140,6 +144,9 @@ class NcPlatformAdapter(
 
     override val syncOverview: StateFlow<SyncOverview> = stateAfterStart(EMPTY_SYNC_OVERVIEW) { nc.coordinator.overview }
 
+    /** TE-03: the network state of the device, not the reachability of the Nextcloud (that is part of [syncOverview]). */
+    override val internetAvailable: StateFlow<Boolean> get() = nc.connectivity.online
+
     override val lastSyncReport: StateFlow<SyncReport?> = stateAfterStart(null) { nc.coordinator.lastReport }
 
     override val notices: StateFlow<List<Notice>> = stateAfterStart(emptyList()) { nc.store.observeOpenNotices() }
@@ -237,6 +244,15 @@ class NcPlatformAdapter(
 
     override suspend fun searchAttendees(query: String): de.lulurobb.nckalender.model.event.AttendeeSearchResult =
         service { nc.attendeeSearch.search(query) }
+
+    override suspend fun searchPlaces(query: String, near: GeoBounds?): PlaceResult =
+        service { nc.placeLookup.search(query, near) }
+
+    override suspend fun placeAt(point: GeoPoint): PlaceResult = service { nc.placeLookup.reverse(point) }
+
+    override suspend fun currentLocation(): DeviceFix = withContext(io) { nc.deviceLocation.current() }
+
+    override fun prepareMap(): String? = nc.mapSupport.prepare()
 
     override suspend fun answerInvitation(ref: OccurrenceRef, answer: de.lulurobb.nckalender.model.event.InvitationAnswer): ChangeResult =
         service { nc.eventService.answerInvitation(ref, answer) }

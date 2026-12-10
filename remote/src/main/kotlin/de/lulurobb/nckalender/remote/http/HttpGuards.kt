@@ -20,6 +20,9 @@ internal class RefusedAddressException(val issue: String) : IOException(issue)
  */
 fun interface HostPolicy {
     fun allows(host: String): Boolean
+
+    /** Whether the port of the address is allowed too; the default allows every port (the policies of the public map services say 443 only). */
+    fun allowsPort(port: Int): Boolean = true
 }
 
 /** Refuses every request whose address is not https, before anything is sent (SE-01). */
@@ -60,7 +63,8 @@ internal class BasicAuthInterceptor(
 /** Refuses requests to hosts that the [policy] does not allow, before a connection is opened (SE-03). */
 internal class HostPolicyInterceptor(private val policy: HostPolicy) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        if (!policy.allows(chain.request().url.host)) throw RefusedAddressException(ProtocolIssue.FOREIGN_HOST)
+        val url = chain.request().url
+        if (!policy.allows(url.host) || !policy.allowsPort(url.port)) throw RefusedAddressException(ProtocolIssue.FOREIGN_HOST)
         return chain.proceed(chain.request())
     }
 }

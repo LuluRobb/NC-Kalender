@@ -1,7 +1,7 @@
 package de.lulurobb.nckalender.model.event
 
 /**
- * The own colour of an event (TE-05, RFC 7986 `COLOR`) and its palette: the eight colours of the calendar colour sheet (DESIGN 3.1, `PAL`),
+ * The own colour of an event (TE-05, RFC 7986 `COLOR`) and its palette: the eight colours of the calendar colour sheet (DESIGN 2.1, `PAL`),
  * each written as the CSS3 colour name the Nextcloud web calendar understands. A value of another program (any CSS3 name, `#rgb`,
  * `#rrggbb`) is kept as it is in the text (TE-13) and shown with the nearest palette colour ([displayArgb], [paletteIndexOf]).
  */

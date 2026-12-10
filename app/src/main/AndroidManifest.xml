@@ -1,9 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Server access only to the configured Nextcloud address and to GitHub for the update check (SE-01, SE-03). -->
+    <!--
+        Server access only to the configured Nextcloud address, to GitHub for the update check and, only while the map "Ort wählen"
+        of the event form is open, to the map hosts tiles.openfreemap.org and nominatim.openstreetmap.org (SE-01, SE-03, TE-03).
+    -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+        "Mein Standort" on the map (TE-03): asked only when the user taps the button, one position per tap, no background use. No
+        device needs a location sensor for this app, so none of the features is required.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+
+    <!-- The map library adds ACCESS_WIFI_STATE and a wifi feature; the app reads no wifi state, so both are removed from the merge. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-feature android:name="android.hardware.wifi" tools:node="remove" />
 
     <!-- Reminders (ER-03, ER-07). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

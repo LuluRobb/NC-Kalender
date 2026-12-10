@@ -13,13 +13,13 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /*
- * The stroke icons of the click-dummy (function ic() in klickdummy/index.html), drawn with their original path
- * data on a 24 x 24 grid as vector drawables (own work, no icon library, DESIGN 1). Stroke width 1.75, round
- * caps and joins; "more" 3 and "cal" 1.9 like the dummy. IconResourcesTest checks the drawables against the
- * dummy's path table. The drawables are tinted by the component that shows them.
+ * The stroke icons of the app, drawn on a 24 x 24 grid as vector drawables (own work, no icon library, DESIGN 1).
+ * Stroke width 1.75, round caps and joins; "more" 3, "cal" 1.9 and "check_bold" 2.4. IconResourcesTest checks the
+ * drawables and that every property here has a drawable and the other way round. The drawables are tinted by the
+ * component that shows them.
  */
 
-/** The icon set. The property names follow the names of the dummy where they are readable. */
+/** The icon set. The property names follow the names of the drawables `nc_ic_*`. */
 object NcIcons {
     @DrawableRes val Back = R.drawable.nc_ic_back
     @DrawableRes val Close = R.drawable.nc_ic_close
@@ -64,6 +64,9 @@ object NcIcons {
     @DrawableRes val Eye = R.drawable.nc_ic_eye
     @DrawableRes val Photo = R.drawable.nc_ic_photo
 
+    /** Crosshair of "Mein Standort" on the map (TE-03). */
+    @DrawableRes val Locate = R.drawable.nc_ic_locate
+
     /** Calendar: tab icon of the navigation bar. */
     @DrawableRes val Calendar = R.drawable.nc_ic_cal
 
@@ -77,7 +80,7 @@ object NcIcons {
         "Search" to Search, "File" to File, "External" to External, "Appearance" to Appearance,
         "Download" to Download, "Info" to Info, "Person" to Person, "Group" to Group, "PersonAdd" to PersonAdd,
         "Share" to Share, "Copy" to Copy, "Mail" to Mail, "Link" to Link, "Help" to Help, "Eye" to Eye,
-        "Photo" to Photo, "Calendar" to Calendar,
+        "Photo" to Photo, "Locate" to Locate, "Calendar" to Calendar,
     )
 }
 

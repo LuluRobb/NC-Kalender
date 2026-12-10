@@ -15,7 +15,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * What the recurrence screen shows and edits (WH-01 to WH-04, WH-07, DESIGN 5.10). [frequency] null means "Nie"; with
+ * What the recurrence screen shows and edits (WH-01 to WH-04, WH-07, DESIGN 6.10). [frequency] null means "Nie"; with
  * [custom] set it means a rule the form cannot express (shown as "Benutzerdefiniert", kept untouched, WH-07).
  */
 data class RecurrenceState(
@@ -113,7 +113,7 @@ class RecurrenceModel(start: LocalDate) {
         end = spec.end,
     )
 
-    /** The form moved the start date: weekday and n-th weekday of the rule follow it (the dummy's `normRrule`). */
+    /** The form moved the start date: weekday and n-th weekday of the rule follow it. */
     fun setStart(date: LocalDate) {
         val old = startDate
         startDate = date
@@ -151,7 +151,7 @@ class RecurrenceModel(start: LocalDate) {
 
     // ---- Repeat ----
 
-    /** Chooses "Nie", "Täglich", ... A different frequency starts a fresh rule like the dummy; the same one changes nothing. */
+    /** Chooses "Nie", "Täglich", ... A different frequency starts a fresh rule; the same one changes nothing. */
     fun setFrequency(frequency: Frequency?) {
         mutableState.update { state ->
             when {
@@ -216,7 +216,7 @@ class RecurrenceModel(start: LocalDate) {
         is RecurrenceEnd.Count -> EndKind.COUNT
     }
 
-    /** Chooses an end row. "Am" starts 60 days after the start (two years for a yearly rule), "Nach" at 10, like the dummy. */
+    /** Chooses an end row. "Am" starts 60 days after the start (two years for a yearly rule), "Nach" at 10. */
     fun setEndKind(kind: EndKind) {
         mutableState.update { state ->
             if (state.frequency == null || endKind(state) == kind) return@update state

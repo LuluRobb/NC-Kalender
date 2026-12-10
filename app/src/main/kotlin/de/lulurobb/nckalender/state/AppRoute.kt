@@ -9,7 +9,7 @@ import de.lulurobb.nckalender.model.importing.ImportProblem
 /** The tabs of the navigation bar (AN-16). Search works since stage 2 (SU-01). */
 enum class MainTab { CALENDAR, SEARCH, SETTINGS }
 
-/** The pages below the settings root (ES-01, DESIGN 5.11). null = the root. */
+/** The pages below the settings root (ES-01, DESIGN 6.13). null = the root. */
 enum class SettingsPage { ACCOUNT, APPEARANCE, CALENDAR, REMINDERS, SYNC, UPDATES, ABOUT }
 
 /** The steps of the setup and re-login flow (KO-02 to KO-05, ER-07). */
@@ -56,6 +56,11 @@ sealed interface AppRoute {
         override val depth: Int get() = 3
     }
 
+    /** TE-03: the map screen "Ort wählen", opened from the location field of the form below it. */
+    data object LocationPicker : AppRoute {
+        override val depth: Int get() = 3
+    }
+
     data class Import(val source: ImportSource) : AppRoute {
         override val depth: Int get() = 1
     }
@@ -78,7 +83,7 @@ sealed interface AppRoute {
         override val depth: Int get() = 2
     }
 
-    /** FR-01, FR-02: "Freigaben" of an own calendar (from its settings, DESIGN 6.4). */
+    /** FR-01, FR-02: "Freigaben" of an own calendar (from its settings, DESIGN 6.16). */
     data class Shares(val id: CalendarId) : AppRoute {
         override val depth: Int get() = 2
     }
@@ -88,7 +93,7 @@ sealed interface AppRoute {
         override val depth: Int get() = 3
     }
 
-    /** FR-05: the full-screen dialog "Abonnement hinzufügen" (drawer entry, KA-07, DESIGN 6.6). */
+    /** FR-05: the full-screen dialog "Abonnement hinzufügen" (drawer entry, KA-07, DESIGN 6.15). */
     data object AddSubscription : AppRoute {
         override val depth: Int get() = 2
     }
@@ -99,6 +104,7 @@ sealed interface InAppScreen {
     data class Detail(val ref: OccurrenceRef) : InAppScreen
     data class Form(val session: FormSessionId) : InAppScreen
     data object Recurrence : InAppScreen
+    data object LocationPicker : InAppScreen
     data class Import(val source: ImportSource) : InAppScreen
     data object Licenses : InAppScreen
     data class LicenseDetail(val id: String) : InAppScreen
@@ -113,6 +119,7 @@ sealed interface InAppScreen {
         is Detail -> AppRoute.Detail(ref)
         is Form -> AppRoute.Form(session)
         Recurrence -> AppRoute.Recurrence
+        LocationPicker -> AppRoute.LocationPicker
         is Import -> AppRoute.Import(source)
         Licenses -> AppRoute.Licenses
         is LicenseDetail -> AppRoute.LicenseDetail(id)

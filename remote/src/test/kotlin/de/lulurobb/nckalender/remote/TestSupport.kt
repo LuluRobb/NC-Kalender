@@ -3,6 +3,8 @@ package de.lulurobb.nckalender.remote
 import de.lulurobb.nckalender.remote.github.GitHubHostPolicy
 import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.http.HostPolicy
+import de.lulurobb.nckalender.remote.place.NominatimHostPolicy
+import de.lulurobb.nckalender.remote.place.TileHostPolicy
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -154,13 +156,20 @@ internal class TestServer(private val tls: Boolean = true, identity: TestTls.Ide
     override fun close() = server.close()
 }
 
-/** Factory whose clients trust the test certificate. [githubApi] and [githubHosts] point the GitHub client at a mock. */
+/**
+ * Factory whose clients trust the test certificate. [githubApi] and [githubHosts] point the GitHub client at a mock,
+ * [nominatimApi] and [nominatimHosts] the place search, [tileHosts] the map tile client.
+ */
 internal fun testFactory(
     userAgent: String = "NC Kalender/test (Android 15; Test)",
     githubApi: HttpUrl = "https://api.github.com/".toHttpUrl(),
     githubHosts: HostPolicy = GitHubHostPolicy,
     now: () -> Instant = Instant::now,
-): RemoteApiFactory = RemoteApiFactory(TestTls.trustingClient(), userAgent, githubApi, githubHosts, now)
+    nominatimApi: HttpUrl = "https://nominatim.openstreetmap.org/".toHttpUrl(),
+    nominatimHosts: HostPolicy = NominatimHostPolicy,
+    tileHosts: HostPolicy = TileHostPolicy,
+): RemoteApiFactory =
+    RemoteApiFactory(TestTls.trustingClient(), userAgent, githubApi, githubHosts, now, nominatimApi, nominatimHosts, tileHosts)
 
 /** The value of a successful result, or a test failure that names the failure class (never any content). */
 internal fun <T> DavResult<T>.okValue(): T {

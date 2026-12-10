@@ -1,5 +1,7 @@
 package de.lulurobb.nckalender.platform.wipe
 
+import android.content.Context
+import android.content.ContextWrapper
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -42,6 +44,47 @@ class AndroidLocalDataWiperTest {
         val files = AndroidLocalDataWiper.databaseFiles(File(dir, "nckalender.db")).map { it.name }
 
         assertEquals(listOf("nckalender.db", "nckalender.db-wal", "nckalender.db-shm", "nckalender.db-journal"), files)
+    }
+
+    @Test
+    fun `TE-03 the map cache of the map library is deleted with its side files and a missing one is fine`() {
+        val cache = AndroidLocalDataWiper.databaseFiles(File(dir, AndroidLocalDataWiper.MAP_CACHE_FILE))
+        assertEquals(
+            listOf("mbgl-offline.db", "mbgl-offline.db-wal", "mbgl-offline.db-shm", "mbgl-offline.db-journal"),
+            cache.map { it.name },
+        )
+        cache.take(2).forEach { it.writeText("x") }
+
+        AndroidLocalDataWiper.deleteFiles(cache)
+        AndroidLocalDataWiper.deleteFiles(cache)
+
+        assertTrue(cache.none { it.exists() })
+    }
+
+    @Test
+    fun `TE-03 the wiper of the app deletes the map cache in the files folder with all its side files`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val files = File(dir, "files").apply { mkdirs() }
+        val cacheDir = File(dir, "cache").apply { mkdirs() }
+        val objects = File(dir, "objects").apply { mkdirs() }
+        val context = object : ContextWrapper(null) {
+            override fun getDatabasePath(name: String): File = File(databases, name)
+        }
+        val mapFiles = listOf("", "-journal", "-wal", "-shm").map { File(files, "mbgl-offline.db$it").apply { writeText("x") } }
+        val databaseFiles = listOf("nckalender.db", "nckalender.db-wal").map { File(databases, it).apply { writeText("x") } }
+        val keep = File(files, "other.txt").apply { writeText("x") }
+        File(cacheDir, "updates").mkdirs()
+        File(cacheDir, "updates/app.apk").writeText("x")
+        File(objects, "x.ics").writeText("x")
+
+        AndroidLocalDataWiper(context as Context, objectsDirectory = objects, cacheDirectory = cacheDir, filesDirectory = files).wipeFiles()
+
+        assertTrue(mapFiles.none { it.exists() }, "map cache files remain")
+        assertTrue(databaseFiles.none { it.exists() })
+        assertFalse(objects.exists())
+        assertEquals(emptyList(), cacheDir.listFiles()?.toList())
+        // Other files in the folder stay.
+        assertTrue(keep.exists())
     }
 
     @Test

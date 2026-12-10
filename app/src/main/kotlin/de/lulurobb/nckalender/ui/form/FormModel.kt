@@ -84,7 +84,7 @@ sealed interface FormEffect {
 }
 
 /**
- * Everything the form screen draws (TE-01 to TE-03, TE-07, TE-16, DESIGN 5.9). The recurrence is in [recurrence]
+ * Everything the form screen draws (TE-01 to TE-03, TE-07, TE-16, DESIGN 6.9). The recurrence is in [recurrence]
  * (edited on the recurrence screen, same state holder) and summarised by the screen.
  */
 data class FormState(
@@ -95,7 +95,7 @@ data class FormState(
     val title: String = "",
     val calendars: List<CalendarChoice> = emptyList(),
     val calendarId: CalendarId? = null,
-    /** "Nur dieser Termin" of a series: calendar and recurrence cannot change (DESIGN 5.9). */
+    /** "Nur dieser Termin" of a series: calendar and recurrence cannot change (DESIGN 6.9). */
     val calendarLocked: Boolean = false,
     /** The chosen calendar is shared: the reminder hint of ER-11. */
     val sharedCalendarHint: Boolean = false,
@@ -116,8 +116,6 @@ data class FormState(
     val reminderChips: List<ReminderChip> = emptyList(),
     val location: String = "",
     val description: String = "",
-    /** The map button works only with a location (TE-03). */
-    val canOpenMap: Boolean = false,
     /** TE-05: the `COLOR` value; null = the calendar colour. */
     val color: String? = null,
     /** TE-05: the palette entry the colour stands for (an unknown value from the server shows the nearest one); null for none. */
@@ -144,7 +142,7 @@ data class FormState(
  * `createEvent` or `updateEvent`. Dates and times are edited in the device time zone (TE-12); an event keeps the zone it
  * had. All calls come from the main thread.
  *
- * - Time: changing the start moves the end with it (the duration stays, like the dummy); a change of the end alone is
+ * - Time: changing the start moves the end with it (the duration stays); a change of the end alone is
  *   an error when it ends up before the start, shown after the first attempt to save (the platform refuses it too).
  * - Reminders: a new event starts with the default reminder of the settings (ER-02); switching "Ganztägig" swaps that
  *   default for the one of the other kind as long as the user has not changed the reminders (8.7). Reminders of the other
@@ -385,7 +383,6 @@ class FormModel(
             reminderChips = d.reminders.mapIndexedNotNull { index, spec -> if (ReminderOptions.isShown(spec)) ReminderChip(index, spec) else null },
             location = d.location,
             description = d.description,
-            canOpenMap = d.location.isNotBlank(),
             color = d.color,
             colorIndex = EventColors.paletteIndexOf(d.color),
             visibility = d.visibility,
@@ -440,11 +437,24 @@ class FormModel(
         }
     }
 
-    /** A suggestion was tapped: it becomes the location, the list closes, the map does not open (TE-03, TE-04). */
+    /** A suggestion was tapped: it becomes the location and the list closes (TE-04). */
     fun chooseLocationSuggestion(text: String) {
         suggestionJob?.cancel()
         suggestions.value = emptyList()
         edit { it.copy(location = text) }
+    }
+
+    /**
+     * The map screen returned a place (TE-03 "Übernehmen"): [text] replaces the location, the suggestion list closes and a
+     * lookup that is still running is dropped. A blank [text] is ignored. Like every edit it is refused while the form is
+     * saving, not loaded or not found, and it marks the form as changed.
+     */
+    fun applyPickedLocation(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        suggestionJob?.cancel()
+        suggestions.value = emptyList()
+        edit { it.copy(location = trimmed) }
     }
 
     /**
@@ -542,9 +552,6 @@ class FormModel(
     private inline fun edit(change: (Draft) -> Draft) {
         draft.update { d -> if (d.loaded && !d.notFound && !d.saving) change(d) else d }
     }
-
-    /** The location as the search of a `geo:` intent, null while it is blank (TE-03: the map never opens by itself). */
-    fun mapQuery(): String? = draft.value.location.trim().ifEmpty { null }
 
     // ---- Saving ----
 

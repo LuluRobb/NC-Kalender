@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.ui.form
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,9 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.state.InAppScreen
 import de.lulurobb.nckalender.ui.detail.EventHost
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,7 +18,7 @@ import java.time.ZoneId
 /**
  * Collects the [FormModel] and draws the [FormScreen] (9.1: Route between Model and Screen). It reports the dirty flag to
  * the app (back then asks "Änderungen verwerfen?", AN-18), closes the screen when the change was saved, opens the
- * recurrence screen and the reminder sheet through [host], and the map only on a tap (TE-03). [today] decides
+ * recurrence screen, the map screen "Ort wählen" (only on a tap of the map button, TE-03) and the reminder sheet through [host]. [today] decides
  * whether a date pill shows the year, [zone] is the device zone for fixed reminder times.
  */
 @Composable
@@ -33,7 +32,6 @@ fun FormRoute(
     val state by model.state.collectAsState()
     val texts = rememberEventTexts(zone)
     val currentHost by rememberUpdatedState(host)
-    val context = LocalContext.current
     val sheetTitle = stringResource(R.string.rem_sheet_title)
     val currentZone by rememberUpdatedState(zone)
 
@@ -68,10 +66,9 @@ fun FormRoute(
             },
             onRemoveReminder = model::removeReminder,
             onLocation = model::setLocation,
-            onOpenMap = {
-                model.mapQuery()?.let { query ->
-                    if (!MapLinks.open(context, query)) Toast.makeText(context, R.string.detail_map_missing, Toast.LENGTH_SHORT).show()
-                }
+            onPickLocation = {
+                model.dismissLocationSuggestions()
+                currentHost.openLocationPicker()
             },
             onDescription = model::setDescription,
             onColor = model::setColor,
@@ -92,7 +89,7 @@ fun FormRoute(
             locationFocusRequest = locationFocusRequest,
             attendeeField = if (state.attendeesOffered) ({ AttendeeField(attendees, attendeeActions) }) else null,
         )
-        // TN-01: the dialog "Teilnehmer hinzufügen" lies over the form (DESIGN 6.8).
+        // TN-01: the dialog "Teilnehmer hinzufügen" lies over the form (DESIGN 6.11).
         if (attendees.pickerOpen) AttendeePickerScreen(attendees, attendeeActions)
     }
 }
@@ -120,7 +117,7 @@ fun RecurrenceRoute(
     )
     val actions = remember(model) {
         RecurrenceActions(
-            onBack = { currentHost.back() },
+            onBack = { currentHost.backFrom(InAppScreen.Recurrence) },
             onFrequency = model::setFrequency,
             onIntervalStep = model::stepInterval,
             onWeekday = model::toggleWeekday,

@@ -69,8 +69,8 @@ class DetailScreenTexts(
 )
 
 /**
- * The event detail (TE-08, DESIGN 5.7 and 5.8): back arrow, the edit pencil (only [DetailView.canEdit]) and the "Mehr" menu with "Duplizieren" and "Teilen" (TE-09, TE-10) in the bar, the colour strip of the calendar, the title 28/700, notices (read-only, conflict, not
- * uploaded), the group with time, recurrence, calendar and location with its map button, the reminders, the description,
+ * The event detail (TE-08, DESIGN 6.7 and 6.8): back arrow, the edit pencil (only [DetailView.canEdit]) and the "Mehr" menu with "Duplizieren" and "Teilen" (TE-09, TE-10) in the bar, the colour strip of the calendar, the title 28/700, notices (read-only, conflict, not
+ * uploaded), the group with time, recurrence, calendar and location (text only, the map is part of the form, TE-03), the reminders, the description,
  * and the footer "Termin löschen" (only [DetailView.canDelete]). The content scrolls under the translucent bar. Stateless:
  * the route passes the state and the actions.
  */
@@ -81,7 +81,6 @@ fun DetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onOpenMap: (String) -> Unit,
     onResolveConflict: () -> Unit,
     onOpenSyncDetails: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,7 +100,7 @@ fun DetailScreen(
         Column(Modifier.fillMaxSize().barSource().verticalScroll(rememberScrollState()).ncContentWidth()) {
             Spacer(Modifier.height(topInset + NcTheme.dimens.topBar))
             if (view != null) {
-                DetailContent(view, texts, onOpenMap, onResolveConflict, onOpenSyncDetails, onAnswer, answerEnabled = !state.busy)
+                DetailContent(view, texts, onResolveConflict, onOpenSyncDetails, onAnswer, answerEnabled = !state.busy)
             } else if (!state.loading) {
                 NcNotice(stringResource(R.string.event_not_found), Modifier.padding(top = 8.dp))
             }
@@ -148,7 +147,6 @@ private val FOOTER_HEIGHT = 73.dp
 private fun DetailContent(
     view: DetailView,
     texts: DetailScreenTexts,
-    onOpenMap: (String) -> Unit,
     onResolveConflict: () -> Unit,
     onOpenSyncDetails: () -> Unit,
     onAnswer: (InvitationAnswer) -> Unit,
@@ -187,7 +185,7 @@ private fun DetailContent(
             action = { NcTextButton(stringResource(R.string.detail_notice_rejected_action), onOpenSyncDetails) },
         )
     }
-    InfoGroup(view, texts, onOpenMap)
+    InfoGroup(view, texts)
     AttendeeGroup(view.attendees)
     NcSectionHeader(stringResource(R.string.detail_section_reminders))
     NcGroup {
@@ -217,7 +215,7 @@ private fun DetailContent(
 }
 
 /**
- * The invitation group (TN-03, DESIGN 5.8 point 4 and 6.9): "Einladung von <Organisator>" 14 `label-2` and the segmented button
+ * The invitation group (TN-03, DESIGN 6.8 point 4): "Einladung von <Organisator>" 14 `label-2` and the segmented button
  * "Zusagen | Vielleicht | Absagen" over the full width, the own answer selected; a series notes that the answer is for all of it.
  */
 @Composable
@@ -241,9 +239,9 @@ private fun InvitationGroup(view: DetailView, onAnswer: (InvitationAnswer) -> Un
     }
 }
 
-/** The group with time, recurrence, calendar and location (DESIGN 5.8 item 5). */
+/** The group with time, recurrence, calendar and location (DESIGN 6.8 item 5). */
 @Composable
-private fun InfoGroup(view: DetailView, texts: DetailScreenTexts, onOpenMap: (String) -> Unit) {
+private fun InfoGroup(view: DetailView, texts: DetailScreenTexts) {
     val colors = NcTheme.colors
     val lines = texts.detail.timeLines(view.time)
     NcGroup(Modifier.padding(top = 8.dp)) {
@@ -279,12 +277,7 @@ private fun InfoGroup(view: DetailView, texts: DetailScreenTexts, onOpenMap: (St
         val location = view.location
         if (location != null) {
             NcRowDivider()
-            DetailRow(
-                icon = NcIcons.Place,
-                trailing = {
-                    NcIconButton(NcIcons.Place, stringResource(R.string.detail_map_open), { onOpenMap(location) }, filled = true)
-                },
-            ) {
+            DetailRow(icon = NcIcons.Place) {
                 SelectionContainer { Text(location, style = NcTheme.type.body, color = colors.label) }
             }
         }

@@ -16,6 +16,8 @@ class LicenseAssetsTest {
         "GPL-3.0.txt" to listOf("GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007", "END OF TERMS AND CONDITIONS"),
         "Apache-2.0.txt" to listOf("Apache License", "Version 2.0, January 2004", "END OF TERMS AND CONDITIONS"),
         "MPL-2.0.txt" to listOf("Mozilla Public License Version 2.0", "Exhibit A - Source Code Form License Notice", "Exhibit B - \"Incompatible With Secondary Licenses\" Notice"),
+        "LicenseRef-MapLibre-Native.txt" to listOf("MapLibre Native Android", "Copyright (c) 2021 MapLibre contributors", "MapLibre Native Android uses portions of Activity."),
+        "LicenseRef-MapLibre-Gestures.txt" to listOf("Copyright (c) 2024, MapLibre contributors", "Mapbox Gestures for Android uses portions of Android Gesture Detectors Framework.", "Mapbox Gestures for Android uses portions of Android Support Library."),
     )
 
     /** SHA-256 of the official plain texts (LF line endings), so an edit or a wrong download is noticed. */
@@ -23,6 +25,8 @@ class LicenseAssetsTest {
         "GPL-3.0.txt" to "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
         "Apache-2.0.txt" to "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
         "MPL-2.0.txt" to "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
+        "LicenseRef-MapLibre-Native.txt" to "db3cc41e2c79f394a1dddd890c55c263426175029a898d5167820498ddebf152",
+        "LicenseRef-MapLibre-Gestures.txt" to "e82169bcba4d61ddb2d838aa154d153517e227efb07a60668efbcc472b18773f",
     )
 
     private fun tsvLines(): List<List<String>> =

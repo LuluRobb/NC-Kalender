@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Texts of the settings tab and its pages (AP-25a, AP-25b). German only (DA-03), informal address. -->
 <resources>
-    <!-- Root (ES-01, DESIGN 5.11) -->
+    <!-- Root (ES-01, DESIGN 6.13) -->
     <string name="settings_title">Einstellungen</string>
     <string name="settings_section_general">Allgemein</string>
     <string name="settings_section_sync">Synchronisation</string>
@@ -194,6 +194,16 @@
     <string name="licenses_title">Open-Source-Lizenzen</string>
     <string name="licenses_section_app">Diese App</string>
     <string name="licenses_section_libraries">Bibliotheken</string>
+    <string name="licenses_section_services">Kartendaten und Dienste</string>
+    <string name="licenses_services_note">Nur solange die Karte offen ist: Suchtext und Kartenposition gehen an Nominatim (OpenStreetMap), Kartenkacheln kommen von OpenFreeMap. Keine anderen Termindaten.</string>
+    <string name="licenses_service_osm_title">OpenStreetMap-Mitwirkende</string>
+    <string name="licenses_service_osm_subtitle">Kartendaten und Adressen, Open Database License (ODbL) 1.0</string>
+    <string name="licenses_service_nominatim_title">Nominatim</string>
+    <string name="licenses_service_nominatim_subtitle">Ortssuche und Adressen (nominatim.openstreetmap.org), Daten von OpenStreetMap</string>
+    <string name="licenses_service_openfreemap_title">OpenFreeMap</string>
+    <string name="licenses_service_openfreemap_subtitle">Kartenkacheln und Kartenstil (tiles.openfreemap.org)</string>
+    <string name="licenses_service_openmaptiles_title">OpenMapTiles</string>
+    <string name="licenses_service_openmaptiles_subtitle">Schema der Kartenkacheln</string>
     <string name="licenses_key_license">Lizenz</string>
     <string name="licenses_key_project">Projekt</string>
     <string name="licenses_key_licenses">Lizenzen</string>
@@ -204,4 +214,6 @@
     <string name="license_name_apache_2_0">Apache License 2.0</string>
     <string name="license_name_mpl_2_0">Mozilla Public License 2.0</string>
     <string name="license_name_gpl_3_0">GNU General Public License 3.0</string>
+    <string name="license_name_maplibre_native">BSD 2-Clause License und weitere (MapLibre Native)</string>
+    <string name="license_name_maplibre_gestures">BSD 2-Clause License und weitere (MapLibre Gestures)</string>
 </resources>

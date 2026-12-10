@@ -193,6 +193,43 @@ class AppControllerTest {
     }
 
     @Test
+    fun `TE-03 the map screen opens only above a form and back returns to the dirty form without asking`() = withController { controller, _ ->
+        controller.openLocationPicker()
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        controller.openDetail(TEST_REF)
+        controller.openLocationPicker()
+        assertEquals(AppRoute.Detail(TEST_REF), controller.route)
+        controller.openForm(FormSessionId(4))
+        controller.setFormDirty(true)
+        controller.openLocationPicker()
+        assertEquals(AppRoute.LocationPicker, controller.route)
+        assertTrue(controller.state.value.formDirty)
+        // A second push above the map screen is refused as well.
+        controller.openLocationPicker()
+        assertEquals(2, controller.state.value.stack.count { it is InAppScreen.Form || it is InAppScreen.LocationPicker })
+        assertTrue(controller.onBack())
+        assertNull(controller.state.value.dialog)
+        assertEquals(AppRoute.Form(FormSessionId(4)), controller.route)
+        assertTrue(controller.state.value.formDirty)
+    }
+
+    @Test
+    fun `TE-03 a guarded pop removes the screen only while it is on top`() = withController { controller, _ ->
+        controller.openForm(FormSessionId(4))
+        controller.openLocationPicker()
+        assertFalse(controller.popScreenIf(InAppScreen.Recurrence))
+        assertEquals(AppRoute.LocationPicker, controller.route)
+        assertTrue(controller.popScreenIf(InAppScreen.LocationPicker))
+        assertEquals(AppRoute.Form(FormSessionId(4)), controller.route)
+        // A second call finds the form on top and leaves it alone.
+        assertFalse(controller.popScreenIf(InAppScreen.LocationPicker))
+        assertEquals(AppRoute.Form(FormSessionId(4)), controller.route)
+        controller.popScreen()
+        assertFalse(controller.popScreenIf(InAppScreen.LocationPicker))
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
     fun `back closes dialog, sheet and drawer in that order before it leaves the screen`() = withController { controller, _ ->
         var dialogCancelled = 0
         var sheetClosed = 0

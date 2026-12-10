@@ -46,7 +46,7 @@ import dev.chrisbanes.haze.rememberHazeState
  * - `scenario`: id from [Scenarios] or `list` (the default, the overview)
  * - `theme`: `light`, `dark` or `system` (default)
  * - `glass`: `off` switches to the opaque fallback ("Transparenz reduzieren")
- * - `accent`: `default` (blue), `teal`, `violet`, `gold` (the wall palettes of the dummy) or `system`
+ * - `accent`: `default` (blue), `teal`, `violet`, `gold` (the wall palettes of the gallery) or `system`
  *
  * Not secure (no FLAG_SECURE), so screenshots work. Back from a scenario returns to the overview.
  */
@@ -106,7 +106,7 @@ class GalleryActivity : ComponentActivity() {
 
     private fun Configuration.isNight(): Boolean = (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    /** The tones of the wall palettes of the dummy (DESIGN 10, `data-accent="wall"`), tone 40 and tone 80. */
+    /** The tones of the wall palettes of the gallery (system accent tone 40 and tone 80). */
     private fun accentTones(name: String, system: SystemAccentTones?): SystemAccentTones? = when (name) {
         "teal" -> SystemAccentTones(0xFF006A60.toInt(), 0xFF53DBC9.toInt())
         "violet" -> SystemAccentTones(0xFF6750A4.toInt(), 0xFFD0BCFF.toInt())

@@ -1,6 +1,10 @@
 package de.lulurobb.nckalender.ui.detail
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.event.EventFields
@@ -18,6 +22,8 @@ import de.lulurobb.nckalender.ui.form.FormModel
 import de.lulurobb.nckalender.ui.form.FormRoute
 import de.lulurobb.nckalender.ui.form.FormTarget
 import de.lulurobb.nckalender.ui.form.RecurrenceRoute
+import de.lulurobb.nckalender.ui.map.LocationPickerModel
+import de.lulurobb.nckalender.ui.map.LocationPickerRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -29,14 +35,16 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * The entry of the event screens for the app (9.1): detail, form and recurrence screen with the app controller around
+ * The entry of the event screens for the app (9.1): detail, form, recurrence and map screen with the app controller around
  * them. The wiring creates one instance next to the `AppController` (same lifetime, so an open form survives
  * rotation) and draws `EventRoute(route, screens)` for the routes [handles].
  *
  * - Opening: [openDetail] for a tap on an event, [openNewForm] for the plus button, the draft and the long press
  *   (GE-02, GE-08, GE-15), [openEditForm] after the scope question of the detail view.
  * - Sessions: every open form is a [FormModel] under its [FormSessionId], every detail screen a [DetailModel] under its event;
- *   both live on the app scope and leave when their entry leaves the stack. A route of a session this object does not know (a plain `controller.openForm(id)`) gets a new event.
+ *   both live on the app scope and leave when their entry leaves the stack. The map screen "Ort wählen" (TE-03) has at most one
+ *   [LocationPickerModel], created when the screen has been pushed from the form on top and dropped when it leaves the stack;
+ *   without that session [pickerModel] is null and the route draws nothing. A route of a session this object does not know (a plain `controller.openForm(id)`) gets a new event.
  * - [onResolveConflict] is the link to the conflict dialog (SY-08, AP-22b); without it the conflict notice of the detail
  *   view opens the sync details, as the rejected-upload notice does.
  */
@@ -52,6 +60,7 @@ class EventScreens(
 
     private val sessions = mutableMapOf<FormSessionId, Session<FormModel>>()
     private val details = mutableMapOf<OccurrenceRef, Session<DetailModel>>()
+    private var picker: Session<LocationPickerModel>? = null
     private var nextSession = FIRST_SESSION
 
     init {
@@ -60,11 +69,15 @@ class EventScreens(
         scope.launch {
             controller.state
                 .map { state ->
-                    state.stack.filterIsInstance<InAppScreen.Form>().map { it.session }.toSet() to
-                        state.stack.filterIsInstance<InAppScreen.Detail>().map { it.ref }.toSet()
+                    Triple(
+                        state.stack.filterIsInstance<InAppScreen.Form>().map { it.session }.toSet(),
+                        state.stack.filterIsInstance<InAppScreen.Detail>().map { it.ref }.toSet(),
+                        InAppScreen.LocationPicker in state.stack,
+                    )
                 }
                 .distinctUntilChanged()
-                .collect { (forms, refs) ->
+                .collect { (forms, refs, pickerOpen) ->
+                    if (!pickerOpen) dropPicker()
                     sessions.keys.filter { it !in forms }.forEach { sessions.remove(it)?.job?.cancel() }
                     details.keys.filter { it !in refs }.forEach { details.remove(it)?.job?.cancel() }
                 }
@@ -72,7 +85,7 @@ class EventScreens(
     }
 
     /** The number of live models (tests check that nothing leaks). */
-    internal val sessionCount: Int get() = sessions.size + details.size
+    internal val sessionCount: Int get() = sessions.size + details.size + (if (picker != null) 1 else 0)
 
     /** The clock of the screens; the zone is read at every use (a changed system zone applies at once). */
     val timeSource: TimeSource get() = time
@@ -135,12 +148,33 @@ class EventScreens(
         return formModel(session)
     }
 
+    /**
+     * The model of the map screen while the screen is open, else null: the model is made by [openLocationPicker] only, never while a
+     * screen is drawn (a screen that is on its way out would otherwise bring a new model, and its search, to life).
+     */
+    fun pickerModel(): LocationPickerModel? = picker?.model
+
+    private fun newPicker(initialText: String): Session<LocationPickerModel> {
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        return Session(LocationPickerModel(controller.platform, CoroutineScope(scope.coroutineContext + job), initialText), job)
+    }
+
+    private fun dropPicker() {
+        picker?.job?.cancel()
+        picker = null
+    }
+
     /** True for the routes this object draws. */
-    fun handles(route: AppRoute): Boolean = route is AppRoute.Detail || route is AppRoute.Form || route is AppRoute.Recurrence
+    fun handles(route: AppRoute): Boolean =
+        route is AppRoute.Detail || route is AppRoute.Form || route is AppRoute.Recurrence || route is AppRoute.LocationPicker
 
     // ---- EventHost ----
 
     override fun back() = controller.popScreen()
+
+    override fun backFrom(screen: InAppScreen) {
+        controller.popScreenIf(screen)
+    }
 
     override fun closeForm() {
         controller.onBack()
@@ -151,6 +185,21 @@ class EventScreens(
     override fun setFormDirty(dirty: Boolean) = controller.setFormDirty(dirty)
 
     override fun openRecurrence() = controller.openRecurrence()
+
+    /**
+     * Opens the map screen "Ort wählen" (TE-03) with the location text of the form on top; nothing happens when the top of the stack is not a form.
+     * The model, which starts its search at once, is made only after the controller took the push: a push it refuses leaves no model
+     * (and no request) behind.
+     */
+    override fun openLocationPicker() {
+        if (controller.state.value.stack.lastOrNull() !is InAppScreen.Form) return
+        val form = currentForm() ?: return
+        val text = form.state.value.location
+        dropPicker()
+        controller.openLocationPicker()
+        if (InAppScreen.LocationPicker !in controller.state.value.stack) return
+        picker = newPicker(text)
+    }
 
     override fun showDialog(dialog: AppDialog) = controller.showDialog(dialog)
 
@@ -178,9 +227,9 @@ class EventScreens(
 }
 
 /**
- * Draws the detail, the form or the recurrence screen of [route] (9.1). The caller draws everything else; ask
+ * Draws the detail, the form, the recurrence or the map screen of [route] (9.1). The caller draws everything else; ask
  * [EventScreens.handles] first. The models are created per route entry: the detail model with the screen, the form model
- * with its session, the recurrence screen shows the model of the form below it.
+ * with its session, the recurrence screen and the map screen (TE-03) work on the form below them.
  */
 @Composable
 fun EventRoute(route: AppRoute, screens: EventScreens, modifier: Modifier = Modifier) {
@@ -190,6 +239,25 @@ fun EventRoute(route: AppRoute, screens: EventScreens, modifier: Modifier = Modi
         }
         is AppRoute.Form -> FormRoute(screens.formModel(route.session), screens, modifier, screens.today, screens.zone)
         AppRoute.Recurrence -> screens.currentForm()?.let { RecurrenceRoute(it.recurrence, screens, modifier, screens.zone) }
+        AppRoute.LocationPicker -> {
+            // The model leaves with the screen: the exit animation keeps showing the last one (its work is cancelled by then).
+            val current = screens.pickerModel()
+            var shown by remember { mutableStateOf(current) }
+            if (current != null) shown = current
+            val form = screens.currentForm()
+            val model = shown
+            if (form != null && model != null) {
+                LocationPickerRoute(
+                    model = model,
+                    onBack = { screens.backFrom(InAppScreen.LocationPicker) },
+                    onApply = {
+                        form.applyPickedLocation(it)
+                        screens.backFrom(InAppScreen.LocationPicker)
+                    },
+                    modifier = modifier,
+                )
+            }
+        }
         else -> Unit
     }
 }

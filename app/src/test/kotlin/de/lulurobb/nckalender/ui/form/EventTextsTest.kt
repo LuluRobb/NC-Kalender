@@ -155,13 +155,4 @@ class EventTextsTest {
         assertTrue(ReminderOptions.isShown(ReminderSpec.Kept("k", true)))
         assertFalse(ReminderOptions.isShown(ReminderSpec.Kept("k", false)))
     }
-
-    // ---- Map ----
-
-    @Test
-    fun `the map link is a geo address with the location as the search`() {
-        assertEquals("geo:0,0?q=Rathausplatz%201", MapLinks.geoUri("  Rathausplatz 1  "))
-        assertEquals("geo:0,0?q=Beispielstra%C3%9Fe%201%2C%2012345%20Musterstadt", MapLinks.geoUri("Beispielstraße 1, 12345 Musterstadt"))
-        assertEquals("geo:0,0?q=A%26B%3Dc%2Bd", MapLinks.geoUri("A&B=c+d"))
-    }
 }

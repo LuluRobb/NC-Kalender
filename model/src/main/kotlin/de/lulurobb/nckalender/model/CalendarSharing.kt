@@ -66,7 +66,7 @@ data class ShareeSearchResult(val result: CalendarActionResult, val candidates: 
 }
 
 /**
- * The address of a new subscription (FR-05, DESIGN 6.6): what the user typed, made into the form Nextcloud stores.
+ * The address of a new subscription (FR-05, DESIGN 6.15): what the user typed, made into the form Nextcloud stores.
  * The app itself never loads this address (SE-03); the server does.
  */
 object SubscriptionAddress {

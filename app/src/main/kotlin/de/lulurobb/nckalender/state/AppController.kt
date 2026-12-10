@@ -24,7 +24,7 @@ import java.time.YearMonth
 data class AppUiState(
     val account: AccountView?,
     val setup: SetupView,
-    /** Screens above the main view (detail, form, recurrence, import, licenses). */
+    /** Screens above the main view (detail, form, recurrence, map, import, licenses). */
     val stack: List<InAppScreen> = emptyList(),
     val tab: MainTab = MainTab.CALENDAR,
     val settingsPage: SettingsPage? = null,
@@ -107,7 +107,7 @@ data class AppUiState(
  *   The lambdas of [AppDialog] and [AppSheet] live as long as the overlay: they must not capture an Activity or a
  *   Context (the controller outlives the activity on rotation), only state holders and plain values.
  * - Process death: the tab and the calendar mode are restored (see [RestoredNavigation] and
- *   `AppViewModel`); the stack of sub screens, overlays and the first-run permission page are not (the
+ *   `AppViewModel`); the stack of sub screens (so no form and no map screen, TE-03), overlays and the first-run permission page are not (the
  *   permissions can be reached from the settings later).
  */
 class AppController(
@@ -239,6 +239,12 @@ class AppController(
 
     fun openRecurrence() = push(InAppScreen.Recurrence)
 
+    /** TE-03: the map screen "Ort wählen"; only from a form (the screen picks the location of the form on top of the stack). */
+    fun openLocationPicker() {
+        if (mutableState.value.stack.lastOrNull() !is InAppScreen.Form) return
+        push(InAppScreen.LocationPicker)
+    }
+
     fun openImport(source: ImportSource) = push(InAppScreen.Import(source))
 
     fun openLicenses() = push(InAppScreen.Licenses)
@@ -276,6 +282,16 @@ class AppController(
                 copy(stack = stack.dropLast(1), formDirty = if (stack.last() is InAppScreen.Form) false else formDirty)
             }
         }
+    }
+
+    /**
+     * Removes the top screen only when it is [screen]. A second tap on "Übernehmen" or on a back arrow while the screen is already
+     * on its way out (exit animation) must not remove the screen below it: an unconditional pop would close the form too.
+     */
+    fun popScreenIf(screen: InAppScreen): Boolean {
+        if (mutableState.value.stack.lastOrNull() != screen) return false
+        popScreen()
+        return true
     }
 
     /** The menu icon of the main view opens the drawer (KA-07); it ends a selection first. Only on the calendar tab. */

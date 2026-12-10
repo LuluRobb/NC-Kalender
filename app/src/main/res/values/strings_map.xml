@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Map "Ort wählen" in the event form (TE-03) -->
+    <string name="map_title">Ort wählen</string>
+    <string name="map_search_placeholder">Adresse oder Ort suchen</string>
+    <string name="map_search_clear_cd">Suche leeren</string>
+    <string name="map_search_short">Mindestens 3 Zeichen eingeben.</string>
+    <string name="map_searching">Suche läuft</string>
+    <string name="map_no_hits">Nichts gefunden.</string>
+    <string name="map_search_failed">Suche gerade nicht möglich. Später erneut versuchen.</string>
+    <string name="map_offline_no_map">Offline. Karte, Suche und Adressen gehen erst wieder mit Internet.</string>
+    <string name="map_offline">Offline. Die Karte zeigt nur schon geladene Bereiche, Suche und Adressen gehen erst wieder mit Internet.</string>
+    <string name="map_failed">Karte konnte nicht geladen werden.</string>
+    <string name="map_retry">Erneut versuchen</string>
+    <string name="map_unavailable">Die Karte ist auf diesem Gerät nicht verfügbar.</string>
+    <string name="map_pick_hint">Verschiebe die Karte, bis der Pin auf dem gewünschten Ort steht.</string>
+    <string name="map_zoom_in">Zum Auswählen näher heranzoomen.</string>
+    <string name="map_resolving">Adresse wird gesucht</string>
+    <string name="map_no_address">Hier keine Adresse gefunden.</string>
+    <string name="map_address_failed">Adresse gerade nicht abrufbar.</string>
+    <string name="map_apply">Übernehmen</string>
+    <string name="map_pin_cd">Gewählter Ort</string>
+    <string name="map_my_location_cd">Mein Standort</string>
+    <string name="map_location_denied">Ohne Standortfreigabe kann die Karte deinen Standort nicht zeigen.</string>
+    <string name="map_location_settings">Einstellungen</string>
+    <string name="map_location_off">Der Standort ist ausgeschaltet.</string>
+    <string name="map_location_unavailable">Standort nicht gefunden.</string>
+    <string name="map_location_approximate">Nur ungefährer Standort.</string>
+    <string name="map_attribution">© OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende</string>
+    <string name="map_attribution_action">Urheberrecht der Kartendaten im Browser öffnen</string>
+</resources>

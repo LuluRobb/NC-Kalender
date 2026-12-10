@@ -87,6 +87,138 @@ class EventScreensTest {
     }
 
     @Test
+    fun `TE-03 the map screen opens from the form with its text and back returns to the unchanged form`() = withScreens { env ->
+        env.screens.openNewForm()
+        val form = env.screens.formModel(topSession(env))
+        form.setLocation("Rathausplatz 1")
+        form.setTitle("x")
+        env.screens.setFormDirty(form.state.value.dirty)
+        assertEquals(1, env.screens.sessionCount)
+        env.screens.openLocationPicker()
+        assertEquals(AppRoute.LocationPicker, env.route)
+        assertTrue(env.screens.handles(env.route))
+        assertEquals(2, env.screens.sessionCount)
+        assertEquals("Rathausplatz 1", env.screens.pickerModel()?.state?.value?.query)
+        assertSame(env.screens.pickerModel(), env.screens.pickerModel())
+        env.screens.back()
+        assertNull(env.screens.pickerModel())
+        assertIs<AppRoute.Form>(env.route)
+        assertTrue(env.controller.state.value.formDirty)
+        assertEquals("Rathausplatz 1", form.state.value.location)
+        assertEquals(1, env.screens.sessionCount)
+        assertNull(env.controller.state.value.dialog)
+    }
+
+    @Test
+    fun `TE-03 applying a picked place replaces the location of the form and returns`() = withScreens { env ->
+        env.screens.openNewForm()
+        val form = env.screens.formModel(topSession(env))
+        form.setLocation("Rathaus")
+        env.screens.openLocationPicker()
+        // What the route does on "Übernehmen".
+        env.screens.currentForm()?.applyPickedLocation("Marktplatz 3, 12345 Musterstadt")
+        env.screens.back()
+        assertIs<AppRoute.Form>(env.route)
+        assertEquals("Marktplatz 3, 12345 Musterstadt", form.state.value.location)
+        assertTrue(form.state.value.dirty)
+        assertEquals(1, env.screens.sessionCount)
+    }
+
+    @Test
+    fun `TE-03 a second visit gets a new picker model with the current text`() = withScreens { env ->
+        env.screens.openNewForm()
+        val form = env.screens.formModel(topSession(env))
+        env.screens.openLocationPicker()
+        val first = env.screens.pickerModel()
+        env.screens.back()
+        form.setLocation("Bahnhof")
+        env.screens.openLocationPicker()
+        assertNotSame(first, env.screens.pickerModel())
+        assertEquals("Bahnhof", env.screens.pickerModel()?.state?.value?.query)
+    }
+
+    @Test
+    fun `TE-03 without a session there is no picker model and none is made while a screen is drawn`() = withScreens { env ->
+        assertNull(env.screens.pickerModel())
+        env.screens.openNewForm()
+        assertNull(env.screens.pickerModel())
+        assertEquals(1, env.screens.sessionCount)
+        env.screens.openLocationPicker()
+        val model = assertNotNull(env.screens.pickerModel())
+        env.screens.back()
+        // The screen is gone: asking again (as a drawing exit animation would) makes nothing new.
+        assertNull(env.screens.pickerModel())
+        assertNull(env.screens.pickerModel())
+        assertEquals(1, env.screens.sessionCount)
+        assertNotNull(model)
+    }
+
+    @Test
+    fun `TE-03 a second tap on apply or back does not remove the form below`() = withScreens { env ->
+        env.screens.openNewForm()
+        env.screens.openLocationPicker()
+        env.screens.backFrom(InAppScreen.LocationPicker)
+        assertIs<AppRoute.Form>(env.route)
+        // The exit animation of the map screen still reacts to a tap: it must not close the form.
+        env.screens.backFrom(InAppScreen.LocationPicker)
+        env.screens.backFrom(InAppScreen.LocationPicker)
+        assertIs<AppRoute.Form>(env.route)
+        assertEquals(1, env.screens.sessionCount)
+    }
+
+    @Test
+    fun `TE-03 a second tap on back of the recurrence screen does not remove the form below`() = withScreens { env ->
+        env.screens.openNewForm()
+        env.screens.openRecurrence()
+        env.screens.backFrom(InAppScreen.Recurrence)
+        env.screens.backFrom(InAppScreen.Recurrence)
+        assertIs<AppRoute.Form>(env.route)
+    }
+
+    @Test
+    fun `TE-03 the start search runs once, only after the map screen is on the stack`() = withScreens { env ->
+        env.platform.places = listOf(
+            de.lulurobb.nckalender.model.place.PlaceHit("Rathaus, Musterstadt", "Rathaus", de.lulurobb.nckalender.model.place.GeoPoint(49.0, 8.0), null),
+        )
+        env.screens.openNewForm()
+        env.screens.formModel(topSession(env)).setLocation("Rathausplatz 1")
+        assertTrue(env.platform.placeQueries.isEmpty())
+        env.screens.openLocationPicker()
+        assertEquals(listOf("Rathausplatz 1"), env.platform.placeQueries)
+        env.screens.back()
+        env.screens.pickerModel()
+        assertEquals(1, env.platform.placeQueries.size)
+    }
+
+    @Test
+    fun `TE-03 the map screen does not open without a form on top`() = withScreens { env ->
+        env.screens.openLocationPicker()
+        assertIs<AppRoute.Main>(env.route)
+        assertEquals(0, env.screens.sessionCount)
+        env.screens.openDetail(EVENT_REF)
+        env.screens.openLocationPicker()
+        assertEquals(AppRoute.Detail(EVENT_REF), env.route)
+        env.screens.back()
+        // Above the recurrence screen the form is not on top either.
+        env.screens.openNewForm()
+        env.screens.openRecurrence()
+        env.screens.openLocationPicker()
+        assertEquals(AppRoute.Recurrence, env.route)
+        assertEquals(1, env.screens.sessionCount)
+    }
+
+    @Test
+    fun `TE-03 a form that is discarded under the map screen takes the picker with it`() = withScreens { env ->
+        env.screens.openNewForm()
+        env.screens.openLocationPicker()
+        assertEquals(2, env.screens.sessionCount)
+        env.controller.popScreen()
+        env.controller.popScreen()
+        assertIs<AppRoute.Main>(env.route)
+        assertEquals(0, env.screens.sessionCount)
+    }
+
+    @Test
     fun `a form that leaves the stack ends its model`() = withScreens { env ->
         env.screens.openNewForm()
         val first = env.screens.formModel(topSession(env))

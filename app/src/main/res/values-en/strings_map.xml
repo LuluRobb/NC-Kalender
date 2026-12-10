@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="map_title">Choose place</string>
+    <string name="map_search_placeholder">Search address or place</string>
+    <string name="map_search_clear_cd">Clear search</string>
+    <string name="map_search_short">Enter at least 3 characters.</string>
+    <string name="map_searching">Searching</string>
+    <string name="map_no_hits">Nothing found.</string>
+    <string name="map_search_failed">Search is not possible right now. Try again later.</string>
+    <string name="map_offline_no_map">Offline. Map, search and addresses work again once you are online.</string>
+    <string name="map_offline">Offline. The map only shows areas that are already loaded, search and addresses work again once you are online.</string>
+    <string name="map_failed">The map could not be loaded.</string>
+    <string name="map_retry">Try again</string>
+    <string name="map_unavailable">The map is not available on this device.</string>
+    <string name="map_pick_hint">Move the map until the pin is on the place you want.</string>
+    <string name="map_zoom_in">Zoom in closer to choose a place.</string>
+    <string name="map_resolving">Looking up the address</string>
+    <string name="map_no_address">No address found here.</string>
+    <string name="map_address_failed">The address cannot be looked up right now.</string>
+    <string name="map_apply">Use this place</string>
+    <string name="map_pin_cd">Chosen place</string>
+    <string name="map_my_location_cd">My location</string>
+    <string name="map_location_denied">Without location access the map cannot show where you are.</string>
+    <string name="map_location_settings">Settings</string>
+    <string name="map_location_off">Location is switched off.</string>
+    <string name="map_location_unavailable">Location not found.</string>
+    <string name="map_location_approximate">Approximate location only.</string>
+    <string name="map_attribution">© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors</string>
+    <string name="map_attribution_action">Open the copyright of the map data in the browser</string>
+</resources>

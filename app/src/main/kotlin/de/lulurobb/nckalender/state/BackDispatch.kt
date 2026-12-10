@@ -54,7 +54,8 @@ sealed interface BackAction {
  * 3. the drawer is open: close it
  * 4. a selection or draft exists: end it
  * 5. a screen is open above the main view: remove it (a form with changes asks first); the login steps count
- *    as such a screen
+ *    as such a screen. A screen above a form (recurrence, map, TE-03) is simply removed: the question belongs to
+ *    the form and is asked only when the form itself is on top
  * 6. the day view is shown: back to the month of that day, the day selected
  * 7. a settings sub page is shown: back to the settings root; when it was opened from the drawer head (account), back
  *    goes straight to the calendar tab

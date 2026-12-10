@@ -46,4 +46,13 @@ class UserAgentTest {
         // Headers.Builder.add throws for characters outside 0x20..0x7E (except tab), so this proves the cleaning.
         assertEquals(agent, Headers.Builder().add("User-Agent", agent).build()["User-Agent"])
     }
+
+    @Test
+    fun `TE-03 the OpenStreetMap form has the app and version and the project address but no device data`() {
+        val agent = UserAgent.openStreetMap(UserAgent.build("0.1.0", "15", "SM-S921B"))
+
+        assertEquals("NC Kalender/0.1.0 (+https://github.com/LuluRobb/NC-Kalender)", agent)
+        assertTrue(UserAgent.isValid(agent))
+        assertEquals(agent, Headers.Builder().add("User-Agent", agent).build()["User-Agent"])
+    }
 }

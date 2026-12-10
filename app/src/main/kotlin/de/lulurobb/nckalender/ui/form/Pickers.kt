@@ -18,7 +18,7 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 
 /**
- * The Material date picker as a dialog (DESIGN 5.9: the pills open the Material pickers; the colour scheme maps every
+ * The Material date picker as a dialog (DESIGN 6.9: the pills open the Material pickers; the colour scheme maps every
  * role to a token). The picker counts in UTC days, so [initial] and the result are converted at UTC midnight. With
  * [minimum] the days before it cannot be chosen (the end of a recurrence).
  */

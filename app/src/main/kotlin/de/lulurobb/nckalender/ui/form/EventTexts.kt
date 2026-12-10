@@ -49,7 +49,7 @@ fun rememberTextSource(): TextSource {
 }
 
 /**
- * Dates and times as the event screens print them (DESIGN 5.8, 5.9): "Mi., 9. Dez." (with the year when it is not the
+ * Dates and times as the event screens print them (DESIGN 6.8, 6.9): "Mi., 9. Dez." (with the year when it is not the
  * current one), "Mittwoch, 9. Dezember 2026", "9. Dez. 2026" and clock times as "09:00".
  */
 class DateTexts(private val source: TextSource) {

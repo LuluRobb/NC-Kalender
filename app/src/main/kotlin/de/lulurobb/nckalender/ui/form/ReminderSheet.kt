@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import java.time.ZoneId
 
 /**
- * The content of the "+ Erinnerung" sheet (ER-01, DESIGN 5.9): the title and one 56 high row per reminder that is not in
+ * The content of the "+ Erinnerung" sheet (ER-01, DESIGN 6.9): the title and one 56 high row per reminder that is not in
  * the form yet; a tap picks it. [options] come from `FormModel.reminderOptions`, so only the kind of the event is offered.
  */
 @Composable

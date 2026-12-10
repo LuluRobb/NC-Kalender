@@ -45,6 +45,12 @@ class BackDispatchTest {
     }
 
     @Test
+    fun `TE-03 back from the map screen above a dirty form removes only the map screen`() {
+        // The map screen is on top, so the form is not (formOnTop false): no discard question.
+        assertEquals(BackAction.PopScreen, backAction(BackState(screenOpen = true, formOnTop = false, formDirty = true)))
+    }
+
+    @Test
     fun `a dirty flag without a form on top does not ask`() {
         assertEquals(BackAction.PopScreen, backAction(BackState(screenOpen = true, formOnTop = false, formDirty = true)))
     }

@@ -21,6 +21,10 @@ import de.lulurobb.nckalender.model.event.EventFields
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.place.DeviceFix
+import de.lulurobb.nckalender.model.place.GeoBounds
+import de.lulurobb.nckalender.model.place.GeoPoint
+import de.lulurobb.nckalender.model.place.PlaceResult
 import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.settings.AppSettings
@@ -39,6 +43,7 @@ import java.time.LocalDateTime
 
 private val ALWAYS_LOADED: StateFlow<Boolean> = MutableStateFlow(true)
 private val NEVER_FAILED: StateFlow<Boolean> = MutableStateFlow(false)
+private val ALWAYS_ONLINE: StateFlow<Boolean> = MutableStateFlow(true)
 
 /**
  * The interface between the UI and the logic layers (9.1). It uses only types of `:model` and Kotlin/Java
@@ -65,6 +70,13 @@ interface AppPlatform {
     val calendars: StateFlow<List<CalendarInfo>>
     val syncOverview: StateFlow<SyncOverview>
     val lastSyncReport: StateFlow<SyncReport?>
+
+    /**
+     * TE-03: true while the device has a network that can carry Internet traffic. Not the state of the sync (`syncOverview.offline` also
+     * turns true when only the Nextcloud server cannot be reached, for example away from the home network): the map and the place
+     * search use public services and depend on the Internet alone. Maps to `ConnectivityMonitor.online`. Additive: the default is always true.
+     */
+    val internetAvailable: StateFlow<Boolean> get() = ALWAYS_ONLINE
     val notices: StateFlow<List<Notice>>
     val permissions: StateFlow<PermissionState>
     val update: StateFlow<UpdateState>
@@ -112,6 +124,32 @@ interface AppPlatform {
      * typed mail addresses only. Maps to `AttendeeSearch.search`. Additive: the default finds nothing and counts as offline.
      */
     suspend fun searchAttendees(query: String): AttendeeSearchResult = AttendeeSearchResult.OFFLINE
+
+    /**
+     * TE-03: searches places for the map of the event form ([query] at least 3 characters, sent on submit only, never while typing),
+     * ranked towards [near] (the visible map) when given. Online only; the result says offline or failed. Keeps the usage policy of
+     * the public Nominatim service (one request per second, pause when blocked). Maps to `PlaceLookup.search`. Additive: the default
+     * counts as offline.
+     */
+    suspend fun searchPlaces(query: String, near: GeoBounds?): PlaceResult = PlaceResult.OFFLINE
+
+    /**
+     * TE-03: the address at [point] (a tap on the map): one hit with the short address, or no hit. Same rules as [searchPlaces].
+     * Maps to `PlaceLookup.reverse`. Additive: the default counts as offline.
+     */
+    suspend fun placeAt(point: GeoPoint): PlaceResult = PlaceResult.OFFLINE
+
+    /**
+     * TE-03: one fresh position of the device for "Mein Standort", at most 15 seconds, no continuous updates. Maps to
+     * `DeviceLocation.current`. Additive: the default is [DeviceFix.Unavailable].
+     */
+    suspend fun currentLocation(): DeviceFix = DeviceFix.Unavailable
+
+    /**
+     * TE-03: prepares the map library (main thread, idempotent) and returns the style address, or null when there is no map
+     * (gallery, tests, native library missing). Maps to `MapSupport.prepare`. Additive: the default is null.
+     */
+    fun prepareMap(): String? = null
 
     /**
      * TN-03: answers the invitation [ref] (the whole series); queued like any change, so it works offline (SY-04). Edit and delete of an

@@ -12,12 +12,17 @@ import okhttp3.OkHttpClient
  * spec only, which excludes TLS 1.0 and 1.1 and every cleartext spec), one User-Agent, no cookies, no cache. The Nextcloud
  * client adds Basic authentication and
  * refuses every other origin. The GitHub client has no authentication, a host allow list and a reduced User-Agent
- * (app name and version only, no device data).
+ * (app name and version only, no device data). The OpenStreetMap client (TE-03) is the same with the project address added to that User-Agent.
  *
  * Nothing here relaxes certificate checks: the default trust of the platform is used. Tests hand in a base
  * client that trusts their own test certificate (internal constructor only).
  */
-internal class OkHttpFactory(base: OkHttpClient, private val userAgent: String, private val githubUserAgent: String = reduced(userAgent)) {
+internal class OkHttpFactory(
+    base: OkHttpClient,
+    private val userAgent: String,
+    private val githubUserAgent: String = reduced(userAgent),
+    private val osmUserAgent: String = UserAgent.openStreetMap(userAgent),
+) {
 
     private val shared: OkHttpClient = base.newBuilder()
         .followRedirects(false)
@@ -42,6 +47,17 @@ internal class OkHttpFactory(base: OkHttpClient, private val userAgent: String, 
     fun github(timeouts: HttpTimeouts, hostPolicy: HostPolicy): OkHttpClient =
         shared.newBuilder()
             .addInterceptor(UserAgentInterceptor(githubUserAgent))
+            .addInterceptor(HostPolicyInterceptor(hostPolicy))
+            .build()
+            .withTimeouts(timeouts)
+
+    /**
+     * Client for the OpenStreetMap services (Nominatim, tiles): no authentication, a host allow list and the User-Agent of
+     * [UserAgent.openStreetMap]. The interceptor replaces a User-Agent that the caller set (the map library sets its own).
+     */
+    fun osm(timeouts: HttpTimeouts, hostPolicy: HostPolicy): OkHttpClient =
+        shared.newBuilder()
+            .addInterceptor(UserAgentInterceptor(osmUserAgent))
             .addInterceptor(HostPolicyInterceptor(hostPolicy))
             .build()
             .withTimeouts(timeouts)

@@ -9,8 +9,9 @@ import kotlin.test.assertTrue
  * Rules for the sources of all modules, checked on the JVM (SE-02, no server address in the repository).
  *
  * - No logging or printing in src/main of any module (SE-02).
- * - No address with any scheme except https to example.org (and subdomains), anything.invalid, github.com and
- *   api.github.com; XML namespace URIs of schemas.android.com and www.w3.org are exempt. No IP literals
+ * - No address with any scheme except https to example.org (and subdomains), anything.invalid, github.com,
+ *   api.github.com and the two OpenStreetMap services of the map (tiles.openfreemap.org, nominatim.openstreetmap.org, exact
+ *   host names, no subdomains, TE-03); XML namespace URIs of schemas.android.com and www.w3.org are exempt. No IP literals
  *   (IPv4 in private ranges or with a port, IPv6) and no host names of private networks (.lan, .local,
  *   .internal, .home, .fritz.box).
  * - Scanned: all modules (sources, test data, module build files), the root build files, the version
@@ -19,7 +20,7 @@ import kotlin.test.assertTrue
  *   by nature hold the real server's answers. A test makes sure every skipped folder stays in .gitignore.
  *
  * In test sources (src/test, src/androidTest) the loopback address 127.0.0.1 and localhost are allowed, and
- * the allowed hosts (example.org and subdomains, *.invalid, github.com, api.github.com) are allowed with any scheme, so negative test
+ * the allowed hosts (example.org and subdomains, *.invalid, github.com, api.github.com, tiles.openfreemap.org, nominatim.openstreetmap.org) are allowed with any scheme, so negative test
  * inputs (an http or ftp address) are possible. Production sources stay strict.
  *
  * Exempt are exactly the paths in [SourceRules.exemptFiles] (this file, which names the forbidden patterns,
@@ -156,6 +157,8 @@ class SourceRulesTest {
             """val a = "https://nextcloud.example.org/remote.php/dav""",
             """url = "HTTPS://Nextcloud.Example.ORG/"; """,
             """see https://api.github.com/repos/x/y/releases/latest.""",
+            """const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"""",
+            """val api = "https://nominatim.openstreetmap.org/".toHttpUrl()""",
             """xmlns:android="http://schemas.android.com/apk/res/android"""",
             """xmlns="HTTP://www.w3.org/2000/svg"""",
             """"https://anything.invalid/path"""",
@@ -251,6 +254,12 @@ class SourceRulesTest {
             """"HTTP://nextcloud.example.org/"""",
             """"https://cloud.mydomain.de/"""",
             """"https://example.org.evil.com/"""",
+            """"http://tiles.openfreemap.org/"""",
+            """"https://evil.openfreemap.org/"""",
+            """"https://tiles.openfreemap.org.evil.com/"""",
+            """"https://openstreetmap.org/"""",
+            """"https://tile.openstreetmap.org/"""",
+            """"http://nominatim.openstreetmap.org/"""",
             """"ws://nextcloud.example.org/socket"""",
             """"ftp://files.example.org/x"""",
             """"smb://nas.example.org/share"""",
@@ -364,13 +373,20 @@ internal object SourceRules {
         "app/src/main/assets/licenses/GPL-3.0.txt",
         "app/src/main/assets/licenses/Apache-2.0.txt",
         "app/src/main/assets/licenses/MPL-2.0.txt",
+        "app/src/main/assets/licenses/LicenseRef-MapLibre-Native.txt",
+        "app/src/main/assets/licenses/LicenseRef-MapLibre-Gestures.txt",
     )
 
     /** Exempt from the host allow-list only (still https only): the project addresses of the licenses page. */
     val hostExemptFiles = setOf("app/src/main/assets/licenses/third_party.tsv")
 
     private val xmlNamespaceHosts = setOf("schemas.android.com", "www.w3.org")
-    private val allowedHosts = setOf("github.com", "api.github.com", "example.org")
+    private val allowedHosts = setOf(
+        "github.com", "api.github.com", "example.org",
+        // The map of the event form (TE-03): exact host names only, no subdomain rule.
+        // www.openstreetmap.org is only the copyright page behind the attribution, opened in the browser.
+        "tiles.openfreemap.org", "nominatim.openstreetmap.org", "www.openstreetmap.org",
+    )
 
     /** Schemes that do not reach a network host. */
     private val localSchemes = setOf("file", "content", "intent", "android-app", "jar", "jrt", "resource", "classpath")

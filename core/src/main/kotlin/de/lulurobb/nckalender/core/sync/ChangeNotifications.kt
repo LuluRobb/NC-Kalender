@@ -37,7 +37,7 @@ internal class CalendarChanges(
 )
 
 /**
- * One notification the user should see (ER-08, DESIGN 6.12). It carries the title and the time of the event and nothing else
+ * One notification the user should see (ER-08, DESIGN 9.3). It carries the title and the time of the event and nothing else
  * of its content (SE-*).
  *
  * @property author the display name of the person who made the change; null when the Activity API could not tell

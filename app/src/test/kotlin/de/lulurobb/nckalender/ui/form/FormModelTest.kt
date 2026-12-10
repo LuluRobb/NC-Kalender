@@ -15,9 +15,11 @@ import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
 import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.ui.common.UiMessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -691,12 +693,86 @@ class FormModelTest {
     }
 
     @Test
-    fun `the map query is the trimmed location and null while it is blank`() = withForm(FormTarget.New()) { env ->
-        assertNull(env.model.mapQuery())
-        assertFalse(env.state.canOpenMap)
-        env.model.setLocation("  Rathausplatz 1  ")
-        assertEquals("Rathausplatz 1", env.model.mapQuery())
-        assertTrue(env.state.canOpenMap)
+    fun `TE-03 a picked location replaces the text, is trimmed and marks the form as changed`() = withForm(FormTarget.New()) { env ->
+        env.model.setLocation("Rathaus")
+        env.model.applyPickedLocation("  Rathausplatz 1, 12345 Musterstadt  ")
+        assertEquals("Rathausplatz 1, 12345 Musterstadt", env.state.location)
+        assertTrue(env.state.dirty)
+    }
+
+    @Test
+    fun `TE-03 a picked location on an unchanged edit form makes it dirty`() = withForm(editAll, setup = existing()) { env ->
+        assertFalse(env.state.dirty)
+        env.model.applyPickedLocation("Marktplatz 3")
+        assertEquals("Marktplatz 3", env.state.location)
+        assertTrue(env.state.dirty)
+    }
+
+    @Test
+    fun `TE-03 a picked location closes the suggestion list`() = withForm(FormTarget.New(), setup = existing()) { env ->
+        env.model.setLocation("Bei")
+        advanceUntilIdle()
+        assertTrue(env.state.locationSuggestions.isNotEmpty())
+        env.model.applyPickedLocation("Marktplatz 3")
+        assertTrue(env.state.locationSuggestions.isEmpty())
+    }
+
+    @Test
+    fun `TE-03 a late suggestion result does not reopen the list after a picked location`() = runTest(UnconfinedTestDispatcher()) {
+        val base = testPlatform()
+        val gate = kotlinx.coroutines.CompletableDeferred<List<String>>()
+        val slow = object : de.lulurobb.nckalender.state.AppPlatform by base {
+            override suspend fun locationSuggestions(input: String): List<String> = gate.await()
+        }
+        val model = FormModel(slow, backgroundScope, eventTime(), AppMessages(), FormTarget.New())
+        advanceUntilIdle()
+        model.setLocation("Rat")
+        model.applyPickedLocation("Marktplatz 3")
+        gate.complete(listOf("Rathaus"))
+        advanceUntilIdle()
+        assertTrue(model.state.value.locationSuggestions.isEmpty())
+        assertEquals("Marktplatz 3", model.state.value.location)
+    }
+
+    @Test
+    fun `TE-03 a blank picked location is ignored`() = withForm(FormTarget.New()) { env ->
+        env.model.setLocation("Rathaus")
+        env.model.applyPickedLocation("   ")
+        env.model.applyPickedLocation("")
+        assertEquals("Rathaus", env.state.location)
+    }
+
+    @Test
+    fun `TE-03 a picked location is refused while saving`() = runTest(UnconfinedTestDispatcher()) {
+        val base = testPlatform()
+        val stuck = object : de.lulurobb.nckalender.state.AppPlatform by base {
+            override suspend fun createEvent(fields: EventFields): de.lulurobb.nckalender.model.event.ChangeResult = kotlinx.coroutines.awaitCancellation()
+        }
+        val model = FormModel(stuck, backgroundScope, eventTime(), AppMessages(), FormTarget.New())
+        advanceUntilIdle()
+        model.setLocation("Rathaus")
+        model.save()
+        assertTrue(model.state.value.saving)
+        model.applyPickedLocation("Marktplatz 3")
+        assertEquals("Rathaus", model.state.value.location)
+    }
+
+    @Test
+    fun `TE-03 a picked location is refused while the form is not loaded`() = runTest(UnconfinedTestDispatcher()) {
+        val queued = CoroutineScope(backgroundScope.coroutineContext + StandardTestDispatcher(testScheduler))
+        val model = FormModel(testPlatform(), queued, eventTime(), AppMessages(), FormTarget.New())
+        assertFalse(model.state.value.loaded)
+        model.applyPickedLocation("Marktplatz 3")
+        advanceUntilIdle()
+        assertEquals("", model.state.value.location)
+    }
+
+    @Test
+    fun `TE-03 a picked location is refused for an event that is gone`() = withForm(editAll) { env ->
+        assertTrue(env.state.notFound)
+        env.model.applyPickedLocation("Marktplatz 3")
+        assertEquals("", env.state.location)
+        assertFalse(env.state.dirty)
     }
 
     @Test

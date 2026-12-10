@@ -15,10 +15,10 @@ object ReminderOptions {
     private val MORNING = LocalTime.of(9, 0)
     private val EVENING = LocalTime.of(18, 0)
 
-    /** The offered minutes before the start of a timed event: the ES-05 values plus 2 hours and 1 week (dummy `remPresets`). */
+    /** The offered minutes before the start of a timed event: the ES-05 values plus 2 hours and 1 week. */
     private val TIMED_MINUTES = listOf(0, 5, 10, 15, 30, 60, 120, 1440, 10080)
 
-    /** The offered all-day reminders: days before and the hour: the ES-06 values plus 2 days and 1 week (dummy `remPresets`). */
+    /** The offered all-day reminders: days before and the hour: the ES-06 values plus 2 days and 1 week. */
     private val ALL_DAY = listOf(0 to MORNING, 1 to MORNING, 1 to EVENING, 2 to MORNING, 7 to MORNING)
 
     /** The reminders the "+ Erinnerung" sheet offers for a timed or all-day event, in this order. */

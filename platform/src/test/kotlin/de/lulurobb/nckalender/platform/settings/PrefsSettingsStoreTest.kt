@@ -32,6 +32,8 @@ class PrefsSettingsStoreTest {
         wipeNoticePending = true,
         teardownPending = true,
         revokeFailedNoticePending = true,
+        placePausedUntil = 1_765_000_600_000L,
+        placePauseMillis = 1_200_000L,
     )
 
     @Test
@@ -150,7 +152,30 @@ class PrefsSettingsStoreTest {
         val written = SettingsMapping.toValues(custom)
 
         assertEquals(1, written[SettingsMapping.VERSION_KEY])
-        assertEquals(14, written.size)
+        assertEquals(16, written.size)
+    }
+
+    @Test
+    fun `TE-03 the pause of the place services is stored, read back and cleared`() {
+        val values = FakeKeyValueStore()
+        PrefsSettingsStore(values).update { it.copy(placePausedUntil = 1_765_000_600_000L, placePauseMillis = 600_000L) }
+
+        assertEquals(1_765_000_600_000L, values.values["place_paused_until"])
+        assertEquals(600_000L, values.values["place_pause_millis"])
+        val reread = PrefsSettingsStore(values).settings.value
+        assertEquals(1_765_000_600_000L, reread.placePausedUntil)
+        assertEquals(600_000L, reread.placePauseMillis)
+
+        PrefsSettingsStore(values).update { it.copy(placePausedUntil = null, placePauseMillis = 0L) }
+        assertEquals(null, PrefsSettingsStore(values).settings.value.placePausedUntil)
+        assertEquals(0L, PrefsSettingsStore(values).settings.value.placePauseMillis)
+    }
+
+    @Test
+    fun `a negative stored pause length is read as zero`() {
+        val values = FakeKeyValueStore()
+        values.values["place_pause_millis"] = -5L
+        assertEquals(0L, PrefsSettingsStore(values).settings.value.placePauseMillis)
     }
 
     @Test

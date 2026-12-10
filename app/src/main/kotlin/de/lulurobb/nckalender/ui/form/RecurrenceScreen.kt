@@ -106,7 +106,7 @@ class RecurrenceView(
 )
 
 /**
- * The recurrence screen (WH-01 to WH-04, WH-07, DESIGN 5.10): an edit screen with the back arrow, "Wiederholung" and
+ * The recurrence screen (WH-01 to WH-04, WH-07, DESIGN 6.10): an edit screen with the back arrow, "Wiederholung" and
  * "Fertig". "Wiederholen" with the choice chips Nie, Täglich, Wöchentlich, Monatlich, Jährlich; "Intervall" with the
  * stepper; for weekly rules seven weekday circles (40); for monthly rules radio rows by date, by the n-th weekday or by
  * the last one; for yearly rules a note; "Ende" with the radio rows Nie, Am [Datum], Nach [-] 10 [+] Terminen; the summary
@@ -292,7 +292,7 @@ private fun MonthlyRows(view: RecurrenceView, texts: EventTexts, onSelect: (Mont
 }
 
 /**
- * The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". Like the dummy the date and the count
+ * The end of the rule (WH-04): "Nie", "Am [Datum]", "Nach [-] 10 [+] Terminen". The date and the count
  * are always shown: while their row is not chosen they show the value the row would start with (the default end
  * date, 10 events); touching the pill or the stepper chooses the row first.
  */
@@ -330,7 +330,7 @@ private fun EndRows(view: RecurrenceView, texts: EventTexts, actions: Recurrence
 }
 
 /**
- * A radio row of this screen (dummy `ropt`): the radio and the [title] are one `selectable` (the radio button for screen
+ * A radio row of this screen: the radio and the [title] are one `selectable` (the radio button for screen
  * readers), the [controls] to the right (a date pill, a stepper) are separate targets.
  */
 @Composable
@@ -361,7 +361,7 @@ private fun RadioOptionRow(
     }
 }
 
-/** The stepper "- 2 +" of the interval and the count: a `fill-2` capsule with two 48 wide buttons and the value (DESIGN 5.10). */
+/** The stepper "- 2 +" of the interval and the count: a `fill-2` capsule with two 48 wide buttons and the value (DESIGN 6.10). */
 @Composable
 private fun Stepper(value: Int, canDecrease: Boolean, canIncrease: Boolean, onStep: (Int) -> Unit) {
     val colors = NcTheme.colors
@@ -447,7 +447,7 @@ private fun StepButton(@DrawableRes icon: Int, description: String, enabled: Boo
 private const val REPEAT_DELAY_MILLIS = 400L
 private const val REPEAT_INTERVAL_MILLIS = 100L
 
-/** The summary of the rule (DESIGN 5.10): a group with the sentence. */
+/** The summary of the rule (DESIGN 6.10): a group with the sentence. */
 @Composable
 private fun SummaryBox(text: String) {
     NcGroup(Modifier.padding(top = 16.dp)) {

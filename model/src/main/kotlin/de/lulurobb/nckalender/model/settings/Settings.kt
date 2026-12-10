@@ -53,4 +53,11 @@ data class AppSettings(
     val teardownPending: Boolean = false,
     /** A logout could not revoke the app password on the server and the user has not been told yet (KO-06). */
     val revokeFailedNoticePending: Boolean = false,
+    /**
+     * TE-03: the public place search (Nominatim) asked us to stop; no request goes out before this wall clock time (epoch
+     * milliseconds). Kept so the pause survives a restart. Null = no pause.
+     */
+    val placePausedUntil: Long? = null,
+    /** TE-03: length of the last pause in milliseconds, 0 = none. A repeated refusal doubles it; a success resets it. */
+    val placePauseMillis: Long = 0L,
 )

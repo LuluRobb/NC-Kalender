@@ -186,6 +186,16 @@
     <string name="licenses_title">Open-source licenses</string>
     <string name="licenses_section_app">This app</string>
     <string name="licenses_section_libraries">Libraries</string>
+    <string name="licenses_section_services">Map data and services</string>
+    <string name="licenses_services_note">Only while the map is open: the search text and the map position go to Nominatim (OpenStreetMap), map tiles come from OpenFreeMap. No other calendar data.</string>
+    <string name="licenses_service_osm_title">OpenStreetMap contributors</string>
+    <string name="licenses_service_osm_subtitle">Map data and addresses, Open Database License (ODbL) 1.0</string>
+    <string name="licenses_service_nominatim_title">Nominatim</string>
+    <string name="licenses_service_nominatim_subtitle">Place search and addresses (nominatim.openstreetmap.org), data from OpenStreetMap</string>
+    <string name="licenses_service_openfreemap_title">OpenFreeMap</string>
+    <string name="licenses_service_openfreemap_subtitle">Map tiles and map style (tiles.openfreemap.org)</string>
+    <string name="licenses_service_openmaptiles_title">OpenMapTiles</string>
+    <string name="licenses_service_openmaptiles_subtitle">Schema of the map tiles</string>
     <string name="licenses_key_license">License</string>
     <string name="licenses_key_project">Project</string>
     <string name="licenses_key_licenses">Licenses</string>
@@ -196,4 +206,6 @@
     <string name="license_name_apache_2_0">Apache License 2.0</string>
     <string name="license_name_mpl_2_0">Mozilla Public License 2.0</string>
     <string name="license_name_gpl_3_0">GNU General Public License 3.0</string>
+    <string name="license_name_maplibre_native">BSD 2-Clause License and others (MapLibre Native)</string>
+    <string name="license_name_maplibre_gestures">BSD 2-Clause License and others (MapLibre Gestures)</string>
 </resources>

@@ -12,6 +12,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -127,10 +128,13 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
 internal const val MAX_JSON_BYTES = 2L * 1024 * 1024
 
 /** The body as a JSON object, or null when it is not JSON, not an object or longer than [limit]. */
-internal fun Response.readJsonObject(limit: Long = MAX_JSON_BYTES): JsonObject? {
+internal fun Response.readJsonObject(limit: Long = MAX_JSON_BYTES): JsonObject? = readJsonElement(limit) as? JsonObject
+
+/** The body as a JSON value of any kind (for an answer that is an array), or null when it is not JSON or longer than [limit] (a cut body does not parse). */
+internal fun Response.readJsonElement(limit: Long = MAX_JSON_BYTES): JsonElement? {
     val text = peekBody(limit).string()
     return try {
-        Json.parseToJsonElement(text) as? JsonObject
+        Json.parseToJsonElement(text)
     } catch (_: SerializationException) {
         null
     } catch (_: IllegalArgumentException) {

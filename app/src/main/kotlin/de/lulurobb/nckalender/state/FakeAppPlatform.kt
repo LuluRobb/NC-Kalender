@@ -38,6 +38,11 @@ import de.lulurobb.nckalender.model.event.ReminderSpec
 import de.lulurobb.nckalender.model.event.SeriesScope
 import de.lulurobb.nckalender.model.event.UndoToken
 import de.lulurobb.nckalender.model.importing.ImportPreview
+import de.lulurobb.nckalender.model.place.DeviceFix
+import de.lulurobb.nckalender.model.place.GeoBounds
+import de.lulurobb.nckalender.model.place.GeoPoint
+import de.lulurobb.nckalender.model.place.PlaceHit
+import de.lulurobb.nckalender.model.place.PlaceResult
 import de.lulurobb.nckalender.model.search.SearchLogic
 import de.lulurobb.nckalender.model.search.SearchResult
 import de.lulurobb.nckalender.model.importing.ImportResult
@@ -296,6 +301,42 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
         val hits = attendeeDirectory.filter { it.address.contains(text, ignoreCase = true) || it.name.orEmpty().contains(text, ignoreCase = true) }
         return AttendeeSearchResult(users = hits.filter { it.source == AttendeeSource.USER }, contacts = hits.filter { it.source == AttendeeSource.CONTACT })
     }
+
+    /**
+     * TE-03: the places [searchPlaces] answers for every query of at least 3 characters (no filtering by text: the test sets what the
+     * service "finds"); [placeAt] answers the first one. [placesOffline] and [placesFailed] answer like the real lookup.
+     */
+    var places: List<PlaceHit> = emptyList()
+    var placesOffline: Boolean = false
+    var placesFailed: Boolean = false
+    val placeQueries = mutableListOf<String>()
+    val reversePoints = mutableListOf<GeoPoint>()
+
+    /** TE-03: the device has Internet (tests switch it to go offline). Independent of [syncOverview]. */
+    override val internetAvailable = MutableStateFlow(true)
+
+    /** TE-03: what [currentLocation] and [prepareMap] answer (no map by default, like the gallery). */
+    var deviceFix: DeviceFix = DeviceFix.Unavailable
+    var mapStyle: String? = null
+
+    override suspend fun searchPlaces(query: String, near: GeoBounds?): PlaceResult {
+        placeQueries += query
+        if (placesOffline) return PlaceResult.OFFLINE
+        if (placesFailed) return PlaceResult.FAILED
+        if (query.trim().length < 3) return PlaceResult.EMPTY
+        return if (places.isEmpty()) PlaceResult.EMPTY else PlaceResult(hits = places)
+    }
+
+    override suspend fun placeAt(point: GeoPoint): PlaceResult {
+        reversePoints += point
+        if (placesOffline) return PlaceResult.OFFLINE
+        if (placesFailed) return PlaceResult.FAILED
+        return if (places.isEmpty()) PlaceResult.EMPTY else PlaceResult(hits = places.take(1))
+    }
+
+    override suspend fun currentLocation(): DeviceFix = deviceFix
+
+    override fun prepareMap(): String? = mapStyle
 
     /** TN-03: sets the own answer in the detail (and the user's attendee row) of every occurrence of the object; queued like a change. */
     override suspend fun answerInvitation(ref: OccurrenceRef, answer: InvitationAnswer): ChangeResult {

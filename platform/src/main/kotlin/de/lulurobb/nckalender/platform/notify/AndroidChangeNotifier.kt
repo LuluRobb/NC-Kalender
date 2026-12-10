@@ -14,7 +14,7 @@ import de.lulurobb.nckalender.core.time.today
 import de.lulurobb.nckalender.platform.R
 
 /**
- * [ChangeNotifier] (ER-08, DESIGN 5.14, 6.12): one notification per changed event in the channel `changes`
+ * [ChangeNotifier] (ER-08, DESIGN 9.3): one notification per changed event in the channel `changes`
  * ("Änderungen in geteilten Kalendern", default importance), grouped per calendar, with a summary notification when more
  * than [ChangeGroup.SUMMARY_FROM] are active in a calendar, and only the summary "N Änderungen in <Kalender>" when one run brings
  * more than [ChangeGroup.COLLAPSE_ABOVE] ([planGroup]; the summary alerts, the single ones stay quiet, `GROUP_ALERT_SUMMARY`).

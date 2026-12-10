@@ -168,6 +168,10 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            // The map library (TE-03) ships its native code per ABI, about 8 to 11 MB each. Release and dev APKs
+            // carry arm64-v8a only (every current phone, owner decision 10.12.2026); the dev build type copies this
+            // through initWith. The debug build stays unfiltered so the x86_64 emulator can run the map.
+            ndk { abiFilters += "arm64-v8a" }
         }
         // Test builds of the dev channel: same R8 setup and keep rules as release, but a separate app
         // (suffix .dev, name "NC Kalender Dev" and a green icon, see src/dev/res) that installs next to
@@ -229,6 +233,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.haze)
     implementation(libs.haze.blur)
+    // The map of "Ort wählen" (TE-03): MapView and camera types. :platform only prepares the library (MapSupport).
+    implementation(libs.maplibre.opengl)
     // Home screen widgets (WI-01 to WI-04).
     implementation(libs.androidx.glance.appwidget)
 
@@ -242,6 +248,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit4)
 
+    // Only the unit test of the map model (TE-03) uses :remote: it runs the real PlaceLookup behind a fake PlaceApi. The app code does not see it.
+    testImplementation(project(":remote"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlin.test)

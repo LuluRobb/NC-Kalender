@@ -15,7 +15,7 @@ internal class ChangeGroup(val calendarId: Long, val calendarName: String, val n
     val collapsed: Boolean get() = notices.size > COLLAPSE_ABOVE
 
     companion object {
-        /** A summary is added above this many notifications of one calendar (DESIGN 6.12). */
+        /** A summary is added above this many notifications of one calendar (DESIGN 9.3). */
         const val SUMMARY_FROM = 3
 
         /** A run with more changes than this in one calendar shows only the summary. */
@@ -48,7 +48,7 @@ internal fun planGroup(group: ChangeGroup, previousCollapsed: Int, activeTags: S
 internal fun groupByCalendar(notices: List<ChangeNotice>): List<ChangeGroup> =
     notices.groupBy { it.calendarId.value }.map { (id, list) -> ChangeGroup(id, list.first().calendarName, list) }
 
-/** What a tap on a change notification opens (ER-08, DESIGN 6.12). */
+/** What a tap on a change notification opens (ER-08, DESIGN 9.3). */
 internal sealed interface ChangeTap {
     /** The detail of the event: the contract of the reminder notification ([NotificationContract.ACTION_OPEN_OCCURRENCE]). */
     data class Occurrence(val request: OpenOccurrenceRequest) : ChangeTap
@@ -72,7 +72,7 @@ private fun dayOf(time: EventTime, zone: ZoneId): LocalDate = when (time) {
 }
 
 /**
- * The words of a change notification (ER-08, DESIGN 6.12), built from the `platform_change_` templates, so it runs on the JVM.
+ * The words of a change notification (ER-08, DESIGN 9.3), built from the `platform_change_` templates, so it runs on the JVM.
  * Title: "&lt;calendar&gt;: Termin geändert". Text: "Anna hat „Elternabend“ geändert", then a middle dot (U+00B7) and the time
  * "Mi., 10. Dez., 19:00"; without a known author "„Elternabend“ wurde geändert" and the time likewise. The hyphen stays for the
  * time range. Only the title and the time of the event are used (SE-*).

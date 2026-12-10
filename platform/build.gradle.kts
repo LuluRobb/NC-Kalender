@@ -33,6 +33,10 @@ dependencies {
     implementation(libs.sqldelight.android.driver)
     // Custom Tab for Login Flow v2 (KO-02).
     implementation(libs.androidx.browser)
+    // Vector map of the event form (TE-03), OpenGL variant; initialised on first use only (MapSupport), never at app start.
+    implementation(libs.maplibre.opengl)
+    // MapSupport hands the Call.Factory of :remote (the one OkHttp type that leaves it) to MapLibre.
+    implementation(libs.okhttp)
     // Only the JsonElement API (no compiler plugin): encoding of the encrypted credentials and the pending login.
     implementation(libs.kotlinx.serialization.json)
 

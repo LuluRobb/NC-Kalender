@@ -30,6 +30,8 @@ internal fun licenseNameRes(spdx: String): Int? = when (spdx) {
     "Apache-2.0" -> R.string.license_name_apache_2_0
     "MPL-2.0" -> R.string.license_name_mpl_2_0
     "GPL-3.0" -> R.string.license_name_gpl_3_0
+    "LicenseRef-MapLibre-Native" -> R.string.license_name_maplibre_native
+    "LicenseRef-MapLibre-Gestures" -> R.string.license_name_maplibre_gestures
     else -> null
 }
 
@@ -69,6 +71,9 @@ fun LicensesScreen(
                             }
                         }
                     }
+                    item { NcSectionHeader(stringResource(R.string.licenses_section_services)) }
+                    item { NcGroup { ServiceRows() } }
+                    item { StatusText(stringResource(R.string.licenses_services_note)) }
                 }
             }
         }
@@ -83,6 +88,21 @@ private fun LicenseRow(entry: LicenseEntry, onOpen: (String) -> Unit) {
         onClick = { onOpen(entry.id) },
         trailing = { NcIcon(NcIcons.ChevronRight, contentDescription = null, tint = NcTheme.colors.label3, size = 20.dp) },
     )
+}
+
+/** The map data and services of the map screen (TE-03): not libraries, but the ODbL data and the services that deliver it. */
+@Composable
+private fun ServiceRows() {
+    val rows = listOf(
+        R.string.licenses_service_osm_title to R.string.licenses_service_osm_subtitle,
+        R.string.licenses_service_nominatim_title to R.string.licenses_service_nominatim_subtitle,
+        R.string.licenses_service_openfreemap_title to R.string.licenses_service_openfreemap_subtitle,
+        R.string.licenses_service_openmaptiles_title to R.string.licenses_service_openmaptiles_subtitle,
+    )
+    rows.forEachIndexed { index, (title, subtitle) ->
+        if (index > 0) NcRowDivider(startInset = 16.dp)
+        NcListRow(title = stringResource(title), subtitle = stringResource(subtitle))
+    }
 }
 
 @Composable

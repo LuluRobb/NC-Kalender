@@ -1,6 +1,5 @@
 package de.lulurobb.nckalender.ui.detail
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.ui.form.DateTexts
-import de.lulurobb.nckalender.ui.form.MapLinks
 import de.lulurobb.nckalender.ui.form.RecurrenceTexts
 import de.lulurobb.nckalender.ui.form.ReminderTexts
 import de.lulurobb.nckalender.ui.form.rememberTextSource
@@ -31,8 +29,8 @@ fun rememberDetailScreenTexts(zone: () -> ZoneId = { ZoneId.systemDefault() }): 
 /**
  * Collects the [DetailModel] and draws the [DetailScreen] (9.1: Route between Model and Screen). The effects of the
  * model become overlays and navigation of the app through [host]: the scope question and the delete confirmation
- * are dialogs of the app controller, so back closes them first (AN-18); the map button opens the maps app only on a tap
- * (TE-03).
+ * are dialogs of the app controller, so back closes them first (AN-18). The location is shown as text only; the map
+ * belongs to the form (TE-03).
  */
 @Composable
 fun DetailRoute(
@@ -60,13 +58,13 @@ fun DetailRoute(
                 is DetailEffect.OpenDuplicate -> currentHost.openDuplicate(effect.fields)
                 is DetailEffect.ShareFile -> {
                     val written = EventShare.shareFile(context, effect.title, effect.ics, shareTitle)
-                    if (!written) Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                    if (!written) model.onShareFailed()
                 }
                 DetailEffect.ShareText -> {
                     val view = model.state.value.view
                     if (view != null) {
                         val text = ShareText.build(view, currentTexts.detail, source)
-                        if (!EventShare.shareText(context, view.title, text, shareTitle)) Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                        if (!EventShare.shareText(context, view.title, text, shareTitle)) model.onShareFailed()
                     }
                 }
                 DetailEffect.Close -> currentHost.back()
@@ -80,9 +78,6 @@ fun DetailRoute(
         onBack = { currentHost.back() },
         onEdit = model::onEdit,
         onDelete = model::onDelete,
-        onOpenMap = { location ->
-            if (!MapLinks.open(context, location)) Toast.makeText(context, R.string.detail_map_missing, Toast.LENGTH_SHORT).show()
-        },
         onResolveConflict = { currentHost.resolveConflict(model.ref) },
         onDuplicate = model::onDuplicate,
         onAnswer = model::answer,

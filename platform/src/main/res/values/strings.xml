@@ -11,7 +11,7 @@
     <string name="platform_update_ready_title">Update bereit</string>
     <string name="platform_update_ready_text">Zum Installieren tippen</string>
 
-    <!-- Change notifications in shared calendars (ER-08, DESIGN 6.12): %1$s of a title is the calendar, in a text the author and the event title -->
+    <!-- Change notifications in shared calendars (ER-08, DESIGN 9.3): %1$s of a title is the calendar, in a text the author and the event title -->
     <string name="platform_channel_changes_name">Änderungen in geteilten Kalendern</string>
     <string name="platform_channel_changes_description">Hinweise, wenn jemand anderes einen Termin anlegt, ändert oder löscht</string>
     <string name="platform_change_title_created">%1$s: Neuer Termin</string>

@@ -13,6 +13,8 @@ object UserAgent {
 
     private const val PRODUCT = "NC Kalender"
 
+    private const val OSM_CONTACT = " (+https://github.com/LuluRobb/NC-Kalender)"
+
     /**
      * Form: `NC Kalender/<versionName> (Android <release>; <model>)`.
      *
@@ -24,6 +26,12 @@ object UserAgent {
         val text = "$PRODUCT/${clean(versionName)} (Android ${clean(androidRelease)}; ${clean(deviceModel)})"
         return text.take(MAX_LENGTH)
     }
+
+    /**
+     * User-Agent for the OpenStreetMap services (TE-03): the reduced form `NC Kalender/<versionName>` plus the address of the
+     * project, which the Nominatim usage policy asks for (an identifying application name). No device data and no e-mail address.
+     */
+    fun openStreetMap(appUserAgent: String): String = OkHttpFactory.reduced(appUserAgent) + OSM_CONTACT
 
     /** True for a non-empty value of printable ASCII only (0x20 to 0x7E), which OkHttp accepts as a header value. */
     fun isValid(userAgent: String): Boolean = userAgent.isNotEmpty() && userAgent.all { it.code in 0x20..0x7E }

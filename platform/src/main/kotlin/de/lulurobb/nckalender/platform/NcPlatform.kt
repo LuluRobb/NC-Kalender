@@ -22,6 +22,8 @@ import de.lulurobb.nckalender.core.event.EventQueries
 import de.lulurobb.nckalender.core.event.EventService
 import de.lulurobb.nckalender.core.importing.ImportService
 import de.lulurobb.nckalender.core.occurrence.ObjectContentSource
+import de.lulurobb.nckalender.core.place.PlaceLookup
+import de.lulurobb.nckalender.core.place.RequestSpacer
 import de.lulurobb.nckalender.core.occurrence.OccurrenceMaterializer
 import de.lulurobb.nckalender.core.reminder.AlarmScheduler
 import de.lulurobb.nckalender.core.reminder.PermissionReader
@@ -69,6 +71,8 @@ import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
 import de.lulurobb.nckalender.platform.notify.AndroidChangeNotifier
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
+import de.lulurobb.nckalender.platform.place.DeviceLocation
+import de.lulurobb.nckalender.platform.place.MapSupport
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
 import de.lulurobb.nckalender.platform.startup.ForegroundSync
 import de.lulurobb.nckalender.platform.startup.StartController
@@ -90,6 +94,7 @@ import de.lulurobb.nckalender.platform.system.SystemAccentColors
 import de.lulurobb.nckalender.platform.wipe.AndroidLocalDataWiper
 import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
+import de.lulurobb.nckalender.remote.place.PlaceApi
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.store.createDatabase
 import de.lulurobb.nckalender.store.db.NcDatabase
@@ -109,6 +114,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import android.os.SystemClock
 
 /**
@@ -194,7 +200,7 @@ class NcPlatform private constructor(
     /** Reminder notifications in the channel "Erinnerungen" (ER-03, ER-04, 8.4). Creates the channel on first use. */
     val reminderNotifier: ReminderNotifier by lazy { AndroidReminderNotifier(appContext, time) }
 
-    /** Change notifications of shared calendars in the channel "Änderungen in geteilten Kalendern" (ER-08, DESIGN 6.12). Creates the channel on first use. */
+    /** Change notifications of shared calendars in the channel "Änderungen in geteilten Kalendern" (ER-08, DESIGN 9.3). Creates the channel on first use. */
     val changeNotifier: ChangeNotifier by lazy { AndroidChangeNotifier(appContext, time) }
 
     /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
@@ -420,6 +426,32 @@ class NcPlatform private constructor(
             connectivity = connectivity,
         )
     }
+
+    // ---- places and map (TE-03), all created on first use; MapLibre is not touched at app start ----
+
+    private val placeApi: PlaceApi by lazy { remoteApis.placeApi() }
+
+    /**
+     * Place search and reverse lookup at Nominatim for the map of the event form, with the usage policy of the service (one request
+     * per second, pause when blocked, cache). The names come in the language of the device.
+     */
+    val placeLookup: PlaceLookup by lazy {
+        PlaceLookup(
+            api = { placeApi },
+            connectivity = connectivity,
+            language = { Locale.getDefault().language },
+            spacer = RequestSpacer(clock = SystemClock::elapsedRealtime),
+            // The pause after a block is kept in the settings and so measured on the wall clock, not on the boot clock.
+            clock = System::currentTimeMillis,
+            pauseStore = settingsStore,
+        )
+    }
+
+    /** The position of the device for "Mein Standort" (no Play services, one position per call). */
+    val deviceLocation: DeviceLocation by lazy { DeviceLocation(appContext) }
+
+    /** Prepares the map library on first use ([MapSupport.prepare], main thread). */
+    val mapSupport: MapSupport by lazy { MapSupport(appContext) { remoteApis.mapTileCallFactory() } }
 
     /** The queries of the views and the event detail (AN-04, TE-14). */
     val eventQueries: EventQueries by lazy { EventQueries(store, materializer, reader, time) }

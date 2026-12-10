@@ -31,6 +31,8 @@ internal object SettingsMapping {
     const val KEY_WIPE_NOTICE_PENDING = "wipe_notice_pending"
     const val KEY_TEARDOWN_PENDING = "teardown_pending"
     const val KEY_REVOKE_FAILED_NOTICE_PENDING = "revoke_failed_notice_pending"
+    const val KEY_PLACE_PAUSED_UNTIL = "place_paused_until"
+    const val KEY_PLACE_PAUSE_MILLIS = "place_pause_millis"
 
     /** ES-04. */
     val DURATIONS: Set<Int> = setOf(15, 30, 45, 60, 90, 120)
@@ -55,6 +57,9 @@ internal object SettingsMapping {
             wipeNoticePending = values[KEY_WIPE_NOTICE_PENDING] as? Boolean ?: d.wipeNoticePending,
             teardownPending = values[KEY_TEARDOWN_PENDING] as? Boolean ?: d.teardownPending,
             revokeFailedNoticePending = values[KEY_REVOKE_FAILED_NOTICE_PENDING] as? Boolean ?: d.revokeFailedNoticePending,
+            placePausedUntil = (values[KEY_PLACE_PAUSED_UNTIL] as? Long) ?: (values[KEY_PLACE_PAUSED_UNTIL] as? Int)?.toLong(),
+            placePauseMillis = ((values[KEY_PLACE_PAUSE_MILLIS] as? Long) ?: (values[KEY_PLACE_PAUSE_MILLIS] as? Int)?.toLong())
+                ?.coerceAtLeast(0L) ?: d.placePauseMillis,
         )
     }
 
@@ -74,6 +79,8 @@ internal object SettingsMapping {
         KEY_WIPE_NOTICE_PENDING to settings.wipeNoticePending,
         KEY_TEARDOWN_PENDING to settings.teardownPending,
         KEY_REVOKE_FAILED_NOTICE_PENDING to settings.revokeFailedNoticePending,
+        KEY_PLACE_PAUSED_UNTIL to settings.placePausedUntil,
+        KEY_PLACE_PAUSE_MILLIS to settings.placePauseMillis,
     )
 
     private inline fun <reified E : Enum<E>> enumOr(stored: Any?, default: E): E =

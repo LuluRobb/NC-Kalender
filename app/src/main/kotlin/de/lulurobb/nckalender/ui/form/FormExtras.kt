@@ -48,7 +48,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The suggestions under the location field (TE-04, DESIGN 6.10): an opaque menu surface (radius 12, shadow `el1`) with at most
+ * The suggestions under the location field (TE-04, DESIGN 6.9): an opaque menu surface (radius 12, shadow `el1`) with at most
  * 5 rows of 48, a clock icon and the location with the typed part in bold. A tap takes the location; the map does not open.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -110,7 +110,7 @@ internal fun highlight(text: String, query: String): AnnotatedString {
     }
 }
 
-/** TE-05 (DESIGN 5.9 item 8): the chip "Kalenderfarbe" and the palette circles of 32, the chosen one with a 2 px ring. */
+/** TE-05 (DESIGN 6.9 item 8): the chip "Kalenderfarbe" and the palette circles of 32, the chosen one with a 2 px ring. */
 @Composable
 internal fun ColorField(color: String?, colorIndex: Int?, onColor: (String?) -> Unit) {
     NcFieldLabel(stringResource(R.string.form_color))
@@ -123,7 +123,7 @@ internal fun ColorField(color: String?, colorIndex: Int?, onColor: (String?) -> 
     }
 }
 
-/** TE-06 (DESIGN 5.9 item 9): the choice chips "Öffentlich", "Nur belegt", "Privat". */
+/** TE-06 (DESIGN 6.9 item 9): the choice chips "Öffentlich", "Nur belegt", "Privat". */
 @Composable
 internal fun VisibilityField(visibility: EventVisibility, onVisibility: (EventVisibility) -> Unit) {
     NcFieldLabel(stringResource(R.string.form_visibility))

@@ -131,7 +131,7 @@ class CalendarSharingServiceTest {
             assertEquals(CalendarActionResult.DONE, shared.result)
             assertFalse(shared.notApplied)
             assertEquals(listOf(CalendarShare(bob, "Ben Beispiel", ShareeType.USER, false)), shared.shares)
-            assertTrue("shareBody:$bob=r|" in s.server.calls, "new shares start read only (DESIGN 12.3)")
+            assertTrue("shareBody:$bob=r|" in s.server.calls, "new shares start read only")
 
             val changed = service.setAccess(id, bob, readWrite = true)
             assertEquals(listOf(true), changed.shares.map { it.readWrite })

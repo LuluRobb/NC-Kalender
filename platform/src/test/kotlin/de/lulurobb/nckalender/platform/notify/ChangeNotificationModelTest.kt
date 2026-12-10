@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** ER-08, DESIGN 6.12: texts, grouping and tap targets of the change notifications (synthetic data). */
+/** ER-08, DESIGN 9.3: texts, grouping and tap targets of the change notifications (synthetic data). */
 class ChangeNotificationModelTest {
 
     private val zone = ZoneId.of("Europe/Berlin")

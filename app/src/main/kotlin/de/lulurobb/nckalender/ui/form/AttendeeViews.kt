@@ -105,7 +105,7 @@ fun attendeeInitials(name: String?, address: String): String {
 }
 
 /**
- * The field "Teilnehmer" of the form (TN-01, DESIGN 5.9 point 7 and 6.8): input chips with the 24 dp avatar and the name (the
+ * The field "Teilnehmer" of the form (TN-01, DESIGN 6.9 point 7): input chips with the 24 dp avatar and the name (the
  * cross removes), the chip "+ Teilnehmer" opens the search dialog; the warning about external attendees below (12, `warning`).
  * When an attendee is added while the warning shows, the form scrolls so the warning is visible below the chips.
  */
@@ -151,11 +151,11 @@ fun AttendeeField(state: AttendeeFormState, actions: AttendeeActions) {
 /** How much of the form stays visible below the warning when the form scrolls to it (gesture area plus air). */
 private val WARNING_ROOM_BELOW = 72.dp
 
-/** The avatar of an attendee chip (DESIGN 5.9 point 7). */
+/** The avatar of an attendee chip (DESIGN 6.9 point 7). */
 private val CHIP_AVATAR = 24.dp
 
 /**
- * The full-screen dialog "Teilnehmer hinzufügen" (TN-01, DESIGN 6.8): bar with the cross and "Fertig", the search field "Name oder
+ * The full-screen dialog "Teilnehmer hinzufügen" (TN-01, DESIGN 6.11): bar with the cross and "Fertig", the search field "Name oder
  * E-Mail-Adresse", the chosen attendees as chips, the line "E-Mail-Adresse hinzufügen: ..." when the text is a mail address, then the
  * sections "Nextcloud-Nutzer" and "Kontakte" (rows 72: avatar, name, address). Offline the hint replaces the results. Back closes it.
  */
@@ -259,7 +259,7 @@ fun PersonRow(
     NcPersonRow(title, subtitle, leading, onClick = onClick, minHeight = minHeight, titleMaxLines = 2, trailing = trailing)
 }
 
-/** The status of an attendee in the detail (TN-02, DESIGN 6.9): icon 20 and text 14 in the colour of the answer. */
+/** The status of an attendee in the detail (TN-02, DESIGN 6.8): icon 20 and text 14 in the colour of the answer. */
 @Composable
 fun AttendeeStatusLabel(status: AttendeeStatus) {
     val colors = NcTheme.colors
@@ -275,7 +275,7 @@ fun AttendeeStatusLabel(status: AttendeeStatus) {
     }
 }
 
-/** The group "Teilnehmer" of the detail (TN-02, DESIGN 5.8 point 6): the organizer first with "Organisator", rows 64. */
+/** The group "Teilnehmer" of the detail (TN-02, DESIGN 6.8 point 6): the organizer first with "Organisator", rows 64. */
 @Composable
 fun AttendeeGroup(attendees: List<Attendee>) {
     if (attendees.isEmpty()) return
