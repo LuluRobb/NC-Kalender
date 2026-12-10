@@ -189,12 +189,11 @@ fun CalendarRoute(
             val view = CalendarView.entries[index]
             val before = state.period
             model.selectView(view)
-            // From the month or the day list to a week view the time axis starts at the current time (AN-07, DESIGN 5.4).
+            // From the month or the day list to a week view the time axis starts at the current time (AN-07, DESIGN 6.4).
             if ((before is Period.Month || before is Period.Day) && view != CalendarView.MONTH) axis.focusOn(nowMinute)
         },
         onSyncHint = onSyncHint,
         onAdd = { model.endSelectionThen(EndReason.OTHER_EVENT) { onAdd(model.plusButtonTimes()) } },
-        bottomBarHeight = bottomBarHeight,
         modifier = modifier,
     ) {
         CalendarPager(
@@ -345,7 +344,7 @@ private fun CalendarPage(
     onOpenDetail: (OccurrenceRef) -> Unit,
 ) {
     val isCurrent = period == currentPeriod
-    val listPadding = bottomBarHeight + PLUS_BUTTON_SPACE
+    val listPadding = bottomBarHeight + LIST_END_GAP
     when (period) {
         is Period.WorkWeek, is Period.Week -> WeekPage(
             layout = data?.grid,
@@ -387,7 +386,7 @@ private fun CalendarPage(
             selected = selectedDay,
             range = monthRange,
             calendarNames = calendarNames,
-            // The month grid ends above the navigation bar; the plus button floats over the last row like in the click-dummy.
+            // The month grid ends above the navigation bar.
             bottomPadding = bottomBarHeight,
             labels = monthLabels,
             onDayClick = { day, geometry -> monthController.activate(day, geometry) },
@@ -413,11 +412,14 @@ private fun CalendarPage(
     }
 }
 
-/** The plus button (56) and its distance to the bar (16) and to the content (16): 88 dp of empty space below the hours (AN-07). */
-internal val PLUS_BUTTON_SPACE = 88.dp
+/**
+ * The small gap between the last row of the week views and the day list and the translucent navigation bar: scrolled to the end,
+ * 24:00 stands just above the bar (AN-07, DESIGN 6.2). The plus button is in the top bar, so nothing else needs space.
+ */
+internal val LIST_END_GAP = 8.dp
 
 /**
- * "Serientermin ändern" (WH-05, DESIGN 5.9 / dummy `askScope`): which events of the series are changed. Only the scopes
+ * "Serientermin ändern" (WH-05, DESIGN 6.8): which events of the series are changed. Only the scopes
  * the platform allows are offered; "Abbrechen" and tapping outside keep the old state.
  */
 @Composable

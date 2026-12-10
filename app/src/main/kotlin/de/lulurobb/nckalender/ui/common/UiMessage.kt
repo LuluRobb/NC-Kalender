@@ -107,7 +107,7 @@ sealed interface UiMessage {
     /** Sharing an event (TE-10) is not possible: the event is gone or the file could not be written. */
     data object ShareFailed : UiMessage
 
-    /** TN-03: "Antwort gesendet", or [queued] "Antwort wird gesendet, sobald der Server erreichbar ist" (DESIGN 6.9). */
+    /** TN-03: "Antwort gesendet", or [queued] "Antwort wird gesendet, sobald der Server erreichbar ist" (DESIGN 6.8). */
     data class InvitationAnswered(val queued: Boolean) : UiMessage
 
     /** KA-04: "Kalender angelegt". */
@@ -116,7 +116,7 @@ sealed interface UiMessage {
     /** KA-05: "Kalender gelöscht". */
     data object CalendarDeleted : UiMessage
 
-    /** FR-01: "Mit <name> geteilt" (DESIGN 6.4). */
+    /** FR-01: "Mit <name> geteilt" (DESIGN 6.16). */
     data class SharedWith(val name: String) : UiMessage
 
     /** FR-01, FR-02: the server answered but the share list does not show the change ("konnte nicht geteilt werden"). */
@@ -211,7 +211,7 @@ private tailrec fun Context.findLifecycleOwner(): LifecycleOwner? = when (this) 
 /**
  * Shows the snackbar [slot] and removes it with [onDismiss] after its time (see [snackbarTimeoutMillis]). The timer
  * pauses while the app is in the background and continues with the remaining time. A new slot, also one with an
- * equal message, restarts it. The snackbar fades and moves 8 dp up in 200 ms (DESIGN 8) and stays composed while it
+ * equal message, restarts it. The snackbar fades and moves 8 dp up in 200 ms (DESIGN 4.5) and stays composed while it
  * fades out; its action is disabled from the moment the slot is gone ([onAction] is called with the slot that was
  * shown). The caller places it (see `snackbarPlacement`) and adds the IME inset.
  */

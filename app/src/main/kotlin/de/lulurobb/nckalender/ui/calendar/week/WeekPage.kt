@@ -81,11 +81,11 @@ import kotlin.math.max
 import kotlin.math.round
 import kotlin.math.roundToInt
 
-/** Default empty space below the 24 hours: navigation bar 72 + plus button 56 + 2 x 16 (DESIGN 5.2 item 5). */
-val DefaultBottomPadding: Dp = 160.dp
+/** Default empty space below the 24 hours: navigation bar 72 + gap 8 (DESIGN 6.2); the plus button is in the top bar. */
+val DefaultBottomPadding: Dp = 80.dp
 
 /**
- * One page of the work week or the week (AN-02, AN-03, AN-07, AN-10 to AN-15, TE-14), stateless (DESIGN 5.3): day
+ * One page of the work week or the week (AN-02, AN-03, AN-07, AN-10 to AN-15, TE-14), stateless (DESIGN 6.3): day
  * header, all-day strip, time axis with the grid, the event blocks, the now line. Everything that changes during
  * scrolling lives in [axis] and is read in draw and layout lambdas only (see [TimeAxisState]). All sizes of header,
  * strip and bars come from the [GridGeometry] in float pixels, so what is drawn is what a hit test later finds.
@@ -110,7 +110,7 @@ val DefaultBottomPadding: Dp = 160.dp
  * @param ghostBar the same for a selected bar of the all-day strip
  * @param onOpenEvent the screen reader action "Termin öffnen" of a block or bar (A5); a finger opens through the gesture adapter
  * @param calendarNames names of the calendars, read to screen readers with each event
- * @param bottomPadding empty space below the 24 hours: the height of the bar at the bottom plus the plus button (AN-07)
+ * @param bottomPadding empty space below the 24 hours: the height of the bar at the bottom plus a gap of 8 dp (AN-07)
  */
 @Composable
 fun WeekPage(
@@ -233,7 +233,7 @@ private fun TimeGrid(
 }
 
 /**
- * Day header (DESIGN 5.3): weekday 12/600, day number 18 in a circle of 36; today in the accent. 56 high, 1 px line below.
+ * Day header (DESIGN 6.3): weekday 12/600, day number 18 in a circle of 36; today in the accent. 56 high, 1 px line below.
  * The cells stand at the column positions of the geometry. The screen reader reads the long weekday and the date.
  */
 @Composable

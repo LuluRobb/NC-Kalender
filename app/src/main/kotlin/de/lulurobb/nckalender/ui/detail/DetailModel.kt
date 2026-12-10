@@ -61,7 +61,7 @@ enum class ReadOnlyReason {
     INVITATION,
 }
 
-/** How the calendar of the event is described below its name (DESIGN 5.8). */
+/** How the calendar of the event is described below its name (DESIGN 6.8). */
 enum class CalendarRelation { OWN, SHARED, GROUP, SUBSCRIPTION }
 
 /** The calendar row of the detail view. [name] null = the calendar is not known (any more). */
@@ -213,6 +213,11 @@ class DetailModel(
         }
     }
 
+    /** The system share could not be started (no file written, no share target, TE-10): the snackbar "Teilen nicht möglich". */
+    fun onShareFailed() {
+        messages.post(UiMessage.ShareFailed)
+    }
+
     /** "Als Text teilen" (TE-10). */
     fun shareAsText() {
         if (state.value.view == null) return
@@ -322,7 +327,7 @@ class DetailModel(
     }
 
     companion object {
-        /** The order of the options in the scope question (DESIGN dummy `askScope`). */
+        /** The order of the options in the scope question (DESIGN 6.8). */
         val SCOPE_ORDER = listOf(SeriesScope.THIS, SeriesScope.THIS_AND_FOLLOWING, SeriesScope.ALL)
 
         /** The view of [detail] for [calendars]; times in [zone]. Pure, so the rights and notices are tested directly. */

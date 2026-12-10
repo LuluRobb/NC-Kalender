@@ -32,7 +32,7 @@ import de.lulurobb.nckalender.ui.calendar.CalendarModel
 import de.lulurobb.nckalender.ui.calendar.CalendarPager
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
 import de.lulurobb.nckalender.ui.calendar.CalendarScreen
-import de.lulurobb.nckalender.ui.calendar.PLUS_BUTTON_SPACE
+import de.lulurobb.nckalender.ui.calendar.LIST_END_GAP
 import de.lulurobb.nckalender.ui.calendar.calendarTitleText
 import de.lulurobb.nckalender.ui.calendar.day.DayPage
 import de.lulurobb.nckalender.ui.calendar.month.MonthData
@@ -157,7 +157,6 @@ private fun MonthScenario(spec: MonthSpec) {
             onSelectView = {},
             onSyncHint = {},
             onAdd = {},
-            bottomBarHeight = bottomBarHeight(),
         ) {
             CalendarPager(period) {
                 MonthPage(
@@ -194,7 +193,6 @@ private fun DayScenario(day: LocalDate, occurrences: List<Occurrence>) {
             onSelectView = {},
             onSyncHint = {},
             onAdd = {},
-            bottomBarHeight = bottomBarHeight(),
         ) {
             CalendarPager(period) {
                 DayPage(
@@ -203,7 +201,7 @@ private fun DayScenario(day: LocalDate, occurrences: List<Occurrence>) {
                     now = FakeWeek.now,
                     zone = FakeWeek.zone,
                     calendarNames = emptyMap(),
-                    bottomPadding = bottomBarHeight() + PLUS_BUTTON_SPACE,
+                    bottomPadding = bottomBarHeight() + LIST_END_GAP,
                     onBack = {},
                     onOpenDetail = {},
                 )

@@ -32,7 +32,8 @@ class ColorChoiceInstrumentedTest {
         rule.setContent { NcTheme(dark = false) { ColorChoice(current = 0xFF2D6FD6.toInt()) { picked = it } } }
 
         rule.onNodeWithContentDescription(context.getString(R.string.calsettings_color_custom)).performClick()
-        rule.onNodeWithText(context.getString(R.string.colorpicker_hex)).assertExists()
+        // The visible label is part of the field's semantics (clearAndSetSemantics in NcTextFieldFrame): found by its description.
+        rule.onNodeWithContentDescription(context.getString(R.string.colorpicker_hex)).assertExists()
 
         val ok = rule.onNodeWithText(context.getString(R.string.form_picker_ok))
         ok.assertIsEnabled()

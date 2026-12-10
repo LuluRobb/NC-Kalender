@@ -12,8 +12,8 @@ object TimeAxis {
     const val MAX_HOUR_HEIGHT_DP = 160f
     const val DEFAULT_HOUR_HEIGHT_DP = 60f
 
-    /** Empty space below the 24 hours (DESIGN 5.2 item 5): navigation bar 72 + plus button 56 + 2 x 16, in dp. */
-    const val BOTTOM_PADDING_DP = 160f
+    /** Empty space below the 24 hours (DESIGN 6.2): navigation bar 72 + gap 8, in dp (the plus button is in the top bar). */
+    const val BOTTOM_PADDING_DP = 80f
 
     /** The current time stands this fraction from the top when the axis opens (AN-07, 9.6). */
     const val NOW_POSITION = 0.40f
@@ -22,7 +22,7 @@ object TimeAxis {
 
     /**
      * Largest scroll offset: the 24 hours plus [bottomPadding] minus the viewport, never below 0. The padding
-     * lets the last event scroll out from under the plus button; pass `GridMetrics.bottomPadding`.
+     * lets the last event scroll out from under the translucent navigation bar; pass `GridMetrics.bottomPadding`.
      */
     fun maxScroll(hourHeight: Float, viewportHeight: Float, bottomPadding: Float = 0f): Float =
         maxOf(0f, 24f * hourHeight + bottomPadding - viewportHeight)

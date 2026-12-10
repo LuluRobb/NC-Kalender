@@ -23,7 +23,7 @@ data class LanePlacement(
     val widthFraction: Float get() = 1f / laneCount
 }
 
-/** Overlapping events stand side by side, never stacked (AN-10, DESIGN 5.3). */
+/** Overlapping events stand side by side, never stacked (AN-10, DESIGN 6.3). */
 object LaneLayout {
 
     /**

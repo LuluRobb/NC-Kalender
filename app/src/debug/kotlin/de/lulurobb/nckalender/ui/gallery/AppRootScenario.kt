@@ -37,7 +37,7 @@ import de.lulurobb.nckalender.ui.components.NcBarTextButton
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcDialog
 import de.lulurobb.nckalender.ui.components.NcDialogButton
-import de.lulurobb.nckalender.ui.components.NcFab
+import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcListRow
@@ -47,7 +47,6 @@ import de.lulurobb.nckalender.ui.components.NcSheetTitle
 import de.lulurobb.nckalender.ui.components.NcSwitcherRow
 import de.lulurobb.nckalender.ui.components.NcTextField
 import de.lulurobb.nckalender.ui.components.NcTopBar
-import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.components.TopBarTitleAlign
 import de.lulurobb.nckalender.ui.detail.EventRoute
 import de.lulurobb.nckalender.ui.detail.EventScreens
@@ -80,6 +79,8 @@ internal fun AppRootScenario() {
 private fun DemoScreen(route: AppRoute, controller: AppController, events: EventScreens) {
     when (route) {
         is AppRoute.Main -> MainDemo(route, controller)
+        AppRoute.LocationPicker ->
+            if (events.pickerModel() != null) EventRoute(route, events) else MapScenarios.Standalone(onBack = controller::popScreen)
         is AppRoute.Detail, is AppRoute.Form, AppRoute.Recurrence -> EventRoute(route, events)
         else -> SimpleDemo(route.toString(), controller)
     }
@@ -110,12 +111,12 @@ private fun MainDemo(route: AppRoute.Main, controller: AppController) = Box(Modi
             navigation = NavAction(NcIcons.Menu, "Menü", controller::openDrawer),
             separator = true,
             modifier = Modifier.align(Alignment.TopCenter),
-            actions = { NcBarTextButton("Heute", {}) },
+            actions = {
+                NcBarTextButton("Heute", {})
+                NcIconButton(NcIcons.Add, "Termin anlegen", { controller.openForm(FormSessionId(1)) }, tint = NcTheme.colors.accentInk)
+            },
             below = { NcSwitcherRow(listOf("Arbeitswoche", "Woche", "Monat"), view, { view = it }) },
         )
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = navigationBarHeight() + 16.dp)) {
-            NcFab(NcIcons.Add, "Termin anlegen", { controller.openForm(FormSessionId(1)) })
-        }
     }
     Box(Modifier.align(Alignment.BottomCenter)) {
         NcNavigationBar(tabItems, tab.ordinal, { controller.selectTab(MainTab.entries[it]) })

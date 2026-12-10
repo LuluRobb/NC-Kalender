@@ -28,7 +28,7 @@ import de.lulurobb.nckalender.ui.calendar.CalendarPager
 import de.lulurobb.nckalender.ui.calendar.CalendarModel
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
 import de.lulurobb.nckalender.ui.calendar.CalendarScreen
-import de.lulurobb.nckalender.ui.calendar.PLUS_BUTTON_SPACE
+import de.lulurobb.nckalender.ui.calendar.LIST_END_GAP
 import de.lulurobb.nckalender.ui.calendar.calendarTitleText
 import de.lulurobb.nckalender.ui.calendar.week.SelectionLayer
 import de.lulurobb.nckalender.ui.calendar.week.WeekPage
@@ -173,12 +173,11 @@ private fun WeekScenario(spec: WeekSpec) {
             onSelectView = {},
             onSyncHint = {},
             onAdd = {},
-            bottomBarHeight = bottomBarHeight(),
         ) {
             CalendarPager(period) {
                 WeekPage(
                     layout, days, FakeWeek.now, FakeWeek.zone, axis,
-                    bottomPadding = bottomBarHeight() + PLUS_BUTTON_SPACE,
+                    bottomPadding = bottomBarHeight() + LIST_END_GAP,
                     ghost = (fixed as? ActiveSelection.Event)?.ref ?: (fixed as? ActiveSelection.Bar)?.ref,
                     selectionLayer = { geometry -> SelectionLayer(selectionState, geometry, CalendarPalette.colorAt(0), Modifier.fillMaxSize()) },
                 )

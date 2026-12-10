@@ -44,7 +44,7 @@ import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
- * The snackbar (DESIGN 4): opaque `inverse`, text `on-inverse` 14, radius 4, at least 48 high, 16 at the sides
+ * The snackbar (DESIGN 5): opaque `inverse`, text `on-inverse` 14, radius 4, at least 48 high, 16 at the sides
  * (8 on the right with an action), shadow `el3`. The action ("Rückgängig") is 14/600 in `inverse-accent` with a 48 dp
  * hit area; [actionEnabled] false disables it while the snackbar leaves. Position and timing belong to the host of the
  * message slot (see `MessageHost`).

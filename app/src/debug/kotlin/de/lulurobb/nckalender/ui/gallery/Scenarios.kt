@@ -38,7 +38,6 @@ import de.lulurobb.nckalender.ui.components.NcCalendarChip
 import de.lulurobb.nckalender.ui.components.NcChipRow
 import de.lulurobb.nckalender.ui.components.NcChoiceChip
 import de.lulurobb.nckalender.ui.components.NcColorDot
-import de.lulurobb.nckalender.ui.components.NcFab
 import de.lulurobb.nckalender.ui.components.NcFooterBar
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcIconButton
@@ -106,7 +105,7 @@ internal object Scenarios {
         Scenario("menu", "Überlagerungen", "Menü (drei Punkte)") { MenuScenario() },
         Scenario("snackbar", "Überlagerungen", "Snackbar") { SnackbarScenario() },
         Scenario("app-root", "Gerüst", "AppRoot: Routen, Zurück, Snackbar, Überlagerungen") { AppRootScenario() },
-    ) + WeekScenarios.all + MonthDayScenarios.all + DrawerScenarios.all + SettingsScenarios.all + SetupScenarios.all + EventScenarios.all + ImportScenarios.all + SearchScenarios.all + ComfortScenarios.all + AttendeeScenarios.all + WidgetScenarios.all + CalendarAdminScenarios.all + SharingScenarios.all + ChangeNotificationScenarios.all
+    ) + WeekScenarios.all + MonthDayScenarios.all + DrawerScenarios.all + SettingsScenarios.all + SetupScenarios.all + EventScenarios.all + ImportScenarios.all + SearchScenarios.all + ComfortScenarios.all + AttendeeScenarios.all + WidgetScenarios.all + CalendarAdminScenarios.all + SharingScenarios.all + ChangeNotificationScenarios.all + MapScenarios.all
 
     fun find(id: String): Scenario? = all.firstOrNull { it.id == id }
 }
@@ -122,7 +121,7 @@ private fun TokensScenario() = GalleryPage("Farben, Formen") {
     val c = NcTheme.colors
     val tokens: List<Pair<String, Color>> = listOf(
         "bg" to c.bg, "bgGrouped" to c.bgGrouped, "group" to c.group, "bar" to c.bar, "barSolid" to c.barSolid,
-        "glassThick" to c.glassThick, "glassSolid" to c.glassSolid, "label" to c.label, "label2" to c.label2,
+        "glassSolid" to c.glassSolid, "label" to c.label, "label2" to c.label2,
         "label3" to c.label3, "outline" to c.outline, "sep" to c.sep, "grid" to c.grid, "gridHalf" to c.gridHalf,
         "fill" to c.fill, "fill2" to c.fill2, "fill3" to c.fill3, "press" to c.press, "accent" to c.accent,
         "accentFill" to c.accentFill, "accentSoft" to c.accentSoft, "dayCircle" to c.dayCircle, "dayInk" to c.dayInk,
@@ -267,14 +266,16 @@ private fun MainChromeScenario(hint: SyncHint?) = Box(Modifier.fillMaxSize()) {
         navigation = NavAction(NcIcons.Menu, "Menü") {},
         separator = true,
         modifier = Modifier.align(Alignment.TopCenter),
-        actions = { NcBarTextButton("Heute", {}) },
+        actions = {
+            NcBarTextButton("Heute", {})
+            NcIconButton(NcIcons.Add, "Termin anlegen", {}, tint = NcTheme.colors.accentInk)
+        },
         below = {
             NcSwitcherRow(viewNames, view, { view = it })
             if (hint != null) SyncHintBar(hint, {})
         },
     )
     Column(Modifier.align(Alignment.BottomCenter)) {
-        Box(Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 16.dp)) { NcFab(NcIcons.Add, "Termin anlegen", {}) }
         NcNavigationBar(tabItems, tab, { tab = it })
     }
 }
@@ -326,7 +327,6 @@ private fun ButtonsScenario() = GalleryPage("Buttons") {
             NcIconButton(NcIcons.Share, "Teilen", {}, enabled = false)
         }
     }
-    Demo("Plus-Button") { NcFab(NcIcons.Add, "Termin anlegen", {}) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

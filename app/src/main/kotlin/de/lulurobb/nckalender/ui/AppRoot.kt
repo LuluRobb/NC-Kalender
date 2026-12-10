@@ -40,10 +40,12 @@ import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.DialogActions
+import de.lulurobb.nckalender.state.snackbarBottomOffset
 import de.lulurobb.nckalender.state.snackbarPlacement
 import de.lulurobb.nckalender.ui.common.MessageHost
 import de.lulurobb.nckalender.ui.components.LocalDialogExiting
 import de.lulurobb.nckalender.ui.components.LocalHazeState
+import de.lulurobb.nckalender.ui.components.LocalNavigationBarExtra
 import de.lulurobb.nckalender.ui.components.NcDrawerHost
 import de.lulurobb.nckalender.ui.components.NcSheetHost
 import de.lulurobb.nckalender.ui.components.hiddenWhileModal
@@ -60,7 +62,7 @@ import kotlinx.coroutines.delay
  * - [screen] draws one route. The screens mark their scrolling content with `Modifier.barSource()`, so the bars,
  *   the drawer and the sheets blur it (the Haze state is provided here, 9.4).
  * - Screen change: a deeper screen enters 24 dp from the right and fades in (200 ms, `ease-out`), going back the
- *   screen leaves to the right and fades out; with reduced motion (animation scale 0) only a 100 ms fade (DESIGN 8).
+ *   screen leaves to the right and fades out; with reduced motion (animation scale 0) only a 100 ms fade (DESIGN 4.5).
  *   A change of the tab or of the settings page inside the main view is no screen change.
  * - Back: one handler, active only while `AppUiState.backEnabled` (AN-18). With no own rule left Android takes
  *   over and sends the app to the background (also keeps predictive back).
@@ -76,6 +78,7 @@ fun AppRoot(
     val ui by controller.state.collectAsState()
     val slot by controller.messages.slot.collectAsState()
     val hazeState = rememberHazeState()
+    val barExtra = remember { mutableStateOf(0.dp) }
     val colors = NcTheme.colors
     val reduced = NcTheme.reducedMotion
     val shiftPx = with(LocalDensity.current) { NcMotion.SCREEN_SHIFT_DP.dp.roundToPx() }
@@ -84,7 +87,7 @@ fun AppRoot(
     // One-time notes of the sync appear once as a snackbar (SY-07, 7.10).
     LaunchedEffect(controller) { NoticeAnnouncer(controller.platform, controller.messages).run() }
 
-    CompositionLocalProvider(LocalHazeState provides hazeState) {
+    CompositionLocalProvider(LocalHazeState provides hazeState, LocalNavigationBarExtra provides barExtra) {
         Box(modifier.fillMaxSize().background(colors.bg)) {
             AnimatedContent(
                 targetState = ui.route,
@@ -135,7 +138,7 @@ fun AppRoot(
                     .zIndex(RootLayer.Snackbar.z)
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(start = 16.dp, end = 16.dp, bottom = placement.bottomOffset),
+                    .padding(start = 16.dp, end = 16.dp, bottom = snackbarBottomOffset(placement, barExtra.value)),
             )
         }
     }
@@ -144,7 +147,7 @@ fun AppRoot(
 /**
  * The layers of the root from bottom to top (9.2). The screen layer holds everything the screens draw, also their
  * docked navigation bar; drawer and sheet lie above it with their own scrim, so a sheet covers the navigation bar
- * (DESIGN 4, 5.6); the snackbar is above both (it stays readable above an open sheet). The dialog is a window of its
+ * (DESIGN 5, 6.6); the snackbar is above both (it stays readable above an open sheet). The dialog is a window of its
  * own and always on top. The order is set with `zIndex` and not left to the order of the children, so a reordering
  * of the code cannot bring a bar over a sheet.
  */

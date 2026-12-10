@@ -18,7 +18,7 @@ enum class HandleEdge { TOP, BOTTOM }
 enum class HandleSide { LEFT, RIGHT }
 
 /**
- * Sizes of the week page in pixels (DESIGN 5.3 and 7): hour column [gutterWidth] 50 dp, day header
+ * Sizes of the week page in pixels (DESIGN 6.3 and 7): hour column [gutterWidth] 50 dp, day header
  * [headerHeight] 56 dp, bar [barHeight] 18 dp with gap [barGap] 4 dp, minimum block height 20 dp, handle hit
  * area 44 dp (9.7).
  */
@@ -29,7 +29,7 @@ data class GridMetrics(
     val barGap: Float,
     val minBlockHeight: Float,
     val handleHitSize: Float,
-    /** Empty space below the 24 hours, 160 dp in the design (DESIGN 5.2 item 5); 0 gives the bare 24 hours. */
+    /** Empty space below the 24 hours, 80 dp in the design (DESIGN 6.2); 0 gives the bare 24 hours. */
     val bottomPadding: Float = 0f,
     /** Space above the first and below the last bar row of the all-day strip, 4 dp in the design (`.bars{margin:4px 0}`). */
     val barMargin: Float = 0f,
@@ -113,7 +113,7 @@ data class GridGeometry(
 
     /**
      * Height of the all-day strip, 0 without bars: [GridMetrics.barMargin] above, the rows of bar plus gap (the last
-     * gap stays), [GridMetrics.barMargin] below, as in the click-dummy.
+     * gap stays), [GridMetrics.barMargin] below.
      */
     val allDayHeight: Float
         get() = if (layout.barRows == 0) 0f else 2f * metrics.barMargin + layout.barRows * (metrics.barHeight + metrics.barGap)
@@ -125,7 +125,7 @@ data class GridGeometry(
 
     fun columnLeft(column: Int): Float = metrics.gutterWidth + column * columnWidth
 
-    /** Day column under [x], clamped to the visible days (like the click-dummy `xToCol`). */
+    /** Day column under [x], clamped to the visible days */
     fun columnAt(x: Float): Int = floor((x - metrics.gutterWidth) / columnWidth).toInt().coerceIn(0, columnCount - 1)
 
     fun dayAt(x: Float): LocalDate = days[columnAt(x)]

@@ -18,7 +18,7 @@ class TimeAxisTest {
     @Test
     fun `max scroll is content plus bottom padding minus viewport and never negative`() {
         assertEquals(840f, TimeAxis.maxScroll(60f, 600f))
-        assertEquals(1000f, TimeAxis.maxScroll(60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
+        assertEquals(920f, TimeAxis.maxScroll(60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
         assertEquals(0f, TimeAxis.maxScroll(14f, 2000f))
     }
 
@@ -36,11 +36,13 @@ class TimeAxisTest {
 
     @Test
     fun `AN-07 late in the evening the 40 percent position is reachable thanks to the bottom padding`() {
-        // 23:30 at 60: 1410 - 240 = 1170, the padding makes the maximum 1000 but 1170 is more, so it stops at the end
-        assertEquals(1000f, TimeAxis.initialScroll(23 * 60 + 30, 60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
+        // 23:30 at 60: 1410 - 240 = 1170, the padding makes the maximum 920 but 1170 is more, so it stops at the end
+        assertEquals(920f, TimeAxis.initialScroll(23 * 60 + 30, 60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
         // without the padding the now line would be pinned to the bottom edge
         assertEquals(840f, TimeAxis.initialScroll(23 * 60 + 30, 60f, 600f))
-        assertEquals(960f, TimeAxis.initialScroll(20 * 60, 60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
+        // 19:00: 1140 - 240 = 900 is reachable with the padding (maximum 920), without it the maximum 840 stops it earlier
+        assertEquals(900f, TimeAxis.initialScroll(19 * 60, 60f, 600f, TimeAxis.BOTTOM_PADDING_DP))
+        assertEquals(840f, TimeAxis.initialScroll(19 * 60, 60f, 600f))
     }
 
     @Test

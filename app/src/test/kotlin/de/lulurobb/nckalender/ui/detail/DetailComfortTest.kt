@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.ui.detail
 import de.lulurobb.nckalender.model.event.EventVisibility
 import de.lulurobb.nckalender.state.AppMessages
 import de.lulurobb.nckalender.state.FakeAppPlatform
+import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.ui.form.DateTexts
 import de.lulurobb.nckalender.ui.form.EVENT_REF
 import de.lulurobb.nckalender.ui.form.XmlTextSource
@@ -82,6 +83,12 @@ class DetailComfortTest {
         env.model.onDuplicate()
         advanceUntilIdle()
         assertTrue(env.effects.isEmpty())
+    }
+
+    @Test
+    fun `TE-10 a share that cannot be started shows the snackbar and not a system toast`() = withDetail { env ->
+        env.model.onShareFailed()
+        assertEquals(UiMessage.ShareFailed, env.messages.slot.value?.message)
     }
 
     @Test

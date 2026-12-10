@@ -81,7 +81,7 @@ object AllDayPacking {
 
     /**
      * Sorted by first visible day, longer (visible length) first, then actual first day and id. Each bar goes
-     * into the first row that is free over all its visible days; there is no row limit (DESIGN 5.3).
+     * into the first row that is free over all its visible days; there is no row limit (DESIGN 6.3).
      * Events outside [visibleDays] are dropped.
      */
     fun pack(bars: List<BarInput>, visibleDays: List<LocalDate>): AllDayLayout {

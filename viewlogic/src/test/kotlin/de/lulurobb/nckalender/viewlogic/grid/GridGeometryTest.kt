@@ -52,7 +52,7 @@ class GridGeometryTest {
         assertEquals(100f, g.columnWidth)
         assertEquals(30f, g.allDayHeight)
         assertEquals(86f, g.gridTop)
-        assertEquals(1440f + 160f - 600f, g.maxScrollY)
+        assertEquals(1440f + 80f - 600f, g.maxScrollY)
         assertEquals(150f, g.columnLeft(1))
         assertEquals(2, g.columnAt(260f))
         assertEquals(0, g.columnAt(10f))
@@ -249,15 +249,15 @@ class GridGeometryTest {
 
 
     @Test
-    fun `DESIGN 5-2 the time axis has 160 dp of space below the 24 hours`() {
+    fun `DESIGN 6-2 the time axis has 80 dp of space below the 24 hours`() {
         val g = geometry(emptyList(), viewport = 600f)
-        assertEquals(160f, g.metrics.bottomPadding)
-        assertEquals(1440f + 160f, g.contentHeight)
-        assertEquals(1000f, g.maxScrollY)
-        val end = geometry(emptyList(), scrollY = 1000f, viewport = 600f)
-        // the last slot of the day lies 160 above the bottom, the padding below it behaves like the last slot
+        assertEquals(80f, g.metrics.bottomPadding)
+        assertEquals(1440f + 80f, g.contentHeight)
+        assertEquals(920f, g.maxScrollY)
+        val end = geometry(emptyList(), scrollY = 920f, viewport = 600f)
+        // the last slot of the day lies 80 above the bottom, the padding below it behaves like the last slot
         assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 599f)))
-        assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 450f)))
+        assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 525f)))
         assertEquals(GridHit.FreeTime(days[0], 1439), end.hitTest(at(cx(0), 56f + 100f + 440f)))
     }
 
@@ -284,7 +284,7 @@ class GridGeometryTest {
     }
 
     @Test
-    fun `DESIGN 5-3 the strip has 4 dp above the first row and 4 dp below the last, none without bars`() {
+    fun `DESIGN 6-3 the strip has 4 dp above the first row and 4 dp below the last, none without bars`() {
         val bar = occurrence(5, allDay(days[1], days[2]), title = "Trip")
         val g = geometry(listOf(bar))
         assertEquals(60f, g.barRect(1, 2, 0).top)

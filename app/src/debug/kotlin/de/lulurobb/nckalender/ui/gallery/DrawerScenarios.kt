@@ -2,7 +2,6 @@ package de.lulurobb.nckalender.ui.gallery
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -30,14 +29,14 @@ import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NavItem
 import de.lulurobb.nckalender.ui.components.NcBarTextButton
-import de.lulurobb.nckalender.ui.components.NcFab
+import de.lulurobb.nckalender.ui.components.NcIconButton
 import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.NcTopBar
-import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.conflict.ConflictFlow
 import de.lulurobb.nckalender.ui.drawer.DrawerContent
 import de.lulurobb.nckalender.ui.drawer.DrawerModel
 import de.lulurobb.nckalender.ui.icons.NcIcons
+import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
 import java.time.Instant
 import java.time.LocalDateTime
@@ -182,11 +181,11 @@ private fun HostScenario(
                     navigation = NavAction(NcIcons.Menu, "Menü", controller::openDrawer),
                     separator = true,
                     modifier = Modifier.align(Alignment.TopCenter),
-                    actions = { NcBarTextButton("Heute", {}) },
+                    actions = {
+                        NcBarTextButton("Heute", {})
+                        NcIconButton(NcIcons.Add, "Termin anlegen", {}, tint = NcTheme.colors.accentInk)
+                    },
                 )
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = navigationBarHeight() + 16.dp)) {
-                    NcFab(NcIcons.Add, "Termin anlegen", {})
-                }
                 Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(demoTabs, 0, {}) }
             }
         }

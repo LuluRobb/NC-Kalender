@@ -78,18 +78,18 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.max
 
 /**
- * One page of the day view, the agenda list of a day (AN-05, AN-19, DESIGN 5.4), stateless: the head with the back arrow, the
+ * One page of the day view, the agenda list of a day (AN-05, AN-19, DESIGN 6.4), stateless: the head with the back arrow, the
  * day circle and the date, below it the list of the events with the separator, the now marker and, for an empty day, the
  * text. The list is built from [occurrences] by `AgendaBuilder` of `:viewlogic`; it is built again when [now] changes (every
  * minute), so the marker moves and past rows fade. There are no event gestures (AN-19): a tap on a row opens its detail
  * view, the swipe to the neighbouring day comes in through [pageModifier].
  *
  * Position of the list: other days start at the top; today starts so that the now marker stands 72 dp below the top when
- * it would not be visible otherwise (DESIGN 5.4). [scrollToNowSignal] counts the taps on "Heute" while today is shown: each
+ * it would not be visible otherwise (DESIGN 6.4). [scrollToNowSignal] counts the taps on "Heute" while today is shown: each
  * change scrolls to the marker (GE-11).
  *
  * @param occurrences the events of the day, null while they load (the list stays empty, no empty text)
- * @param bottomPadding empty space below the last row: the navigation bar plus the plus button (DESIGN 5.2 item 5)
+ * @param bottomPadding empty space below the last row: the navigation bar plus a gap of 8 dp (DESIGN 6.2)
  */
 @Composable
 fun DayPage(
@@ -118,7 +118,7 @@ fun DayPage(
 }
 
 /**
- * The head (DESIGN 5.4): 56 high, the back arrow button from 4 to 52, the day circle of 36 from 56 to 92 (tinted on other
+ * The head (DESIGN 6.4): 56 high, the back arrow button from 4 to 52, the day circle of 36 from 56 to 92 (tinted on other
  * days, filled on today), the weekday 16/500 and the date 14 from 100, a 1 px line below.
  */
 @Composable
@@ -174,7 +174,7 @@ private fun AgendaHead(day: LocalDate, isToday: Boolean, onBack: () -> Unit) {
     }
 }
 
-/** The list with the rows, the separator and the now marker, or the text of an empty day (DESIGN 5.4). */
+/** The list with the rows, the separator and the now marker, or the text of an empty day (DESIGN 6.4). */
 @Composable
 private fun AgendaList(
     agenda: AgendaModel,
@@ -272,11 +272,11 @@ internal fun agendaKeys(items: List<AgendaItem>): List<String> {
 
 private const val CONFLICT_ICON = "conflict"
 
-/** The distance of the now marker from the top of the list after the first scroll (DESIGN 5.4). */
+/** The distance of the now marker from the top of the list after the first scroll (DESIGN 6.4). */
 private val MARKER_FROM_TOP = 72.dp
 
 /**
- * One row (DESIGN 5.4): neutral, at least 56 high, 16 at the sides, 8 above and below, 12 between the parts: the time column
+ * One row (DESIGN 6.4): neutral, at least 56 high, 16 at the sides, 8 above and below, 12 between the parts: the time column
  * of 56, the colour bar of 4 over the full height, the title (16/24, two lines at most, the warning symbol of 14 before it
  * for a conflict) and the sub line (14, one line). Past rows fade only the title, the bar and the start time (AN-15).
  */
@@ -348,7 +348,7 @@ private fun AgendaRowItem(row: AgendaRow, texts: AgendaTexts, description: Strin
     }
 }
 
-/** The now marker (DESIGN 5.4): 16 high, the time in the time column (12/700 red), the 2 px line with a dot of 8 at its start. */
+/** The now marker (DESIGN 6.4): 16 high, the time in the time column (12/700 red), the 2 px line with a dot of 8 at its start. */
 @Composable
 private fun NowMarker(time: String) {
     val colors = NcTheme.colors

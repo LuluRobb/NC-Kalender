@@ -22,6 +22,8 @@ import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.CalendarRights
 import de.lulurobb.nckalender.model.ComponentType
 import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.model.account.AccountState
+import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.FakeAppPlatform
 import de.lulurobb.nckalender.state.InAppScreen
@@ -47,7 +49,15 @@ class DrawerRowInstrumentedTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val platform = FakeAppPlatform()
+    // With an account, so the route is the main view and the controller pushes screens (without one the route is the setup).
+    private val platform = FakeAppPlatform().apply {
+        account.value = AccountView(
+            server = "https://nextcloud.example.org",
+            loginName = "anna",
+            displayName = "Anna Muster",
+            state = AccountState.ACTIVE,
+        )
+    }
     private val controller = AppController(platform, scope)
 
     private val name = "Persoenlich"
