@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import mockwebserver3.MockResponse
 import okhttp3.Request
 import okhttp3.Response
@@ -162,7 +163,17 @@ class TlsAndCancellationTest {
 
             assertTrue(job.isCancelled)
             assertFalse(handlerRan.get(), "the handler must not run for a cancelled coroutine")
+            // The response is closed on the OkHttp dispatcher thread (RealCall after the cancel, or onResponse of the
+            // bridge), which is not ordered against the end of the job: wait for it with a bound instead of asserting at once.
+            awaitClosed(captured.get())
             assertFalse(captured.get().body.source().isOpen, "response body leaked")
+        }
+    }
+
+    /** Waits until the body of [response] is closed; fails after a generous bound, which only a real leak can reach. */
+    private suspend fun awaitClosed(response: Response) {
+        withTimeoutOrNull(10_000) {
+            while (response.body.source().isOpen) delay(5)
         }
     }
 
