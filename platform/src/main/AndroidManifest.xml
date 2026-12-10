@@ -2,9 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        No permissions here: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, USE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED
+        INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, USE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED
         and REQUEST_INSTALL_PACKAGES are declared by the app manifest (10.4). WorkManager brings its own entries.
+        The two location permissions are repeated here because DeviceLocation calls LocationManager (lint checks this
+        module on its own); the entries merge with the same ones of the app manifest.
     -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <application>
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * The position of the device for the button "Mein Standort" of the map in the event form (TE-03), through the platform
@@ -59,11 +60,22 @@ class DeviceLocation(context: Context) {
 
     private suspend fun request(manager: LocationManager, provider: String): Location? =
         suspendCancellableCoroutine { continuation ->
+            // Explicit check right before the call (also seen by lint). A revoked permission ends as NoPermission via current().
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
+                continuation.resumeWithException(SecurityException("Location permission is not granted"))
+                return@suspendCancellableCoroutine
+            }
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }
-            // The consumer only resumes the coroutine, so it may run on the calling thread of the system.
-            manager.getCurrentLocation(provider, signal, DirectExecutor) { location ->
-                if (continuation.isActive) continuation.resume(location)
+            try {
+                // The consumer only resumes the coroutine, so it may run on the calling thread of the system.
+                manager.getCurrentLocation(provider, signal, DirectExecutor) { location ->
+                    if (continuation.isActive) continuation.resume(location)
+                }
+            } catch (e: SecurityException) {
+                continuation.resumeWithException(e)
             }
         }
 
