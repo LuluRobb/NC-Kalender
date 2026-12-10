@@ -23,18 +23,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcFooterBar
+import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
 import de.lulurobb.nckalender.ui.components.NcRowDivider
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
@@ -43,7 +45,6 @@ import de.lulurobb.nckalender.ui.components.barSource
 import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
-import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
 /**
@@ -106,7 +107,7 @@ internal fun PermissionsScreen(
                 )
             }
             NcSectionHeader(stringResource(R.string.perm_section))
-            PermissionGroup(state, onOpenNotifications, onOpenExactAlarms)
+            PermissionGroup(state.notificationsAllowed, state.exactAlarmsAllowed, onOpenNotifications, onOpenExactAlarms)
         }
         NcTopBar(title = null, modifier = Modifier.align(Alignment.TopCenter))
         NcFooterBar(Modifier.align(Alignment.BottomCenter)) {
@@ -116,27 +117,28 @@ internal fun PermissionsScreen(
 }
 
 /**
- * The group of the two permission rows (ER-07), also usable under Settings, Reminders. The notifications row asks the
- * runtime permission, the exact alarm row only shows "Erlauben" when the system does not allow them (8.6).
+ * The group of the two permission rows (ER-07): one design for the first run page and for Settings, Berechtigungen.
+ * The notifications row asks the runtime permission, the exact alarm row only shows "Erlauben" when the system does not
+ * allow them (8.6).
  */
 @Composable
-fun PermissionGroup(state: PermissionsUiState, onOpenNotifications: () -> Unit, onOpenExactAlarms: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .padding(horizontal = NcTheme.dimens.pageMargin)
-            .fillMaxWidth()
-            .clip(NcShapes.group)
-            .background(NcTheme.colors.group),
-    ) {
+internal fun PermissionGroup(
+    notificationsAllowed: Boolean,
+    exactAlarmsAllowed: Boolean,
+    onOpenNotifications: () -> Unit,
+    onOpenExactAlarms: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NcGroup(modifier) {
         PermissionRow(
             title = stringResource(R.string.perm_notifications_title),
-            allowed = state.notificationsAllowed,
+            allowed = notificationsAllowed,
             onOpen = onOpenNotifications,
         )
         NcRowDivider(startInset = 16.dp)
         PermissionRow(
             title = stringResource(R.string.perm_alarms_title),
-            allowed = state.exactAlarmsAllowed,
+            allowed = exactAlarmsAllowed,
             onOpen = onOpenExactAlarms,
         )
     }
@@ -151,17 +153,21 @@ fun PermissionGroup(state: PermissionsUiState, onOpenNotifications: () -> Unit, 
 private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit) {
     val colors = NcTheme.colors
     val openDescription = stringResource(R.string.perm_open_cd, title)
+    val status = stringResource(if (allowed) R.string.perm_allowed else R.string.perm_missing)
     Row(
         Modifier
             .fillMaxWidth()
             .then(
                 if (allowed) {
                     // Name and "Erlaubt" are one statement for a screen reader.
-                    Modifier.semantics(mergeDescendants = true) {}
+                    Modifier.semantics(mergeDescendants = true) { stateDescription = status }
                 } else {
                     Modifier
                         .clickable(onClickLabel = openDescription, role = Role.Button, onClick = onOpen)
-                        .semantics(mergeDescendants = true) { contentDescription = openDescription }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = openDescription
+                            stateDescription = status
+                        }
                 },
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -181,7 +187,8 @@ private fun PermissionRow(title: String, allowed: Boolean, onOpen: () -> Unit) {
             NcButton(
                 stringResource(R.string.perm_open),
                 onOpen,
-                modifier = Modifier.clearAndSetSemantics {},
+                // The row is the one stop for keyboard and switch access and for screen readers; the button only looks like the action.
+                modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
                 trailingIcon = NcIcons.External,
             )
         }

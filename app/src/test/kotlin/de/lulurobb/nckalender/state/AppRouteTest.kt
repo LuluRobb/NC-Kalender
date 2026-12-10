@@ -98,6 +98,7 @@ class AppRouteTest {
         assertEquals(AppRoute.Main(MainTab.SETTINGS, null), route(tab = MainTab.SETTINGS))
         assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.SYNC), route(tab = MainTab.SETTINGS, page = SettingsPage.SYNC))
         assertEquals(AppRoute.Main(MainTab.CALENDAR, null), route(tab = MainTab.CALENDAR, page = SettingsPage.SYNC))
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.PERMISSIONS), route(tab = MainTab.SETTINGS, page = SettingsPage.PERMISSIONS))
     }
 
     @Test

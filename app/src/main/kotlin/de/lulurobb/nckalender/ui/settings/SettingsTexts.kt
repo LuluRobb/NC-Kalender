@@ -49,6 +49,17 @@ internal fun weekStartText(start: WeekStart): String = stringResource(
     },
 )
 
+/** The value line of the "Berechtigungen" row on the root. */
+@Composable
+internal fun permissionSummaryText(summary: PermissionSummary): String = stringResource(
+    when (summary) {
+        PermissionSummary.ALL_ALLOWED -> R.string.settings_value_permissions_ok
+        PermissionSummary.NOTIFICATIONS_MISSING -> R.string.settings_value_permissions_notifications
+        PermissionSummary.EXACT_ALARMS_MISSING -> R.string.settings_value_permissions_alarms
+        PermissionSummary.BOTH_MISSING -> R.string.settings_value_permissions_both
+    },
+)
+
 @Composable
 internal fun durationText(minutes: Int): String = germanString(R.string.settings_duration_minutes, minutes)
 

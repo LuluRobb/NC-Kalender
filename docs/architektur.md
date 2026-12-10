@@ -1605,11 +1605,11 @@ Der App-Start macht dasselbe (Sicherheit, z. B. nach "Beenden erzwingen", das al
 
 ### 8.6 Berechtigungen (ER-07)
 
-`PermissionState(notificationsAllowed, exactAlarmsAllowed)` (`:model`) aus `NotificationManager.areNotificationsEnabled()` und `AlarmManager.canScheduleExactAlarms()` über den Port `PermissionReader`, neu gelesen bei jedem `onResume`.
+`PermissionState(notificationsAllowed, exactAlarmsAllowed)` (`:model`) aus `NotificationManager.areNotificationsEnabled()` und `AlarmManager.canScheduleExactAlarms()` über den Port `PermissionReader`, neu gelesen bei jedem Fortsetzen der Activity (`AppScreens.onResumed()` -> `platform.refreshPermissions()`; bei einer Drehung entfällt das, dort können sich Rechte nicht ändern). Die Seite "Berechtigungen" liest nach ihren eigenen Aktionen noch einmal (`rememberPermissionActions(onChanged)`), es gibt keinen Auffrischer je Seite.
 
 - Benachrichtigungen: erster Druck auf "Erlauben" fragt `POST_NOTIFICATIONS` per Laufzeitdialog; ist sie dauerhaft abgelehnt, öffnet der Button `Settings.ACTION_APP_NOTIFICATION_SETTINGS`.
 - Genaue Alarme: mit `USE_EXACT_ALARM` gibt es keinen Schalter im System. Die Zeile zeigt "Erlaubt"; nur wenn `canScheduleExactAlarms()` doch `false` liefert, erscheint "Erlauben" (App-Infos, `ACTION_APPLICATION_DETAILS_SETTINGS`). Keine Zeile für Samsungs Akku-Einstellung im MVP (Annahme 14.1 Nr. 2).
-- Erreichbar in der Einrichtung ("Fast geschafft") und unter Einstellungen > Erinnerungen > Berechtigungen.
+- Erreichbar in der Einrichtung ("Fast geschafft") und unter Einstellungen > Berechtigungen (eigene Unterseite `SettingsPage.PERMISSIONS`, eigene Gruppe in der Wurzel zwischen "Synchronisation" und "App"). Einrichtung und Einstellungen benutzen dieselbe Zeile ("Noch nicht erlaubt", gefüllter Knopf "Erlauben", ganze Zeile tippbar). Der Wert der Wurzelzeile ("Alles erlaubt", "Benachrichtigungen nicht erlaubt", "Genaue Alarme nicht erlaubt", "Zwei Berechtigungen fehlen") und die Warnfläche auf der Seite Erinnerungen (Textbutton "Berechtigungen") kommen aus demselben `PermissionState`.
 
 ### 8.7 Standarderinnerungen (ER-02, ES-05, ES-06)
 
@@ -1728,6 +1728,8 @@ sealed interface CalendarMode {
 ```
 
 Die Tagesansicht ist kein Stapeleintrag, sondern ein Zustand der Kalenderansicht (`CalendarMode.Day(date)`, m11).
+
+`SettingsPage` kennt die Unterseiten der Einstellungen, darunter ab 10.12.2026 `PERMISSIONS` (Seite "Berechtigungen", ER-07). Die Navigation ist flach (AN-18): Die Warnfläche der Seite Erinnerungen setzt `settingsPage` auf `PERMISSIONS`, Zurück führt von dort zur Einstellungs-Wurzel, nicht zurück zu Erinnerungen.
 
 Zurück ist eine reine Funktion `backAction(state): BackAction` in `state/BackDispatch.kt`, erste passende Regel gewinnt:
 
@@ -1985,7 +1987,7 @@ Import aus der Seitenleiste (IM-05): `ActivityResultContracts.OpenDocument` mit 
 
 Werte und Vorgaben: `AppSettings` in `:model` (3.5): Wochenbeginn Montag (ES-02), KW an (ES-03), Standarddauer 60 Minuten aus 15, 30, 45, 60, 90, 120 (ES-04), Standarderinnerung 15 Minuten vorher (ES-05), ganztägig am Vortag 18 Uhr (ES-06), Darstellung System (DA-02), Intervall 1 Stunde (SY-06), Startansicht Arbeitswoche (AN-06).
 
-`PrefsSettingsStore` in `:platform` (Muster `PrefsSettingsRepository` von KeyPass), Schlüssel als Konstanten, unbekannte Werte fallen auf die Vorgabe zurück. Aufbau der Seiten nach `docs/DESIGN.md` 6.13: Konto-Karte, "Allgemein" (Darstellung, Kalender, Erinnerungen mit Berechtigungen), "Synchronisation", "App" (Updates, Über die App). Auswahlwerte als Chips.
+`PrefsSettingsStore` in `:platform` (Muster `PrefsSettingsRepository` von KeyPass), Schlüssel als Konstanten, unbekannte Werte fallen auf die Vorgabe zurück. Aufbau der Seiten nach `docs/DESIGN.md` 6.13: Konto-Karte, "Allgemein" (Darstellung, Kalender, Erinnerungen), "Synchronisation", "Berechtigungen" (eigene Unterseite, 8.6), "App" (Updates, Über die App). Auswahlwerte sind keine Chips, sondern Auswahlzeilen mit verankertem Menü (`NcSelectRow`, `NcMenuChoiceItem`, Entscheidung vom 10.12.2026); bei mehr als etwa 8 Optionen oder erklärenden Unterzeilen gilt ein Bottom Sheet mit `NcRadioRow` (`docs/DESIGN.md` 5).
 
 ### 10.3 Update-Prüfung und Installation (UP-01 bis UP-05)
 
@@ -2428,7 +2430,7 @@ Nr. 1 bis 9 sind Entscheidungen des Orchestrators (P1 bis P8), die übrigen Anna
 | Nr. | Frage | Umgesetzte Annahme |
 |---|---|---|
 | 1 | KA-07: Gruppenfreigaben sind beim Empfänger nicht von Einzelfreigaben zu unterscheiden. Soll die Überschrift "Gruppen" im MVP entfallen? | Keine Überschrift "Gruppen" im MVP, alle Freigaben unter "Geteilt". Das Modell führt `ShareKind` (`UNKNOWN`), damit die Überschrift zurückkommen kann, sobald ein Test am echten Server ein verlässliches Merkmal zeigt (Offen Server). |
-| 2 | ER-07: Mit `USE_EXACT_ALARM` gibt es in Android keinen Schalter für genaue Alarme. Reicht die Zeile mit "Erlaubt"? Ist ein Hinweis auf Samsungs "Nie schlafende Apps" gewünscht? | Berechtigungsseite und Einstellungen zeigen die Zeile "Genaue Alarme" mit "Erlaubt"; "Öffnen" nur, wenn `canScheduleExactAlarms()` `false` liefert. Keine Akku-Zeile für Samsung im MVP. |
+| 2 | ER-07: Mit `USE_EXACT_ALARM` gibt es in Android keinen Schalter für genaue Alarme. Reicht die Zeile mit "Erlaubt"? Ist ein Hinweis auf Samsungs "Nie schlafende Apps" gewünscht? | Berechtigungsseite und Einstellungen zeigen die Zeile "Genaue Alarme" mit "Erlaubt"; "Erlauben" nur, wenn `canScheduleExactAlarms()` `false` liefert. Keine Akku-Zeile für Samsung im MVP. |
 | 3 | KA-03: Soll die Farbänderung auch im Webkalender gelten (bei geteilten Kalendern nur für einen selbst)? | Ursprünglich nur auf diesem Gerät, kurz wählbar über einen Schalter (15.3), **seit der Entscheidung vom 09.12.2026 immer die Serverfarbe** (15.4): Jede Wahl geht an den Server (PROPPATCH), offline bleibt die Farbe unverändert und der Dialog aus KA-06 erscheint. Bei Freigaben und Abonnements gilt das ebenso; bei Freigaben gilt die Farbe je Nutzer (am Testserver bestätigt, auch für Gruppenfreigaben). Systemkalender ohne Schreibrechte haben keinen Farbabschnitt (ob `write-properties` dort fehlt, ist offen). |
 | 4 | Was passiert mit Änderungen, die der Server endgültig ablehnt? | Nichts wird still verworfen. Kalender gelöscht oder Schreibrecht entzogen: Die betroffenen wartenden Änderungen werden aus der Warteschlange entfernt, eine einmalige Meldung nennt die Anzahl, die Sync-Details zeigen sie bis zur Bestätigung. Einzelnes Objekt abgewiesen: Die lokale Fassung bleibt, gilt als nicht hochgeladen, steht als Fehler in den Sync-Details (mit "Erneut versuchen" und "Server-Fassung übernehmen"), der Rest synchronisiert weiter. |
 | 5 | GE-03: Die App geht in den Hintergrund, während ein Serientermin per Geste geändert ist. | Einzeltermine werden gespeichert, wie GE-03 sagt. Bei Serienterminen bleiben Auswahl und ungespeicherte Änderung erhalten und die Serienfrage (WH-05) erscheint bei der Rückkehr; wurde der Prozess beendet, ist die ungespeicherte Gestenänderung verloren (es war nichts gespeichert). |

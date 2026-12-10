@@ -33,17 +33,18 @@ import de.lulurobb.nckalender.ui.components.NcDialogButton
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcRowDivider
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
+import de.lulurobb.nckalender.ui.components.NcSelectRow
 import de.lulurobb.nckalender.ui.components.NcTextButton
 import de.lulurobb.nckalender.ui.theme.NcTheme
 
-/** The interval chips of SY-06 in their order. */
+/** The choices of the sync interval (SY-06) in the order of the select menu. */
 internal val INTERVAL_OPTIONS: List<SyncInterval> = listOf(SyncInterval.MIN_15, SyncInterval.HOUR_1, SyncInterval.MANUAL)
 
 /**
  * The sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, DESIGN 6.13): the figures as a value
  * group ("Letzter Sync", "Wartende Änderungen", "Konflikte" only when there are some, "Fehler", "Letzter Lauf" once a
  * run happened), the notes with "OK" (they stay until acknowledged), the rejected events with "Erneut versuchen" and
- * "Server-Version übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval chips and "Jetzt synchronisieren" (tonal, full width).
+ * "Server-Version übernehmen" (7.7; "Vom Gerät entfernen" for an event the server never knew), then the interval select row and "Jetzt synchronisieren" (tonal, full width).
  */
 @Composable
 fun SyncDetailsScreen(
@@ -109,13 +110,15 @@ fun SyncDetailsScreen(
                 }
             }
         }
-        ChipField(
-            label = stringResource(R.string.sync_label_interval),
-            options = INTERVAL_OPTIONS,
-            selected = state.interval,
-            text = { intervalText(it) },
-            onSelect = onInterval,
-        )
+        NcGroup(Modifier.padding(top = 16.dp)) {
+            NcSelectRow(
+                title = stringResource(R.string.sync_label_interval),
+                options = INTERVAL_OPTIONS,
+                selected = state.interval,
+                optionText = { intervalText(it) },
+                onSelect = onInterval,
+            )
+        }
         WideButton(
             text = stringResource(if (state.running) R.string.sync_now_running else R.string.sync_now),
             onClick = onSyncNow,

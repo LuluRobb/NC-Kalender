@@ -50,10 +50,12 @@ import de.lulurobb.nckalender.ui.components.NcNotice
 import de.lulurobb.nckalender.ui.components.NcPill
 import de.lulurobb.nckalender.ui.components.NcRadio
 import de.lulurobb.nckalender.ui.components.NcRowDivider
+import de.lulurobb.nckalender.ui.components.NcSelectRow
 import de.lulurobb.nckalender.ui.components.NcSectionHeader
 import de.lulurobb.nckalender.ui.components.NcSegmentedSwitch
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcSwitch
+import de.lulurobb.nckalender.ui.components.NcSwitchRow
 import de.lulurobb.nckalender.ui.components.NcSwitcherRow
 import de.lulurobb.nckalender.ui.components.NcTextButton
 import de.lulurobb.nckalender.ui.components.NcTextField
@@ -95,7 +97,8 @@ internal object Scenarios {
         Scenario("chips", "Bausteine", "Chips, Pillen, Umschalter") { ChipsScenario() },
         Scenario("controls", "Bausteine", "Schalter, Radio, Fortschritt") { ControlsScenario() },
         Scenario("fields", "Bausteine", "Felder") { FieldsScenario() },
-        Scenario("groups", "Bausteine", "Gruppen, Zeilen, Hinweise") { GroupsScenario() },
+        Scenario("groups", "Bausteine", "Gruppen, Zeilen, Auswahlzeilen, Hinweise") { GroupsScenario() },
+        Scenario("select-menu", "Bausteine", "Auswahlzeile mit geöffnetem Menü") { SelectMenuScenario() },
         Scenario("dialog", "Überlagerungen", "Dialog: zwei Buttons") { DialogScenario(DialogKind.Standard) },
         Scenario("dialog-stacked", "Überlagerungen", "Dialog: vier Buttons untereinander") { DialogScenario(DialogKind.Stacked) },
         Scenario("dialog-destructive", "Überlagerungen", "Dialog: zerstörend") { DialogScenario(DialogKind.Destructive) },
@@ -419,7 +422,7 @@ private fun FieldsScenario() = GalleryPage("Felder") {
 }
 
 @Composable
-private fun GroupsScenario() = GalleryPage("Gruppen, Zeilen, Hinweise") {
+private fun GroupsScenario() = GalleryPage("Gruppen, Zeilen, Auswahlzeilen, Hinweise") {
     var weekNumbers by remember { mutableStateOf(true) }
     NcLargeTitle("Einstellungen", big = true)
     NcGroup {
@@ -439,6 +442,18 @@ private fun GroupsScenario() = GalleryPage("Gruppen, Zeilen, Hinweise") {
         NcRowDivider()
         NcListRow("Kalenderwochen anzeigen", icon = NcIcons.Event, trailing = { NcSwitch(weekNumbers, { weekNumbers = it }) })
     }
+    NcSectionHeader("Auswahlzeilen")
+    var weekStart by remember { mutableStateOf("Montag") }
+    var duration by remember { mutableIntStateOf(60) }
+    NcGroup {
+        NcSelectRow("Wochenbeginn", listOf("Montag", "Samstag", "Sonntag"), weekStart, { it }, { weekStart = it })
+        NcRowDivider(startInset = 16.dp)
+        NcSwitchRow("Kalenderwochen anzeigen", weekNumbers, { weekNumbers = it })
+        NcRowDivider(startInset = 16.dp)
+        NcSelectRow("Standarddauer", listOf(15, 30, 45, 60, 90, 120), duration, { "$it Min." }, { duration = it })
+        NcRowDivider(startInset = 16.dp)
+        NcSelectRow("Gesperrt", listOf("Montag", "Sonntag"), "Montag", { it }, {}, enabled = false)
+    }
     NcSectionHeader("Wert-Gruppe")
     NcGroup {
         NcKeyValueRow("Server", FakeData.SERVER_HOST)
@@ -450,5 +465,17 @@ private fun GroupsScenario() = GalleryPage("Gruppen, Zeilen, Hinweise") {
     NcNotice("Konflikt mit der Server-Version.", warning = true, action = { NcTextButton("Lösen", {}) })
     Demo("Kalender-Punkte") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CalendarPalette.COLORS.take(4).forEach { NcColorDot(Color(it)) } }
+    }
+}
+
+/** The stateless select row with its menu open, so the menu can be looked at without a tap (DESIGN 5). */
+@Composable
+private fun SelectMenuScenario() = GalleryPage("Auswahlzeile mit geöffnetem Menü") {
+    val options = listOf("Montag", "Samstag", "Sonntag")
+    NcSectionHeader("Kalender")
+    NcGroup {
+        NcSelectRow("Wochenbeginn", options, "Sonntag", { it }, {}, expanded = true, onExpandedChange = {})
+        NcRowDivider(startInset = 16.dp)
+        NcSelectRow("Standarddauer", listOf(30, 60, 90), 60, { "$it Min." }, {})
     }
 }

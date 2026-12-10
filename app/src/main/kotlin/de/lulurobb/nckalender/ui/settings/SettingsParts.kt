@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -51,8 +49,6 @@ import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NcAvatar
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
-import de.lulurobb.nckalender.ui.components.NcChoiceChip
-import de.lulurobb.nckalender.ui.components.NcFieldLabel
 import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.components.BarSurface
 import de.lulurobb.nckalender.ui.components.NcGroup
@@ -147,7 +143,7 @@ internal fun SettingsScrollPage(
 
 /**
  * A settings row (DESIGN 6.13): at least 72 high, the [icon] in a circle of 40 dp (`accent-soft`, icon in the accent),
- * the title (16), the current [value] (14, `label-2`) and a chevron. The whole row is one button for screen readers.
+ * the title (16), the current [value] (14, `label-2`, or [valueColor] for a warning) and a chevron. The whole row is one button for screen readers.
  */
 @Composable
 internal fun NcSettingsRow(
@@ -156,6 +152,7 @@ internal fun NcSettingsRow(
     value: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    valueColor: Color = NcTheme.colors.label2,
 ) {
     val colors = NcTheme.colors
     Row(
@@ -174,7 +171,7 @@ internal fun NcSettingsRow(
         Column(Modifier.weight(1f)) {
             Text(title, style = NcTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (value != null) {
-                Text(value, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(value, style = NcTheme.type.bodySmall, color = valueColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         NcIcon(NcIcons.ChevronRight, contentDescription = null, tint = colors.label3, size = 20.dp)
@@ -207,30 +204,6 @@ internal fun NcAccountCard(
             Text(server, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         NcIcon(NcIcons.ChevronRight, contentDescription = null, tint = colors.label3, size = 20.dp)
-    }
-}
-
-/**
- * An option field (DESIGN 6.13): the label (14/500, `label-2`) above a wrapping row of choice chips. [text] gives the
- * chip text of an option. The chips are one radio group for screen readers (each chip is a radio button).
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun <T> ChipField(
-    label: String,
-    options: List<T>,
-    selected: T,
-    text: @Composable (T) -> String,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxWidth()) {
-        NcFieldLabel(label)
-        FlowRow(Modifier.padding(horizontal = 16.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { option ->
-                NcChoiceChip(text(option), selected = option == selected, onClick = { onSelect(option) })
-            }
-        }
     }
 }
 

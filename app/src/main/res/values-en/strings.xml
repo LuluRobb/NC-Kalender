@@ -18,6 +18,9 @@
     <string name="cd_close">Close</string>
     <string name="cd_add">Create event</string>
     <string name="cd_edit">Edit</string>
+    <string name="cd_select_change">Change</string>
+    <string name="cd_select_expanded">expanded</string>
+    <string name="cd_select_collapsed">collapsed</string>
     <string name="drawer_pane_title">Calendars and account</string>
 
     <string name="sync_hint_auth">Sign-in rejected - tap here to sign in</string>

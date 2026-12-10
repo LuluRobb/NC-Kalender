@@ -8,11 +8,16 @@
     <string name="settings_row_appearance">Appearance</string>
     <string name="settings_row_calendar">Calendar</string>
     <string name="settings_row_reminders">Reminders</string>
+    <string name="settings_row_permissions">Permissions</string>
     <string name="settings_row_sync">Sync</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">About the app</string>
     <string name="settings_page_account">Account</string>
     <string name="settings_value_week_start">Week starts on %1$s</string>
+    <string name="settings_value_permissions_ok">All allowed</string>
+    <string name="settings_value_permissions_notifications">Notifications not allowed</string>
+    <string name="settings_value_permissions_alarms">Exact alarms not allowed</string>
+    <string name="settings_value_permissions_both">Two permissions are missing</string>
     <string name="settings_value_installed_version">Installed version %1$s</string>
     <string name="settings_value_update_available">Update available: version %1$s</string>
     <string name="settings_value_update_downloading">Downloading version %1$s</string>
@@ -32,8 +37,9 @@
     <string name="settings_label_duration">Default duration</string>
     <string name="settings_duration_minutes">%1$d min</string>
 
-    <string name="settings_label_reminder_timed">Default for events with a time</string>
-    <string name="settings_label_reminder_all_day">Default for all-day events</string>
+    <string name="settings_section_reminder_defaults">Defaults for new events</string>
+    <string name="settings_label_reminder_timed">Events with a time</string>
+    <string name="settings_label_reminder_all_day">All-day events</string>
     <string name="settings_reminder_none">None</string>
     <string name="settings_reminder_at_start">At start</string>
     <string name="settings_reminder_minutes_5">5 minutes before</string>
@@ -45,13 +51,7 @@
     <string name="settings_reminder_same_day_9">Same day at 9:00</string>
     <string name="settings_reminder_day_before_9">Day before at 9:00</string>
     <string name="settings_reminder_day_before_18">Day before at 18:00</string>
-    <string name="settings_section_permissions">Permissions</string>
-    <string name="settings_permission_notifications">Notifications</string>
-    <string name="settings_permission_exact_alarms">Exact alarms</string>
-    <string name="settings_permission_allowed">Allowed</string>
-    <string name="settings_permission_denied">Not allowed</string>
-    <string name="settings_permission_open">Allow</string>
-    <string name="settings_permission_open_cd">Allow %1$s</string>
+    <string name="settings_reminders_permission_hint">Reminders may not arrive because a permission is missing.</string>
 
     <string name="account_key_server">Server</string>
     <string name="account_key_user">User</string>

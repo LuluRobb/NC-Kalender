@@ -71,6 +71,11 @@ class BackDispatchTest {
     }
 
     @Test
+    fun `rule 7 the permissions page goes back to the settings root, also when opened from the reminders hint`() {
+        assertEquals(BackAction.SettingsToRoot, backAction(BackState(tab = MainTab.SETTINGS, settingsPage = SettingsPage.PERMISSIONS)))
+    }
+
+    @Test
     fun `rule 7 a settings page opened from the drawer head goes back to the calendar tab`() {
         val state = BackState(tab = MainTab.SETTINGS, settingsPage = SettingsPage.ACCOUNT, accountFromDrawer = true)
         assertEquals(BackAction.TabToCalendar, backAction(state))

@@ -113,7 +113,9 @@ private tailrec fun Context.findViewModelStoreOwner(): ViewModelStoreOwner? = wh
  *
  * - Konto: "Abmelden" counts the changes that would be lost, then the controller shows the log out dialog (KO-06);
  *   "Erneut anmelden" starts the re-login (KO-04).
- * - Erinnerungen: the permissions are read again whenever the page comes back to the foreground (ER-07, 8.6).
+ * - Berechtigungen and the root summary: the activity reads the permissions at every `onResume` (`AppScreens.onResumed`,
+ *   ER-07, 8.6), which covers the return from the system settings; the page itself only re-reads after its own
+ *   action (`rememberPermissionActions` onChanged). The hint on Erinnerungen opens the permissions page.
  * - Updates: coming back from "Unbekannte Apps installieren" continues the update (UP-03).
  * - Synchronisation: "Server-Version übernehmen" asks first, as it drops the local version.
  */
@@ -173,18 +175,27 @@ private fun SettingsPageContent(
         }
         SettingsPage.REMINDERS -> {
             val state by models.settings.state.collectAsState()
-            OnResume(models.settings::refreshPermissions)
-            // The runtime dialog first, the system settings only when the system will not ask any more (ER-07, 8.6).
-            val permissionActions = rememberPermissionActions(onChanged = models.settings::refreshPermissions)
             RemindersScreen(
                 timed = state.settings.defaultTimedReminder,
                 allDay = state.settings.defaultAllDayReminder,
-                notificationsAllowed = state.permissions.notificationsAllowed,
-                exactAlarmsAllowed = state.permissions.exactAlarmsAllowed,
+                permissionMissing = permissionSummary(state.permissions) != PermissionSummary.ALL_ALLOWED,
                 onTimed = models.settings::setDefaultTimedReminder,
                 onAllDay = models.settings::setDefaultAllDayReminder,
-                onOpenNotificationSettings = permissionActions::openNotifications,
-                onOpenAlarmSettings = systemSettings::openAppDetails,
+                onOpenPermissions = { controller.openSettingsPage(SettingsPage.PERMISSIONS) },
+                onBack = onBack,
+                bottomBarHeight = bottomBarHeight,
+                modifier = modifier,
+            )
+        }
+        SettingsPage.PERMISSIONS -> {
+            val state by models.settings.state.collectAsState()
+            // The runtime dialog first, the system settings only when the system will not ask any more (ER-07, 8.6).
+            val permissionActions = rememberPermissionActions(onChanged = models.settings::refreshPermissions)
+            PermissionsSettingsScreen(
+                notificationsAllowed = state.permissions.notificationsAllowed,
+                exactAlarmsAllowed = state.permissions.exactAlarmsAllowed,
+                onOpenNotifications = permissionActions::openNotifications,
+                onOpenExactAlarms = permissionActions::openExactAlarms,
                 onBack = onBack,
                 bottomBarHeight = bottomBarHeight,
                 modifier = modifier,

@@ -99,7 +99,7 @@ data class SyncDetailsState(
 
 /**
  * State holder of the sync details (Einstellungen > Synchronisation, SY-05, SY-06, SY-10, 7.10, 7.7): the figures of
- * the [SyncOverview], the error kind, the last run, the interval chips, the notes until they are acknowledged and the
+ * the [SyncOverview], the error kind, the last run, the interval, the notes until they are acknowledged and the
  * rejected events with their two actions "Erneut versuchen" ([retry]) and "Server-Version übernehmen"
  * ([takeServerVersion]). An action on a rejected event marks its row busy until the platform has removed it, so a
  * double tap acts once; a failing action posts [UiMessage.RejectedActionFailed]. A failing list flow is shown as

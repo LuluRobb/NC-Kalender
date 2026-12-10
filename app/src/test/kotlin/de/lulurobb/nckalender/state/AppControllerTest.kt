@@ -159,6 +159,16 @@ class AppControllerTest {
     }
 
     @Test
+    fun `the permissions page opens from the settings tab and back goes to the root`() = withController { controller, _ ->
+        controller.selectTab(MainTab.SETTINGS)
+        controller.openSettingsPage(SettingsPage.REMINDERS)
+        controller.openSettingsPage(SettingsPage.PERMISSIONS)
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.PERMISSIONS), controller.route)
+        assertTrue(controller.onBack())
+        assertEquals(AppRoute.Main(MainTab.SETTINGS, null), controller.route)
+    }
+
+    @Test
     fun `a settings page cannot be opened on the calendar tab`() = withController { controller, _ ->
         controller.openSettingsPage(SettingsPage.SYNC)
         assertNull(controller.state.value.settingsPage)

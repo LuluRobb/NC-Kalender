@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,7 @@ import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.state.TimeSource
 import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.components.NavItem
+import de.lulurobb.nckalender.ui.components.LocalSelectRowOpenAtStart
 import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.icons.NcIcons
@@ -65,7 +67,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The scenarios of the settings (AP-25a, AP-25b, 9.10): root, every sub page, the log out dialog, the sync details in
+ * The scenarios of the settings (AP-25a, AP-25b, 9.10): root, every sub page (also with a select menu open), the log out dialog, the sync details in
  * four situations, the permissions, every update state, about and the licenses. Fixed time (Wednesday 9 December 2026,
  * 10:20 in Europe/Berlin), invented data, the server is an example.org host. Each scenario runs the real `AppRoot`,
  * `AppController`, models and routes on a [FakeAppPlatform], so the navigation, the dialogs and back work. The ids are
@@ -80,24 +82,40 @@ internal object SettingsScenarios {
         Scenario("settings-root", "Einstellungen", "Wurzel mit Konto-Karte und Werten") {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this) })
         },
+        Scenario("settings-root-permission-missing", "Einstellungen", "Wurzel: Zeile Berechtigungen mit fehlender Berechtigung (rot)") {
+            SettingsHarness(
+                Start.Page(null),
+                setup = {
+                    FakeSettingsData.upToDate(this)
+                    permissions.value = PermissionState(notificationsAllowed = false, exactAlarmsAllowed = true)
+                },
+            )
+        },
         Scenario("settings-root-update", "Einstellungen", "Wurzel: Update verfügbar in der Zeile Updates") {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this); update.value = UpdateState.Available("0.2.0", 6_400_000) })
         },
-        Scenario("settings-appearance", "Einstellungen", "Darstellung: System, Hell, Dunkel") {
-            // The chosen chip matches the theme the gallery renders (light or dark), so the screen is consistent.
+        Scenario("settings-appearance", "Einstellungen", "Darstellung: Auswahlzeile Design (Wert passend zur Anzeige) und Sprache") {
+            // The chosen value matches the theme the gallery renders (light or dark), so the screen is consistent.
             val mode = if (NcTheme.colors.isDark) ThemeMode.DARK else ThemeMode.LIGHT
             SettingsHarness(Start.Page(SettingsPage.APPEARANCE), setup = { settings.value = settings.value.copy(themeMode = mode) })
         },
-        Scenario("settings-calendar", "Einstellungen", "Kalender: Wochenbeginn, Kalenderwochen, Standarddauer") {
+        Scenario("settings-calendar", "Einstellungen", "Kalender: eine Gruppe mit Wochenbeginn, Kalenderwochen, Standarddauer") {
             SettingsHarness(
                 Start.Page(SettingsPage.CALENDAR),
                 setup = { settings.value = settings.value.copy(weekStart = WeekStart.SUNDAY, defaultDurationMinutes = 90) },
             )
         },
-        Scenario("settings-reminders", "Einstellungen", "Erinnerungen: Berechtigungen erlaubt") {
+        Scenario("settings-calendar-duration-menu", "Einstellungen", "Kalender: Menü der Standarddauer geöffnet") {
+            SettingsHarness(
+                Start.Page(SettingsPage.CALENDAR),
+                setup = { settings.value = settings.value.copy(weekStart = WeekStart.SUNDAY, defaultDurationMinutes = 90) },
+                openSelect = R.string.settings_label_duration,
+            )
+        },
+        Scenario("settings-reminders", "Einstellungen", "Erinnerungen: alle Berechtigungen erlaubt, kein Hinweis") {
             SettingsHarness(Start.Page(SettingsPage.REMINDERS), setup = { permissions.value = PermissionState(true, true) })
         },
-        Scenario("settings-reminders-denied", "Einstellungen", "Erinnerungen: Berechtigungen fehlen (Öffnen)") {
+        Scenario("settings-reminders-denied", "Einstellungen", "Erinnerungen: Hinweis \"Berechtigung fehlt\" mit Knopf Berechtigungen") {
             SettingsHarness(
                 Start.Page(SettingsPage.REMINDERS),
                 setup = {
@@ -107,6 +125,15 @@ internal object SettingsScenarios {
                         defaultAllDayReminder = DefaultAllDayReminder.SAME_DAY_9,
                     )
                 },
+            )
+        },
+        Scenario("settings-permissions", "Einstellungen", "Berechtigungen: beide erlaubt") {
+            SettingsHarness(Start.Page(SettingsPage.PERMISSIONS), setup = { permissions.value = PermissionState(true, true) })
+        },
+        Scenario("settings-permissions-denied", "Einstellungen", "Berechtigungen: Benachrichtigungen fehlen (Erlauben)") {
+            SettingsHarness(
+                Start.Page(SettingsPage.PERMISSIONS),
+                setup = { permissions.value = PermissionState(notificationsAllowed = false, exactAlarmsAllowed = true) },
             )
         },
         Scenario("settings-account", "Konto und Abmelden", "Konto: Server, Benutzer, Abmelden") {
@@ -145,7 +172,7 @@ internal object SettingsScenarios {
                 },
             )
         },
-        Scenario("sync-details", "Synchronisation", "Sync-Details: alles in Ordnung") {
+        Scenario("sync-details", "Synchronisation", "Sync-Details: alles in Ordnung, Intervall als Auswahlzeile") {
             SettingsHarness(Start.Page(SettingsPage.SYNC), setup = { FakeSettingsData.upToDate(this) })
         },
         Scenario("sync-details-offline", "Synchronisation", "Sync-Details: offline, 3 wartende Änderungen") {
@@ -231,6 +258,7 @@ private fun SettingsHarness(
     setup: FakeAppPlatform.() -> Unit = {},
     wrap: ((FakeAppPlatform) -> AppPlatform)? = null,
     autostart: suspend (SettingsModels, AppController) -> Unit = { _, _ -> },
+    openSelect: Int? = null,
 ) {
     val scope = rememberCoroutineScope()
     val assets = LocalContext.current.applicationContext.assets
@@ -260,31 +288,34 @@ private fun SettingsHarness(
     val (controller, models) = env
     LaunchedEffect(env) { autostart(models, controller) }
     val about = remember { AboutInfo("0.1.0", LocalDate.of(2026, 12, 9), "3f9c2a1") }
-    AppRoot(controller) { route ->
-        when (route) {
-            is AppRoute.Main -> Box(Modifier.fillMaxSize()) {
-                if (route.tab == MainTab.SETTINGS) {
-                    SettingsTabRoute(route.settingsPage, models, controller, navigationBarHeight(), systemSettings = SystemSettings.None, about = about)
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Dieses Szenario enthält nur die Einstellungen.", style = NcTheme.type.bodySmall, color = NcTheme.colors.label2)
+    val openAtStart = openSelect?.let { stringResource(it) }
+    CompositionLocalProvider(LocalSelectRowOpenAtStart provides openAtStart) {
+        AppRoot(controller) { route ->
+            when (route) {
+                is AppRoute.Main -> Box(Modifier.fillMaxSize()) {
+                    if (route.tab == MainTab.SETTINGS) {
+                        SettingsTabRoute(route.settingsPage, models, controller, navigationBarHeight(), systemSettings = SystemSettings.None, about = about)
+                    } else {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Dieses Szenario enthält nur die Einstellungen.", style = NcTheme.type.bodySmall, color = NcTheme.colors.label2)
+                        }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        NcNavigationBar(
+                            listOf(
+                                NavItem(NcIcons.Calendar, stringResource(R.string.nav_calendar)),
+                                NavItem(NcIcons.Search, stringResource(R.string.nav_search)),
+                                NavItem(NcIcons.Settings, stringResource(R.string.nav_settings)),
+                            ),
+                            route.tab.ordinal,
+                            { controller.selectTab(MainTab.entries[it]) },
+                        )
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    NcNavigationBar(
-                        listOf(
-                            NavItem(NcIcons.Calendar, stringResource(R.string.nav_calendar)),
-                            NavItem(NcIcons.Search, stringResource(R.string.nav_search)),
-                            NavItem(NcIcons.Settings, stringResource(R.string.nav_settings)),
-                        ),
-                        route.tab.ordinal,
-                        { controller.selectTab(MainTab.entries[it]) },
-                    )
-                }
+                AppRoute.Licenses -> LicensesRoute(models, controller)
+                is AppRoute.LicenseDetail -> LicenseDetailRoute(route.id, models, controller)
+                else -> Unit
             }
-            AppRoute.Licenses -> LicensesRoute(models, controller)
-            is AppRoute.LicenseDetail -> LicenseDetailRoute(route.id, models, controller)
-            else -> Unit
         }
     }
 }

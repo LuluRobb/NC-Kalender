@@ -21,6 +21,9 @@
     <string name="cd_close">Schließen</string>
     <string name="cd_add">Termin anlegen</string>
     <string name="cd_edit">Bearbeiten</string>
+    <string name="cd_select_change">Ändern</string>
+    <string name="cd_select_expanded">geöffnet</string>
+    <string name="cd_select_collapsed">geschlossen</string>
     <string name="drawer_pane_title">Kalender und Konto</string>
 
     <!-- Sync hint of the main view (SY-09) -->

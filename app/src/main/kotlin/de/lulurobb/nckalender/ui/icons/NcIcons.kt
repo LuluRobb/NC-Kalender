@@ -54,6 +54,9 @@ object NcIcons {
     @DrawableRes val Appearance = R.drawable.nc_ic_look
     @DrawableRes val Download = R.drawable.nc_ic_down
     @DrawableRes val Info = R.drawable.nc_ic_info
+
+    /** Shield with a check mark: the permissions row of the settings. */
+    @DrawableRes val Shield = R.drawable.nc_ic_shield
     @DrawableRes val Person = R.drawable.nc_ic_person
     @DrawableRes val Group = R.drawable.nc_ic_group
     @DrawableRes val PersonAdd = R.drawable.nc_ic_personadd
@@ -79,7 +82,7 @@ object NcIcons {
         "Settings" to Settings, "ChevronRight" to ChevronRight, "ChevronLeft" to ChevronLeft,
         "ChevronDown" to ChevronDown, "Clock" to Clock, "Text" to Text, "Warning" to Warning, "Menu" to Menu,
         "Search" to Search, "File" to File, "External" to External, "Login" to Login, "Appearance" to Appearance,
-        "Download" to Download, "Info" to Info, "Person" to Person, "Group" to Group, "PersonAdd" to PersonAdd,
+        "Download" to Download, "Info" to Info, "Shield" to Shield, "Person" to Person, "Group" to Group, "PersonAdd" to PersonAdd,
         "Share" to Share, "Copy" to Copy, "Mail" to Mail, "Link" to Link, "Help" to Help, "Eye" to Eye,
         "Photo" to Photo, "Locate" to Locate, "Calendar" to Calendar,
     )

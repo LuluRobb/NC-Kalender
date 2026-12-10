@@ -10,7 +10,7 @@ import de.lulurobb.nckalender.model.importing.ImportProblem
 enum class MainTab { CALENDAR, SEARCH, SETTINGS }
 
 /** The pages below the settings root (ES-01, DESIGN 6.13). null = the root. */
-enum class SettingsPage { ACCOUNT, APPEARANCE, CALENDAR, REMINDERS, SYNC, UPDATES, ABOUT }
+enum class SettingsPage { ACCOUNT, APPEARANCE, CALENDAR, REMINDERS, PERMISSIONS, SYNC, UPDATES, ABOUT }
 
 /** The steps of the setup and re-login flow (KO-02 to KO-05, ER-07). */
 enum class SetupStep { SERVER_ENTRY, WAITING, PERMISSIONS }

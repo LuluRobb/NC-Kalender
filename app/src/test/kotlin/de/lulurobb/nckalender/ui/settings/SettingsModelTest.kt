@@ -124,6 +124,14 @@ class SettingsModelTest {
     }
 
     @Test
+    fun `the permission summary names what is missing`() {
+        assertEquals(PermissionSummary.ALL_ALLOWED, permissionSummary(PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true)))
+        assertEquals(PermissionSummary.NOTIFICATIONS_MISSING, permissionSummary(PermissionState(notificationsAllowed = false, exactAlarmsAllowed = true)))
+        assertEquals(PermissionSummary.EXACT_ALARMS_MISSING, permissionSummary(PermissionState(notificationsAllowed = true, exactAlarmsAllowed = false)))
+        assertEquals(PermissionSummary.BOTH_MISSING, permissionSummary(PermissionState(notificationsAllowed = false, exactAlarmsAllowed = false)))
+    }
+
+    @Test
     fun `initials come from the display name or the login name`() {
         assertEquals("AM", accountInitials("Anna Muster", "anna"))
         assertEquals("A", accountInitials("Anna", "anna"))

@@ -17,27 +17,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
- * The places of the Android system settings the settings pages lead to (ER-07, UP-03, 8.6, 10.3). An interface, so the
+ * The places of the Android system settings the settings pages lead to (DA-04, UP-03, 10.3). An interface, so the
  * gallery and tests do not start activities.
  */
 interface SystemSettings {
-    /** The notification settings of this app (`ACTION_APP_NOTIFICATION_SETTINGS`). */
-    fun openNotificationSettings()
-
     /** The per-app language screen of Android 13 and later (`ACTION_APP_LOCALE_SETTINGS`); the app info page on older versions (DA-04). */
     fun openLanguageSettings()
-
-    /** The app info page (`ACTION_APPLICATION_DETAILS_SETTINGS`), the place for a missing exact alarm permission (8.6). */
-    fun openAppDetails()
 
     /** "Unbekannte Apps installieren" for this app (`ACTION_MANAGE_UNKNOWN_APP_SOURCES`, UP-03). False when the device has no such screen. */
     fun openInstallSources(): Boolean
 
     /** Does nothing; for the gallery and previews. */
     object None : SystemSettings {
-        override fun openNotificationSettings() = Unit
         override fun openLanguageSettings() = Unit
-        override fun openAppDetails() = Unit
         override fun openInstallSources() = false
     }
 }
@@ -45,19 +37,11 @@ interface SystemSettings {
 /** [SystemSettings] that starts the system screens from [context]; a device without such a screen does nothing. */
 class ContextSystemSettings(private val context: Context) : SystemSettings {
 
-    override fun openNotificationSettings() {
-        start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-    }
-
     override fun openLanguageSettings() {
         val appLanguage = Intent(Settings.ACTION_APP_LOCALE_SETTINGS, packageUri())
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !start(appLanguage)) {
             start(Intent(Settings.ACTION_LOCALE_SETTINGS))
         }
-    }
-
-    override fun openAppDetails() {
-        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri()))
     }
 
     override fun openInstallSources(): Boolean =

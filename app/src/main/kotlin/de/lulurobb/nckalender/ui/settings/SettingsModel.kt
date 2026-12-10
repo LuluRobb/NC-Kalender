@@ -30,10 +30,10 @@ data class SettingsState(
             "update=${update::class.simpleName}, versionName=$versionName)"
 }
 
-/** The choices of ES-04 in minutes. */
+/** The choices of ES-04 in minutes, in the order of the menu. */
 val DURATION_OPTIONS: List<Int> = listOf(15, 30, 45, 60, 90, 120)
 
-/** The choices of ES-02, in the order of the chips. */
+/** The choices of ES-02, in the order of the menu. */
 val WEEK_START_OPTIONS: List<WeekStart> = listOf(WeekStart.MONDAY, WeekStart.SATURDAY, WeekStart.SUNDAY)
 
 /** The choices of DA-02. */
@@ -44,6 +44,17 @@ val TIMED_REMINDER_OPTIONS: List<DefaultTimedReminder> = DefaultTimedReminder.en
 
 /** The choices of ES-06 (none, same day 9:00, day before 9:00 and 18:00). */
 val ALL_DAY_REMINDER_OPTIONS: List<DefaultAllDayReminder> = DefaultAllDayReminder.entries
+
+/** What the "Berechtigungen" row of the settings root says about the two permissions (ER-07). */
+enum class PermissionSummary { ALL_ALLOWED, NOTIFICATIONS_MISSING, EXACT_ALARMS_MISSING, BOTH_MISSING }
+
+/** The summary of [permissions] for the root row: which of the two permissions is missing, if any. */
+fun permissionSummary(permissions: PermissionState): PermissionSummary = when {
+    !permissions.notificationsAllowed && !permissions.exactAlarmsAllowed -> PermissionSummary.BOTH_MISSING
+    !permissions.notificationsAllowed -> PermissionSummary.NOTIFICATIONS_MISSING
+    !permissions.exactAlarmsAllowed -> PermissionSummary.EXACT_ALARMS_MISSING
+    else -> PermissionSummary.ALL_ALLOWED
+}
 
 /**
  * State holder of the settings root and the device settings pages Darstellung, Kalender and Erinnerungen (9.1, ES-01

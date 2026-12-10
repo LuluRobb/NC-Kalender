@@ -9,11 +9,16 @@
     <string name="settings_row_appearance">Darstellung</string>
     <string name="settings_row_calendar">Kalender</string>
     <string name="settings_row_reminders">Erinnerungen</string>
+    <string name="settings_row_permissions">Berechtigungen</string>
     <string name="settings_row_sync">Synchronisation</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">Über die App</string>
     <string name="settings_page_account">Konto</string>
     <string name="settings_value_week_start">Woche beginnt %1$s</string>
+    <string name="settings_value_permissions_ok">Alles erlaubt</string>
+    <string name="settings_value_permissions_notifications">Benachrichtigungen nicht erlaubt</string>
+    <string name="settings_value_permissions_alarms">Genaue Alarme nicht erlaubt</string>
+    <string name="settings_value_permissions_both">Zwei Berechtigungen fehlen</string>
     <string name="settings_value_installed_version">Installierte Version %1$s</string>
     <string name="settings_value_update_available">Update verfügbar: Version %1$s</string>
     <string name="settings_value_update_downloading">Version %1$s wird geladen</string>
@@ -36,8 +41,9 @@
     <string name="settings_duration_minutes">%1$d Min.</string>
 
     <!-- Reminders (ES-05, ES-06, ER-07) -->
-    <string name="settings_label_reminder_timed">Standard für Termine mit Uhrzeit</string>
-    <string name="settings_label_reminder_all_day">Standard für ganztägige Termine</string>
+    <string name="settings_section_reminder_defaults">Standard für neue Termine</string>
+    <string name="settings_label_reminder_timed">Termine mit Uhrzeit</string>
+    <string name="settings_label_reminder_all_day">Ganztägige Termine</string>
     <string name="settings_reminder_none">Keine</string>
     <string name="settings_reminder_at_start">Zu Beginn</string>
     <string name="settings_reminder_minutes_5">5 Minuten vorher</string>
@@ -49,13 +55,7 @@
     <string name="settings_reminder_same_day_9">Am selben Tag um 9 Uhr</string>
     <string name="settings_reminder_day_before_9">Am Vortag um 9 Uhr</string>
     <string name="settings_reminder_day_before_18">Am Vortag um 18 Uhr</string>
-    <string name="settings_section_permissions">Berechtigungen</string>
-    <string name="settings_permission_notifications">Benachrichtigungen</string>
-    <string name="settings_permission_exact_alarms">Genaue Alarme</string>
-    <string name="settings_permission_allowed">Erlaubt</string>
-    <string name="settings_permission_denied">Nicht erlaubt</string>
-    <string name="settings_permission_open">Erlauben</string>
-    <string name="settings_permission_open_cd">%1$s erlauben</string>
+    <string name="settings_reminders_permission_hint">Erinnerungen kommen eventuell nicht an, weil eine Berechtigung fehlt.</string>
 
     <!-- Account and log out (KO-06) -->
     <string name="account_key_server">Server</string>
