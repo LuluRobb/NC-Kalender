@@ -20,7 +20,7 @@ typealias AccountKey = Int
  * @property lastActiveAt when the account was last the active one; chooses the most recently used account (KO-06, KO-10).
  * @property teardown a logout or remote wipe of this account was started and is not finished (KO-06, KO-10, 7.11);
  *   such an entry is never active, never the return target, not in the list and not a duplicate.
- * @property serverColor the cached accent color of the server as ARGB, null = none (prepared for the accent feature, DA-01).
+ * @property serverColor the cached accent color of the server as ARGB, null = none (DA-01, written by the `ServerThemeService`, kept by [AccountRegistryRules.mirror], gone with the entry).
  *
  * [toString] hides server, login name, user id and display name (SE-02).
  */
@@ -161,6 +161,17 @@ object AccountRegistryRules {
             returnToKey = null,
             nextKey = maxOf(state.nextKey, key + 1),
         )
+    }
+
+    /**
+     * Stores the cached accent color of the server on the entry of [key] (DA-01, architektur 9.5, 16.3); [color] null deletes it.
+     * Only a known ready entry changes: an unknown key (the row was not mirrored yet) and an entry in teardown stay as they are,
+     * and so does a state that has the color already (the same instance comes back, so the caller sees "nothing to write").
+     */
+    fun setServerColor(state: AccountRegistryState, key: AccountKey, color: Int?): AccountRegistryState {
+        val entry = state.entry(key) ?: return state
+        if (!entry.ready || entry.serverColor == color) return state
+        return state.copy(accounts = state.accounts.map { if (it.key == key) it.copy(serverColor = color) else it })
     }
 
     /**

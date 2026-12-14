@@ -189,6 +189,31 @@ class AccountRegistryRulesTest {
     }
 
     @Test
+    fun `DA-01 the server color is set and deleted on a ready entry only`() {
+        val blue = 0xFF00679E.toInt()
+        val state = registry(1, entry(1), entry(2, serverColor = 0x112233, teardown = TeardownKind.LOGOUT))
+
+        val set = AccountRegistryRules.setServerColor(state, 1, blue)
+        assertEquals(blue, set.accounts.first { it.key == 1 }.serverColor)
+        assertEquals(state.accounts.first { it.key == 2 }, set.accounts.first { it.key == 2 })
+        assertNull(AccountRegistryRules.setServerColor(set, 1, null).accounts.first { it.key == 1 }.serverColor)
+
+        assertSame(state, AccountRegistryRules.setServerColor(state, 1, null), "nothing to write")
+        assertSame(set, AccountRegistryRules.setServerColor(set, 1, blue), "nothing to write")
+        assertSame(state, AccountRegistryRules.setServerColor(state, 9, blue), "an unknown account has no place for it")
+        assertSame(state, AccountRegistryRules.setServerColor(state, 2, blue), "an account in teardown is left alone")
+    }
+
+    @Test
+    fun `DA-01 the server color goes with the entry and a re-added slot starts without one`() {
+        val state = registry(1, entry(1, serverColor = 0x112233), entry(2))
+        val after = AccountRegistryRules.completeTeardown(state, 1)
+        assertNull(after.accounts.firstOrNull { it.key == 1 })
+        val again = AccountRegistryRules.mirror(AccountRegistryRules.beginAdd(after), 3, record(userId = "new"))
+        assertNull(again.accounts.first { it.key == 3 }.serverColor)
+    }
+
+    @Test
     fun `KO-01 a mirror of no row, of another slot than the bound one, or of an entry in teardown changes nothing`() {
         val state = registry(1, entry(1), entry(2, teardown = TeardownKind.LOGOUT))
         assertSame(state, AccountRegistryRules.mirror(state, 1, null))

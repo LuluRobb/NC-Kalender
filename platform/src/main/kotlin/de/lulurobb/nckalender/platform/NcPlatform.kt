@@ -48,6 +48,8 @@ import de.lulurobb.nckalender.core.sync.RemoteDavClientFactory
 import de.lulurobb.nckalender.core.sync.SyncCoordinator
 import de.lulurobb.nckalender.core.sync.SyncEngine
 import de.lulurobb.nckalender.core.sync.SyncScheduler
+import de.lulurobb.nckalender.core.theme.RemoteServerThemingApiFactory
+import de.lulurobb.nckalender.core.theme.ServerThemeService
 import de.lulurobb.nckalender.core.time.SystemTimeSource
 import de.lulurobb.nckalender.core.time.TimeSource
 import de.lulurobb.nckalender.core.update.ApkInstaller
@@ -107,6 +109,8 @@ import de.lulurobb.nckalender.platform.system.PlatformUserAgent
 import de.lulurobb.nckalender.platform.system.ProcessRestart
 import de.lulurobb.nckalender.platform.system.SystemAccent
 import de.lulurobb.nckalender.platform.system.SystemAccentColors
+import de.lulurobb.nckalender.platform.theme.RegistryServerThemeStore
+import de.lulurobb.nckalender.platform.theme.ServerThemeTriggers
 import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.http.DavResult
@@ -125,6 +129,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -183,6 +188,8 @@ import android.os.SystemClock
  * 5. `updateService.checkOnStart()` (throttled to once in 24 hours). The sync of the app start is [onAppForeground]
  *    (`MainActivity.onStart`): only if the last attempt is older than 5 minutes or changes wait (spec 7.9). Step 4 sets
  *    the sync interval only if an account exists; it is set again when an account appears.
+ * 6. Once `Running` is reached, [watchServerTheme] refreshes the cached accent color of the server (`serverTheme`, [serverAccentColor]) after
+ *    each completed sync run and when the account appears (DA-01, DA-07).
  *
  * **Processes.** The restart process `:restart` runs `Application.onCreate` too: `init` and `start` belong to the main
  * process only ([isMainProcess]); `start` does nothing elsewhere.
@@ -242,6 +249,17 @@ class NcPlatform private constructor(
     /** While an account is being added: the account "Zurück zu ..." leads to (KO-08), else null. */
     val returnToAccount: StateFlow<AccountListItem?> =
         accountRegistry.state.map(::returnItemOf).stateIn(appScope, SharingStarted.Eagerly, returnItemOf(accountRegistry.state.value))
+
+    /** The cache of the server color on the registry entry of the slot (DA-01, 16.3); the one registry store of the app, no second instance. */
+    private val serverThemeStore = RegistryServerThemeStore(accountRegistry, slotKey, appScope)
+
+    /**
+     * The cached accent color of the server for the account of this process (DA-01, DA-07, architektur 9.5): the field `serverColor` of its
+     * entry in the account registry, ARGB, null = none (no theming block, invalid or never read; the UI then uses the standard blue, D2).
+     * Read synchronously from the registry at construction, so the first frame already has the right color; it changes after
+     * `ServerThemeService.refresh()` stored a new one and is gone with the account. Needs no database and no network.
+     */
+    val serverAccentColor: StateFlow<Int?> get() = serverThemeStore.color
 
     private fun accountItemsOf(state: AccountRegistryState?): List<AccountListItem> =
         state?.let { AccountRegistryRules.listItems(it, slotKey) }.orEmpty()
@@ -421,6 +439,14 @@ class NcPlatform private constructor(
 
     /** Reaction to rejected credentials and the remote wipe check (KO-04, 7.2). */
     val accountService: AccountService by lazy { AccountService(accountRemote, accounts, credentialStore, accountTeardown) }
+
+    /**
+     * Refreshes the cached accent color of the server (DA-01, DA-07, 9.5). Created on first use; [start] triggers it after every completed
+     * sync run (SUCCESS or PARTIAL) and when the account appears, see [watchServerTheme].
+     */
+    val serverTheme: ServerThemeService by lazy {
+        ServerThemeService(accountService, RemoteServerThemingApiFactory(remoteApis), serverThemeStore)
+    }
 
     /**
      * The setup and re-login flow (KO-02 to KO-05). It runs on a single-threaded dispatcher and uses the monotonic clock
@@ -711,7 +737,10 @@ class NcPlatform private constructor(
         state = state,
         sequence = { onReady ->
             sequence.run { reached ->
-                if (reached == StartupState.Running) watchAccountForSyncInterval()
+                if (reached == StartupState.Running) {
+                    watchAccountForSyncInterval()
+                    watchServerTheme()
+                }
                 onReady(reached)
             }
         },
@@ -739,6 +768,27 @@ class NcPlatform private constructor(
                 // The database went away (logout): nothing to watch any more.
             }
         }
+    }
+
+    private var themeWatch: ServerThemeTriggers? = null
+
+    /**
+     * Hooks the refresh of the server color (DA-01, architektur 7.5 step "Themenfarbe") to its two triggers, outside the sync engine:
+     * every completed run of the coordinator with SUCCESS or PARTIAL (`coordinator.lastReport`), and the moment the account appears (row
+     * in the database and entry in the registry, e.g. after setup or re-login; also once at each start while it exists). Skipped while the
+     * slot is not available (a teardown is pending or the process leaves the slot) or the database is closed.
+     */
+    private fun watchServerTheme() {
+        if (themeWatch != null) return
+        themeWatch = ServerThemeTriggers(
+            reports = coordinator.lastReport,
+            accountReady = combine(
+                accounts.observe().map { it != null },
+                accountRegistry.state.map { state -> state?.accounts?.any { it.key == slotKey && it.ready } == true },
+            ) { row, entry -> row && entry },
+            allowed = { !isDatabaseClosed() && slotGuard.available() },
+            refresh = { serverTheme.refresh() },
+        ).also { it.start(appScope) }
     }
 
     /**

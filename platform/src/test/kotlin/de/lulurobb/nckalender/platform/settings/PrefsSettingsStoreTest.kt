@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.platform.settings
 
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -25,6 +26,7 @@ class PrefsSettingsStoreTest {
         defaultTimedReminder = DefaultTimedReminder.HOUR_1,
         defaultAllDayReminder = DefaultAllDayReminder.SAME_DAY_9,
         themeMode = ThemeMode.DARK,
+        accentSource = AccentSource.WALLPAPER,
         syncInterval = SyncInterval.MIN_15,
         lastView = CalendarView.MONTH,
         hourHeightDp = 80,
@@ -99,6 +101,42 @@ class PrefsSettingsStoreTest {
     }
 
     @Test
+    fun `DA-07 the accent source defaults to Nextcloud and unknown or damaged values read as Nextcloud`() {
+        assertEquals(AccentSource.NEXTCLOUD, PrefsSettingsStore(FakeKeyValueStore()).settings.value.accentSource)
+        for (bad in listOf<Any?>("PURPLE", "nextcloud", "", 3, true, null)) {
+            val settings = SettingsMapping.read(mapOf(SettingsMapping.KEY_ACCENT_SOURCE to bad))
+            assertEquals(AccentSource.NEXTCLOUD, settings.accentSource, "value $bad")
+        }
+    }
+
+    @Test
+    fun `DA-07 every accent source is stored under accent_source by name and read back`() {
+        assertEquals("accent_source", SettingsMapping.KEY_ACCENT_SOURCE)
+        for (source in AccentSource.entries) {
+            val values = FakeKeyValueStore()
+            val store = PrefsSettingsStore(values)
+            // The default is not written by an update that changes nothing, so go through another value first.
+            store.update { it.copy(accentSource = AccentSource.entries.first { other -> other != source }) }
+            store.update { it.copy(accentSource = source) }
+
+            assertEquals(source.name, values.values["accent_source"])
+            assertEquals(source, PrefsSettingsStore(values).settings.value.accentSource)
+            assertEquals(source, SettingsMapping.read(mapOf(SettingsMapping.KEY_ACCENT_SOURCE to source.name)).accentSource)
+        }
+    }
+
+    @Test
+    fun `DA-07 a bad accent source does not disturb the other settings`() {
+        val settings = SettingsMapping.read(
+            mapOf(SettingsMapping.KEY_ACCENT_SOURCE to "PURPLE", SettingsMapping.KEY_THEME_MODE to "DARK", SettingsMapping.KEY_SYNC_INTERVAL to "MIN_15"),
+        )
+
+        assertEquals(AccentSource.NEXTCLOUD, settings.accentSource)
+        assertEquals(ThemeMode.DARK, settings.themeMode)
+        assertEquals(SyncInterval.MIN_15, settings.syncInterval)
+    }
+
+    @Test
     fun `ES-04 a default duration outside the offered values falls back to the default`() {
         for (bad in listOf(0, 10, 61, 999, -15)) {
             val settings = SettingsMapping.read(mapOf(SettingsMapping.KEY_DEFAULT_DURATION to bad))
@@ -152,7 +190,7 @@ class PrefsSettingsStoreTest {
         val written = SettingsMapping.toValues(custom)
 
         assertEquals(1, written[SettingsMapping.VERSION_KEY])
-        assertEquals(16, written.size)
+        assertEquals(17, written.size)
     }
 
     @Test

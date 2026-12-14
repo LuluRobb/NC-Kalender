@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.core.settings
 
 import de.lulurobb.nckalender.core.sync.SyncScheduler
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -64,6 +65,12 @@ class SettingsService(
 
     /** DA-02. */
     fun setThemeMode(value: ThemeMode) = update { it.copy(themeMode = value) }
+
+    /**
+     * DA-07: where the accent color comes from (Nextcloud, wallpaper, standard). A device setting for all accounts; the
+     * color of the server itself is cached per account by the [de.lulurobb.nckalender.core.theme.ServerThemeService].
+     */
+    fun setAccentSource(value: AccentSource) = update { it.copy(accentSource = value) }
 
     /** SY-06: stores the interval and reschedules the background sync. */
     fun setSyncInterval(value: SyncInterval) {

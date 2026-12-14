@@ -94,6 +94,21 @@ class RegistryMirrorTest {
     }
 
     @Test
+    fun `DA-01 the cached server color stays when the row is mirrored again`() = runTest {
+        val blue = 0xFF00679E.toInt()
+        val withColor = entry(1).copy(serverColor = blue)
+        val registry = InMemoryAccountRegistryStore(AccountRegistryState(listOf(withColor), activeKey = 1, nextKey = 2))
+
+        // The row changed (login state, display name): everything of the entry follows except the color and the last use.
+        RegistryMirror(1, registry, flowOf(Unit), { record(state = AccountState.AUTH_INVALID, user = "u1") }).mirrorOnce()
+
+        val mirrored = registry.state.value!!.accounts.single()
+        assertEquals(true, mirrored.authInvalid)
+        assertEquals(blue, mirrored.serverColor)
+        assertEquals(withColor.lastActiveAt, mirrored.lastActiveAt)
+    }
+
+    @Test
     fun `no row means no change, an entry is removed only by the teardown`() = runTest {
         val registry = InMemoryAccountRegistryStore(AccountRegistryState(listOf(entry(1)), activeKey = 1, nextKey = 2))
         val before = registry.state.value

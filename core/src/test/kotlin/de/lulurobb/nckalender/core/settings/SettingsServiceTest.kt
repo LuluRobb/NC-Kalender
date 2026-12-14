@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.core.settings
 
 import de.lulurobb.nckalender.core.sync.SyncScheduler
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -40,6 +41,17 @@ class SettingsServiceTest {
         assertEquals(ThemeMode.SYSTEM, s.themeMode)
         assertEquals(SyncInterval.HOUR_1, s.syncInterval)
         assertEquals(CalendarView.WORK_WEEK, s.lastView)
+    }
+
+    @Test
+    fun `DA-07 the accent source defaults to Nextcloud and can be changed`() {
+        assertEquals(AccentSource.NEXTCLOUD, service.settings.value.accentSource)
+        service.setAccentSource(AccentSource.WALLPAPER)
+        assertEquals(AccentSource.WALLPAPER, service.settings.value.accentSource)
+        service.setAccentSource(AccentSource.DEFAULT)
+        assertEquals(AccentSource.DEFAULT, service.settings.value.accentSource)
+        // A color setting never touches the background sync.
+        assertEquals(emptyList(), scheduler.intervals)
     }
 
     @Test

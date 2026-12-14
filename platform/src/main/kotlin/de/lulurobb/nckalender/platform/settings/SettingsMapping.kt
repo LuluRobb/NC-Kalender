@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.platform.settings
 
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.CalendarView
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -19,6 +20,7 @@ internal object SettingsMapping {
 
     // The theme key is also read synchronously by the app before the first frame (ThemeBootstrap in :app).
     const val KEY_THEME_MODE = "theme_mode"
+    const val KEY_ACCENT_SOURCE = "accent_source"
     const val KEY_WEEK_START = "week_start"
     const val KEY_SHOW_WEEK_NUMBERS = "show_week_numbers"
     const val KEY_DEFAULT_DURATION = "default_duration_minutes"
@@ -50,6 +52,7 @@ internal object SettingsMapping {
             defaultTimedReminder = enumOr(values[KEY_DEFAULT_TIMED_REMINDER], d.defaultTimedReminder),
             defaultAllDayReminder = enumOr(values[KEY_DEFAULT_ALL_DAY_REMINDER], d.defaultAllDayReminder),
             themeMode = enumOr(values[KEY_THEME_MODE], d.themeMode),
+            accentSource = enumOr<AccentSource>(values[KEY_ACCENT_SOURCE], d.accentSource),
             syncInterval = enumOr(values[KEY_SYNC_INTERVAL], d.syncInterval),
             lastView = enumOr(values[KEY_LAST_VIEW], d.lastView),
             hourHeightDp = (values[KEY_HOUR_HEIGHT] as? Int)?.coerceIn(HOUR_HEIGHT_RANGE) ?: d.hourHeightDp,
@@ -72,6 +75,7 @@ internal object SettingsMapping {
         KEY_DEFAULT_TIMED_REMINDER to settings.defaultTimedReminder.name,
         KEY_DEFAULT_ALL_DAY_REMINDER to settings.defaultAllDayReminder.name,
         KEY_THEME_MODE to settings.themeMode.name,
+        KEY_ACCENT_SOURCE to settings.accentSource.name,
         KEY_SYNC_INTERVAL to settings.syncInterval.name,
         KEY_LAST_VIEW to settings.lastView.name,
         KEY_HOUR_HEIGHT to settings.hourHeightDp,
