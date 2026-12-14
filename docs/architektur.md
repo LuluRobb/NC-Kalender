@@ -10,6 +10,8 @@ Stand nach Stufe 2, 09.12.2026: Die Umsetzung der SOLL-Anforderungen steht in Ab
 
 Stand 10.12.2026: Zwei Entscheidungen des Projektinhabers sind umgesetzt. Der Plus-Button sitzt als Symbol-Button in der oberen Leiste der Hauptansicht (9.4, 9.7, Nachtrag in 9.11) und die Orts-Karte ist in die App eingebaut (TE-03, neuer Abschnitt 9.11: OpenStreetMap-Umfeld mit MapLibre, OpenFreeMap und Nominatim). Wo ältere Stellen noch den `geo:`-Aufruf oder den Karten-Button der Detailansicht nennen, gilt 9.11.
 
+Stand 14.12.2026: Mehrere Konten mit genau einem aktiven Konto (Stufe 3, KO-01, KO-06 bis KO-11) sind in Abschnitt 16 entworfen, die Pakete AP-28 bis AP-34 in 13.2 und 13.3. Betroffen sind 1, 5.1, 5.2, 5.7, 7.2, 7.11, 9.10a, 10.2 und 12 (jeweils mit Verweis auf 16). Entscheidungen des Projektinhabers: nur das aktive Konto läuft, alte lokale Daten der Einzelkonto-Version dürfen beim Update verloren gehen, Wechseln und Hinzufügen per kurzem App-Neustart (D1), Geräte-Einstellungen gelten für alle Konten (D3).
+
 Grundlagen: `PROJEKTSTAND.md` (Abschnitte 6 und 7), `ANFORDERUNGEN.md`, `docs/referenz-keypass-mobile.md`, `docs/prototyp-ergebnisse.md`, `docs/DESIGN.md` (einzige Designvorgabe, beschreibt die App, wie sie gebaut ist) sowie der Quelltext von KeyPass Mobile (nur gelesen). Versionen und Lizenzen wurden am 09.12.2026 an Maven Central und Google Maven geprüft (Metadaten, POM- und Moduldateien, AAR-Metadaten), siehe Abschnitt 4.
 
 Hinweis vom 10.12.2026: Der HTML-Klickdummy (`klickdummy/`, mit Designkonzept und Harness) ist entfernt und liegt nur noch in der Git-Historie. Erwähnungen von "Dummy" und "Klickdummy" in diesem Plan beschreiben die Entwurfsphase, in der er Wortlaute, Maße und Abläufe lieferte. Maßgeblich ist jetzt `docs/DESIGN.md`. Verweise der Form "`DESIGN.md` x.y" sind auf die Abschnitte dieses Dokuments umgestellt, ebenso die Verweise "DESIGN x.y" in Quelltextkommentaren. `IconResourcesTest` prüft die Icons nicht mehr gegen den Dummy, sondern strukturell (über `res/drawable/nc_ic_*.xml`: mindestens 39 Dateien, Fläche 24 x 24, runde Enden und Ecken, Strichstärke 1,75 mit Ausnahmen Mehr 3, Kalender 1,9, Häkchen fett 2,4, keine Füllung; jedes Icon aus `NcIcons` existiert, jede Datei wird von `NcIcons` benutzt).
@@ -60,7 +62,8 @@ Hinweis vom 10.12.2026: Der HTML-Klickdummy (`klickdummy/`, mit Designkonzept un
 | Hell/Dunkel | App-lokal: Das Theme bekommt `dark` aus der Einstellung (System = `isSystemInDarkTheme()`), Fensterhintergrund und Symbolfarben der Systemleisten setzt die Activity vor `setContent`. Kein `UiModeManager.setApplicationNightMode` | DA-02. Die Doku beschreibt `MODE_NIGHT_AUTO` als Umschalten nach Ort und Sensoren, nicht als "dem System folgen"; ein sicheres Zurücksetzen der Übersteuerung ist nicht dokumentiert. |
 | Lizenzseite | Eigene Liste in `assets` plus Gradle-Prüfaufgabe, **kein AboutLibraries** | Das AboutLibraries-Gradle-Plugin liegt nur im Plugin Portal (geprüft). |
 | Update | GitHub-API `releases/latest`, Repository über eine Gradle-Eigenschaft einstellbar, leer = Update-Prüfung aus | UP-01 bis UP-05. Das Repository `LuluRobb/NC-Kalender` ist angelegt (öffentlich, noch leer); die Release-Workflows setzen `NCK_UPDATE_REPO`, der dev-Build hat keine Update-Prüfung (2.7, 2.9). |
-| Einstellungen | Geräte-Einstellungen in `SharedPreferences` (`:platform`), kontobezogene lokale Werte in der Datenbank | Abmelden (KO-06) löscht die Datenbank als Ganzes. |
+| Einstellungen | Geräte-Einstellungen in `SharedPreferences` (`:platform`), kontobezogene lokale Werte in der Datenbank | Abmelden (KO-06) löscht die Datenbank als Ganzes. Geräte-Einstellungen gelten für alle Konten (D3, 16.13). |
+| Mehrere Konten | Ein Speicherplatz (Slot) je Konto mit eigener Datenbank, eigenen Zugangsdaten und eigenem Sync-Stand, ein Konten-Verzeichnis in `SharedPreferences` nennt das aktive Konto. Ein Prozess bedient genau einen Slot, der beim Bau von `NcPlatform` feststeht. Wechseln und Hinzufügen per kurzem Prozess-Neustart (D1). Kein Übernehmen alter Daten, einmalige Bereinigung beim Update | KO-01, KO-06 bis KO-11. Kein paralleler Sync, keine Erinnerungen oder Widgets für inaktive Konten, keine Umschaltlogik im laufenden Prozess. Abschnitt 16. |
 | Logging | Keins. Eine Regelprüfung als JVM-Test verbietet `android.util.Log` und `println` in Hauptquellen | SE-02. |
 | Quellordner | Überall `src/main/kotlin`, `src/test/kotlin` | Offene Frage 4 der KeyPass-Referenz, einheitlich ist einfacher. |
 | Statische Analyse | Nur Android Lint (in AGP enthalten) vor Meilensteinen, kein detekt/ktlint | Kein zusätzliches Plugin, Speicher. |
@@ -749,7 +752,7 @@ Haze zieht die JetBrains-Artefakte `org.jetbrains.compose.ui:ui-android` 1.12.2 
 
 ### 5.1 Grundsätze
 
-- Eine SQLite-Datenbank `nckalender.db` pro Installation, Schema in `:store` (`src/main/sqldelight/de/lulurobb/nckalender/store/db/`). Fremdschlüssel eingeschaltet (`PRAGMA foreign_keys=ON` je Verbindung: Android über `AndroidSqliteDriver.Callback.onConfigure`, JDBC über die Eigenschaft `foreign_keys=true`), WAL-Modus auf Android.
+- Eine SQLite-Datenbank **pro Konto** (Slot, 16.2: `nckalender_a<k>.db`, bis zur Version mit einem Konto `nckalender.db`), Schema in `:store` (`src/main/sqldelight/de/lulurobb/nckalender/store/db/`). Fremdschlüssel eingeschaltet (`PRAGMA foreign_keys=ON` je Verbindung: Android über `AndroidSqliteDriver.Callback.onConfigure`, JDBC über die Eigenschaft `foreign_keys=true`), WAL-Modus auf Android.
 - Zeiten als `INTEGER` Millisekunden seit Epoche (UTC), Tage als Epoch-Day (`LocalDate.toEpochDay()`).
 - Der Rohtext eines Objekts ist die Wahrheit. Alle anderen Spalten sind daraus abgeleitet und jederzeit neu berechenbar.
 - Kontobezogene lokale Einstellungen (ausgeblendet, zuletzt benutzter Kalender; eine eigene Geräte-Farbe gibt es seit 09.12.2026 nicht mehr) liegen in der Datenbank. Abmelden löscht die Datei (KO-06).
@@ -757,7 +760,7 @@ Haze zieht die JetBrains-Artefakte `org.jetbrains.compose.ui:ui-android` 1.12.2 
 ### 5.2 Tabellen
 
 ```sql
--- KO-01: exactly one account.
+-- KO-01: exactly one account row per database file (one database per account, see section 16).
 CREATE TABLE account (
   id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
   server_url TEXT NOT NULL,              -- validated https base URL after status.php redirects (7.2), may contain a sub path
@@ -1026,10 +1029,11 @@ Ein Objekt mit `etag` NULL und `ever_sent = 0` (nie gesendet) verschwindet beim 
 
 | Daten | Ort |
 |---|---|
-| App-Passwort | AES-GCM-verschlüsselt mit Keystore-Schlüssel `nck_credentials`, Datei in `noBackupFilesDir` (KO-03, 7.2) |
+| App-Passwort | AES-GCM-verschlüsselt mit Keystore-Schlüssel `nck_a<k>_credentials` (zweiter Platz `_b`), Datei `a<k>_credentials.bin` in `noBackupFilesDir`, je Konto (KO-03, 7.2, 16.2) |
 | Laufender Login (Poll-Token, Endpunkt, Startzeit) | ebenso verschlüsselt, eigene Datei, nach Ende gelöscht |
 | Geräte-Einstellungen (ES-02 bis ES-06, SY-06, DA-02, letzte Ansicht AN-06, Hinweis GE-02 gesehen, Stundenhöhe AN-08, letzte Update-Prüfung) | `SharedPreferences` `settings` |
-| Objekte über 1 MB | Dateien `noBackupFilesDir/objects/<id>.ics` |
+| Objekte über 1 MB | Dateien `noBackupFilesDir/a<k>_objects/<id>.ics`, je Konto (16.2) |
+| Konten-Verzeichnis (aktives Konto, Liste der Konten, Zustand eines laufenden Abmeldens) | `SharedPreferences` `nck_accounts`, ein JSON-Wert (16.3) |
 | Heruntergeladene Update-APK | `cacheDir/updates/`, nach der Installation gelöscht |
 
 ---
@@ -1275,11 +1279,13 @@ Zustände in `core.account.SetupFlow` (nach außen `SetupView` aus `:model`): `E
 7. 200: `server`, `loginName`, `appPassword` **sofort** in den `CredentialStore` schreiben (die Antwort kommt nur einmal), dann den laufenden Login löschen. `server` aus der Antwort wird nur geprüft (muss `https` sein; **Stand der Umsetzung:** das Feld darf auch fehlen), aber **nicht** übernommen: `account.server_url` bleibt die geprüfte Basis aus Schritt 2, weil `server` aus der Server-Konfiguration stammt und hinter einem Proxy einen internen Namen tragen kann.
 8. Entdeckung (7.3), Konto-Zeile anlegen, ersten vollständigen Sync anstoßen (`SyncTrigger.SETUP`, im Hintergrund), weiter zur Berechtigungsseite.
 
-`KeystoreCredentialStore` (`:platform`): Schlüssel `nck_credentials` im `AndroidKeyStore`, AES-256/GCM, ohne Nutzer-Authentisierung (Hintergrund-Sync), Inhalt `{server, loginName, appPassword}` als JSON verschlüsselt in `noBackupFilesDir/credentials.bin` (IV plus Chiffrat, Schreiben über Temp-Datei und Umbenennen). Das Passwort liegt nie im Klartext auf dem Speicher und nie in der Datenbank.
+`KeystoreCredentialStore` (`:platform`): Schlüssel `nck_credentials` (je Konto `nck_a<k>_credentials`, 16.2) im `AndroidKeyStore`, AES-256/GCM, ohne Nutzer-Authentisierung (Hintergrund-Sync), Inhalt `{server, loginName, appPassword}` als JSON verschlüsselt in `noBackupFilesDir/credentials.bin` (IV plus Chiffrat, Schreiben über Temp-Datei und Umbenennen). Das Passwort liegt nie im Klartext auf dem Speicher und nie in der Datenbank.
 
-**Erneute Anmeldung (KO-04):** 401 setzt `account.state = AUTH_INVALID`, der Sync ruht, Daten und Warteschlange bleiben. Der Sync-Hinweis zeigt "Anmeldung abgelehnt" mit Aktion. Die Aktion startet den Ablauf ab Schritt 2 mit fester Serveradresse (`relogin = true`). Danach Entdeckung: gleiche `user_id` = Zugangsdaten ersetzen, Zustand `ACTIVE`, Sync. Andere `user_id` = `OTHER_ACCOUNT` (Hinweis, zum Wechseln abzumelden), keine Datenänderung (Annahme 14.1 Nr. 10).
+**Erneute Anmeldung (KO-04):** 401 setzt `account.state = AUTH_INVALID`, der Sync ruht, Daten und Warteschlange bleiben. Der Sync-Hinweis zeigt "Anmeldung abgelehnt" mit Aktion. Die Aktion startet den Ablauf ab Schritt 2 mit fester Serveradresse (`relogin = true`). Danach Entdeckung: gleiche `user_id` = Zugangsdaten ersetzen, Zustand `ACTIVE`, Sync. Andere `user_id` = `OTHER_ACCOUNT` (Hinweis, zum Wechseln abzumelden), keine Datenänderung (Annahme 14.1 Nr. 10). Mit mehreren Konten (16) kann man das andere Konto stattdessen über "Konto hinzufügen" einrichten.
 
-**Remote-Wipe:** Nach einem 401 fragt die App einmal `POST {basis}/index.php/core/wipe/check` mit `token=<App-Passwort>`. Antwortet der Server `{"wipe":true}`, löscht die App alle lokalen Daten wie beim Abmelden (ohne Warnung, ohne Widerruf), meldet `POST /index.php/core/wipe/success`, setzt `AppSettings.wipeNoticePending` (die Datenbank ist danach leer) und zeigt die Einrichtung mit einem Hinweis (Annahme 14.1 Nr. 10).
+**Doppelte Konten (KO-08):** `SetupFlow.promote` prüft in einem Slot ohne Konto über den eingespeisten `isDuplicate(serverUrl, userId)` (Vergleich mit allen Einträgen des Konten-Verzeichnisses, 16.8), ob Server und `user_id` schon vorhanden sind. Dann wird der Kandidat verworfen, sein App-Passwort widerrufen und `SetupError.ACCOUNT_EXISTS` gemeldet. Die erneute Anmeldung (KO-04) ist davon nicht betroffen.
+
+**Remote-Wipe:** Nach einem 401 fragt die App einmal `POST {basis}/index.php/core/wipe/check` mit `token=<App-Passwort>`. Antwortet der Server `{"wipe":true}`, löscht die App alle lokalen Daten wie beim Abmelden (ohne Warnung, ohne Widerruf), meldet `POST /index.php/core/wipe/success`, setzt `AppSettings.wipeNoticePending` (die Datenbank ist danach leer) und zeigt die Einrichtung mit einem Hinweis (Annahme 14.1 Nr. 10). Mit mehreren Konten (16.9) betrifft das nur das Konto, dessen Wipe angeordnet wurde, und danach kommt das zuletzt benutzte andere Konto hoch. Bei einem inaktiven Konto fällt ein Wipe erst nach dem Wechsel auf (kein Prüfen inaktiver Konten).
 
 ### 7.3 Entdeckung und Kalenderliste (KA-01, TE-14)
 
@@ -1515,6 +1521,8 @@ Abgewiesene Objekte erscheinen nicht im Hinweis (kein Handeln in der Hauptansich
 Sync-Details (SY-10, Einstellungen > Synchronisation): letzter erfolgreicher Sync, Anzahl wartender Änderungen, Art eines bestehenden Fehlers (Text je `SyncProblem`), Liste der Notizen bis zur Bestätigung ("OK" setzt `acknowledged`) und der abgewiesenen Termine mit "Erneut versuchen" und "Server-Fassung übernehmen" (7.7), Intervall, "Jetzt synchronisieren". Jede Notiz erscheint außerdem einmal als Snackbar (`snackbar_shown`).
 
 ### 7.11 Abmelden (KO-06)
+
+Beschrieben ist das Abmelden des **aktiven** Kontos. Mit mehreren Konten (16) gilt: Alle Löschschritte betreffen nur den Slot dieses Kontos (16.2), die Geräte-Einstellungen und die anderen Konten bleiben. Der Zustand "Abmelden läuft" steht im Eintrag des Kontos im Konten-Verzeichnis (`teardown`), nicht mehr in `AppSettings.teardownPending` (16.9). Nach Schritt 7 kommt das zuletzt benutzte andere Konto hoch, nur ohne weitere Konten beginnt die Einrichtung. Das Abmelden eines **nicht aktiven** Kontos läuft ohne Neustart über `InactiveAccounts` (16.9).
 
 1. `pendingChangesForLogout()` liefert die Zahl wartender und abgewiesener Änderungen. Größer 0: Dialog mit Anzahl (`docs/DESIGN.md` 6.13, "Abmelden?").
 2. Nach Bestätigung: Sync-Koordinator sperren und laufenden Lauf abbrechen, WorkManager-Arbeiten löschen (`SyncScheduler.cancelAll`).
@@ -1914,6 +1922,7 @@ Der Startablauf liegt in `:platform` (`startup/StartupSequence`, `StartControlle
 - **`StartController`** führt den Ablauf genau einmal aus und lässt jeden Aufrufer darauf warten. Ein Aufruf während des Starts wartet auf den laufenden, nie läuft der Ablauf doppelt. Der Lauf hängt am Bereich der Plattform, nicht am Aufrufer. Nach einem Fehler steht der Zustand wieder auf `NotStarted`, der nächste Aufruf beginnt neu ("Erneut versuchen"). In anderen Prozessen als dem Hauptprozess (z. B. `:restart`) startet nichts.
 - **Fehlerbildschirm.** Lässt sich die lokale Datenbank nicht öffnen oder wirft der Start, zeigt `MainActivity` eine Meldung mit "Erneut versuchen" (kein Löschen von Daten). Ebenso bei einem unvollständigen Abmelden oder Wipe (7.11).
 - **`accountLoaded`.** `AppPlatform.accountLoaded` meldet, dass der Konto-Zustand gelesen ist. Bis dahin und bis die Datenbank offen ist zeigt die App nur den Fensterhintergrund; erst danach folgt der erste Bildschirm. So sieht ein angemeldeter Nutzer nie kurz die Serveradresse oder die Anmeldung. Ein ausfallender Konto-Strom zeigt den Fehlerbildschirm.
+- **Konten-Slot (Stufe 3, 16.5):** Vor allem anderen steht fest, an welchen Slot dieser Prozess gebunden ist (`activeKey` oder `nextKey`, ohne Konten-Verzeichnis `1`). Der Startablauf bereitet zuerst den Speicher vor (Schritt 0: bei fehlendem Verzeichnis die Bereinigung der alten Daten, 16.11), schließt dann alle angefangenen Abmeldungen aller Konten ab, räumt verwaiste Slots leise auf (16.10), öffnet die Datenbank des gebundenen Slots und startet den Abgleich des Verzeichnisses mit der Datenbank (`RegistryMirror`, 16.3). Schlägt Schritt 0 fehl, zeigt die App "Abmelden nicht abgeschlossen" mit "Erneut versuchen".
 - **Sync beim Öffnen** nach 7.9 (`onAppForeground`, nicht Teil des Startablaufs).
 
 ### 9.10 Debug-Galerie
@@ -1987,7 +1996,7 @@ Import aus der Seitenleiste (IM-05): `ActivityResultContracts.OpenDocument` mit 
 
 Werte und Vorgaben: `AppSettings` in `:model` (3.5): Wochenbeginn Montag (ES-02), KW an (ES-03), Standarddauer 60 Minuten aus 15, 30, 45, 60, 90, 120 (ES-04), Standarderinnerung 15 Minuten vorher (ES-05), ganztägig am Vortag 18 Uhr (ES-06), Darstellung System (DA-02), Intervall 1 Stunde (SY-06), Startansicht Arbeitswoche (AN-06).
 
-`PrefsSettingsStore` in `:platform` (Muster `PrefsSettingsRepository` von KeyPass), Schlüssel als Konstanten, unbekannte Werte fallen auf die Vorgabe zurück. Aufbau der Seiten nach `docs/DESIGN.md` 6.13: Konto-Karte, "Allgemein" (Darstellung, Kalender, Erinnerungen), "Synchronisation", "Berechtigungen" (eigene Unterseite, 8.6), "App" (Updates, Über die App). Auswahlwerte sind keine Chips, sondern Auswahlzeilen mit verankertem Menü (`NcSelectRow`, `NcMenuChoiceItem`, Entscheidung vom 10.12.2026); bei mehr als etwa 8 Optionen oder erklärenden Unterzeilen gilt ein Bottom Sheet mit `NcRadioRow` (`docs/DESIGN.md` 5).
+Alle Geräte-Einstellungen gelten für alle Konten gemeinsam (D3, 16.13). `PrefsSettingsStore` in `:platform` (Muster `PrefsSettingsRepository` von KeyPass), Schlüssel als Konstanten, unbekannte Werte fallen auf die Vorgabe zurück. Aufbau der Seiten nach `docs/DESIGN.md` 6.13: Konto-Karte (öffnet die Seite "Konten", KO-07), "Allgemein" (Darstellung, Kalender, Erinnerungen), "Synchronisation", "Berechtigungen" (eigene Unterseite, 8.6), "App" (Updates, Über die App). Auswahlwerte sind keine Chips, sondern Auswahlzeilen mit verankertem Menü (`NcSelectRow`, `NcMenuChoiceItem`, Entscheidung vom 10.12.2026); bei mehr als etwa 8 Optionen oder erklärenden Unterzeilen gilt ein Bottom Sheet mit `NcRadioRow` (`docs/DESIGN.md` 5).
 
 ### 10.3 Update-Prüfung und Installation (UP-01 bis UP-05)
 
@@ -2045,12 +2054,19 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 
 | ID | Umsetzung (Modul, Komponente) | AP | Prüfung |
 |---|---|---|---|
-| KO-01 | `:store` Tabelle `account` (eine Zeile), `:core` `SetupFlow` | 04, 14 | |
+| KO-01 | `:store` Tabelle `account` (eine Zeile je Datenbankdatei), `:core` `SetupFlow`; ab Stufe 3 `AccountRegistry` (16.3), `:platform` Slots (16.2) | 04, 14, 30, 31 | G (Neustart) |
 | KO-02 | `:remote` `StatusClient`, `LoginFlowClient`; `:core` `SetupFlow`; `:platform` Custom Tab; `:app` Login und Warten | 03, 14, 17, 21 | S (AIO-Proxy, Heimnetz/VPN), G (Browserwechsel) |
 | KO-03 | `:platform` `KeystoreCredentialStore` | 17 | G (Keystore), S (Eintrag als Gerät in Nextcloud) |
 | KO-04 | `:remote` 401-Klasse; `:core` Kontozustand, erneute Anmeldung, Wipe-Prüfung; `:app` Sync-Hinweis | 03, 13a, 14, 21, 22a | S (401 statt 403), E (Wipe, anderes Konto) |
 | KO-05 | `:remote` `FailureClassifier`; `:app` Login-Meldung | 03, 21 | |
-| KO-06 | `:core` `LogoutService`; `:platform` `LocalDataWiper`; `:app` Konto-Seite und Dialog | 14, 17, 25a | E (was bleibt), S (Widerruf) |
+| KO-06 | `:core` `LogoutService`, `AccountTeardown` mit `TeardownMarker`; `:platform` `LocalDataWiper` je Slot; `:app` Konten-Seite und Dialog | 14, 17, 25a, 30, 31, 33 | E (was bleibt), S (Widerruf) |
+| KO-07 | `:core` `AccountRegistryRules.switchTo`; `:platform` `AccountSwitcher`; `:app` Konten-Seite (`AccountsModel`) | 30, 32, 33 | G (Neustart) |
+| KO-08 | `:core` `AccountRegistryRules.beginAdd`, `cancelAdd`, `SetupFlow.promote` mit `isDuplicate`; `:platform` `AccountSwitcher`; `:app` Einrichtung im Hinzufügen-Modus | 30, 32, 33 | S (Browser-Sitzung, Widerruf), G |
+| KO-09 | gebundener Slot beim Bau (16.5), `RegistryTeardownMarker`, Hinweis `wipeNoticePending` | 31, 33 | S (Wipe eines inaktiven Kontos) |
+| KO-10 | `:platform` `InactiveAccounts`, `LogoutService.pendingChangesForLogout()`; `:app` Menü der Zeile | 32, 33 | S (Widerruf) |
+| KO-11 | `:platform` `LegacyDataCleanup` | 31 | G (Update einer alten Installation) |
+
+KO-01 und KO-07 bis KO-11 sind SOLL (Stufe 3), stehen aber hier, weil KO-01 und KO-06 die MVP-Zeilen ersetzen.
 | SY-01 | `:remote` `DavClient`; `:core` `SyncEngine` | 08, 13a, 13b | S |
 | SY-02 | `SyncEngine` ohne Zeitfenster, Vorkommen-Fenster nur für die Anzeige | 13a | S (Dauer erster Sync) |
 | SY-03 | lokales Schreiben in `EventService`, UI liest nur die DB | 12, 15, 22a | |
@@ -2210,12 +2226,21 @@ Alle MUSS-Anforderungen. Spalte "Prüfung": **S** = vollständig nur mit echtem 
 | 25b | Updates, Über die App, Lizenzen | `:app` | 25a |
 | 26 | Gesamtverdrahtung | `:app` (kleine Anpassungen in `:platform`) | 25b |
 | 27 | Endkontrolle: Lint, Release-Build, Gerätetests, Galerie | alle (nur Korrekturen) | 26 |
+| 28 | Stufe 3: Build-Umgebung und Ausgangsstand (JDK, Basis-Testlauf) | keine Quelltexte | 27 |
+| 29 | Stufe 3: Dokumentation mehrere Konten (Anforderungen, Design, dieser Plan, Servertest) | nur Dokumente | 28 |
+| 30 | Stufe 3: `:model` und `:core`: Konten-Verzeichnis-Regeln, Marker, Abmelden je Konto, Dublettenschutz | `:model`, `:core` | 29 |
+| 31 | Stufe 3: `:platform`: Slots, Verzeichnis-Speicher, Bereinigung alter Daten, Start | `:platform` | 30 |
+| 32 | Stufe 3: `:platform`: Kontowechsel, Hinzufügen, Abbrechen, Abmelden inaktiver Konten | `:platform` | 31 |
+| 33 | Stufe 3: Oberfläche: Konten-Seite, Hinzufügen-Modus, Hinweise | `:app` | 32 |
+| 34 | Stufe 3: Prüfung und Abgleich der Dokumente | alle (nur Korrekturen) | 33 |
 
 Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` alle Module übersetzt, beginnt sie aber erst, wenn kein `:core`- oder `:platform`-Paket mehr läuft (nach 18).
 
 **Sichere Wellen** (eckige Klammern = parallel; alles andere einzeln nacheinander):
 
 `[01]` -> `[02, 03, 04, 05]` -> `[07, 08, 09]` -> `[06]` -> `[10a]` -> `[10b]` -> `[12]` -> `[13a]` -> `[13b]` -> `[14]` -> `[15]` -> `[16]` -> `[17]` -> `[18]` -> `[19a]` -> `[19b]` -> `[20]` -> `[21]` -> `[22a]` -> `[22b]` -> `[23a]` -> `[23b]` -> `[24]` -> `[25a]` -> `[25b]` -> `[26]` -> `[27]`
+
+**Wellen Stufe 3 (mehrere Konten, AP-28 bis AP-34):** `[28, 29]` -> `[30]` -> `[31]` -> `[32]` -> `[33]` -> `[34]`. AP-29 ist reine Dokumentation und läuft neben allem. AP-30 ändert `:model` und läuft allein (oder neben Dokumenten). AP-31 und AP-32 sind `:platform`-Pakete und laufen nicht gleichzeitig mit `:app` oder `:remote`. AP-33 und AP-34 laufen allein. AP-35 bis AP-40 (Akzentfarbe) gehören nicht zu diesem Abschnitt.
 
 - Welle 2 und 3: vier bzw. drei Module ohne gegenseitige Abhängigkeit (`:ical`, `:remote`, `:store`, `:viewlogic`). Dauert AP-04 länger, darf es in Welle 3 weiterlaufen.
 - Ab Welle 4 gibt es keine sichere Parallelität mehr: Alle späteren Module übersetzen `:ical`, und `:viewlogic` ist nach AP-09 fertig. Parallel nur bei mindestens 8 GB freiem Speicher, sonst auch Welle 2 und 3 nacheinander in Nummernfolge.
@@ -2418,6 +2443,45 @@ Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` al
 - Ziel: `test`, `:app:lintDebug` (Fehler beheben), `:app:assembleRelease` (unsigniert, R8; Keep-Regeln wo nötig), `verifyThirdPartyNotices`; eigenes AVD nur für NC Kalender anlegen (nicht `kpm_*`, `xphone_*`), `androidTest` von `:platform` und `:app`, Galerie-Screenshots hell/dunkel, hoch/quer, Abgleich mit `docs/DESIGN.md`. Nur bei genug freiem Speicher, Emulator nie parallel zu Gradle.
 - Fertig: Bericht mit Befunden, Liste der weiter offenen Geräte- und Serverpunkte (14.2, 14.3).
 - Abhängig: 26. Parallel: nein.
+
+**AP-28 Build-Umgebung und Ausgangsstand (Stufe 3)**
+- Ziel: `local.properties` prüfen (vorhanden, nicht überschreiben), `--version` über die Sperre, `:model:test`, dann `test :app:assembleDebug`, `:app:lintDebug :platform:lintDebug`, `:app:assembleRelease :app:compileDebugAndroidTestKotlin`. Scheitert das installierte JDK, nur je Aufruf von `tools/gradle-locked.sh` `JAVA_HOME` auf das Temurin 21 aus dem Gradle-Ordner setzen (keine globale Änderung, ein JDK für die ganze Sitzung). Optional einmal das AVD `nck_api36` starten und beenden.
+- Fertig: Bericht mit JDK-Ergebnis und Ausgangs-Testzahl; grün oder Fehler mit Ursache.
+- Abhängig: 27. Parallel: Welle 0 neben AP-29 (das macht keine Gradle-Aufrufe).
+
+**AP-29 Dokumentation mehrere Konten (Stufe 3)**
+- Ziel: `ANFORDERUNGEN.md` (KO-01, KO-06 neu, KO-07 bis KO-11, KA-07, ES-01, Abschnitte 18, 19, 20.2), `docs/DESIGN.md` (1, 6.6, 6.13, 6.19, 8, 9.1), dieses Dokument (1, 5, 7, 9.10a, 10.2, 12, 13, neuer Abschnitt 16) und `docs/servertest-plan.md` (Abschnitt 4: Handprüfungen). Kein Quelltext, kein Gradle.
+- Fertig: IDs stimmig, Umlaute erhalten, keine Gedankenstriche.
+- Abhängig: 28. Parallel: ja, mit allem.
+
+**AP-30 `:model` und `:core`: Konten-Verzeichnis-Regeln**
+- Ziel: `:model`: `SetupError.ACCOUNT_EXISTS`, `AccountListItem(key, serverUrl, loginName, displayName, active, authInvalid)` (`toString` verbirgt Felder, SE-02), `AccountActionResult { RESTARTING, DONE, BUSY, FAILED }`. `:core` `core/account/`: `AccountRegistry.kt` (`AccountKey`, `RegisteredAccount`, `AccountRegistryState`, `AccountRegistryRules` mit `boundKey`, `beginAdd`, `cancelAdd`, `switchTo`, `mirror`, `markTeardown`, `completeTeardown`, `isDuplicate`, `pendingTeardowns`, `orphanKeys`, `listItems`), `AccountRegistryStore.kt` (Port, dazu `InMemoryAccountRegistryStore`), `TeardownMarker.kt` (`pendingKind()`, `mark(kind)`, `complete()`, `RegistryTeardownMarker(store, key)`); `AccountTeardown` bekommt den Marker statt `settings.teardownPending` (Schritte 1 und 8 und `completePendingTeardown()`); `SetupFlow.promote` mit `isDuplicate`.
+- Tests: `AccountRegistryRulesTest` (alle Übergänge und die Invarianten aus 16.4), `AccountTeardownTest` (Marker, Absturz und Wiederholung), `SetupFlowTest` (Dublette, erneute Anmeldung unberührt), `ModelTest`.
+- Fertig: `bash tools/gradle-locked.sh :model:test :core:test` grün, KDoc mit Anforderungs-IDs.
+- Abhängig: 29. Parallel: nein (ändert `:model`), höchstens neben Dokumenten.
+
+**AP-31 `:platform`: Slots, Verzeichnis-Speicher, Bereinigung, Start**
+- Ziel: `platform/account/`: `AccountSlotNames` (16.2, `of(k)`, `keyOfFile`, `keyOfAlias`), `PrefsAccountRegistryStore` (16.3), `SlotPorts` (Zugangsdaten, laufender Login, Löscher, Sync-Stand, Marker, Teardown je Schlüssel), `LegacyDataCleanup` (16.11), `SlotHousekeeping` (angefangene Abmeldungen abschließen, verwaiste Slots, 16.10), `RegistryMirror`. Geändert: `NcPlatform` (Bindung beim Bau, 16.5), `StartupSequence` (Schritt 0), `AndroidLocalDataWiper` (Slot-Parameter), `KeystoreCredentialStore` und `KeystorePendingLoginStore` (Konstruktor mit Dateiname und Alias), `PrefsSyncVersionStore` (Dateiname), `ClosableSqlDriver` (Sperre).
+- Tests: JVM (Namen eindeutig und ohne Überschneidung mit den alten, Verzeichnis-Speicher, Bereinigung wiederholbar, Aufräumen, `StartupSequenceTest`); Gerät (Keystore-Slots unabhängig, Bereinigung der alten Namen, Aufräumen).
+- Fertig: `:platform:testDebugUnitTest` grün, Gerätetests auf dem Emulator, wenn kein anderer Gradle-Lauf läuft.
+- Abhängig: 30. Parallel: nur neben `:viewlogic`-Paketen.
+
+**AP-32 `:platform`: Kontowechsel, Hinzufügen, Abbrechen, Abmelden inaktiver Konten**
+- Ziel: `AccountSwitcher` (`switchTo`, `beginAdd`, `cancelAdd`, 16.6 und 16.7, ein Mutex gemeinsam mit dem Abmelden), `InactiveAccounts` (`pendingChanges(key)`, `logout(key)`, 16.9), `NcPlatform`: `accountList`, `returnToAccount`, `switchAccount`, `addAccount`, `cancelAddAccount`, `pendingChangesOf`, `logoutAccount`, Verdrahtung von `isDuplicate`; `AndroidChangeNotifier.cancelAll()`.
+- Tests: Reihenfolge und Rücknahme der Schritte mit Fakes, genau ein Neustart, Verzeichnis-Übergänge; Abmelden eines inaktiven Kontos (Slot-Dateien und Schlüssel weg, aktiver Slot unberührt).
+- Fertig: `:platform:testDebugUnitTest` grün; kein Wechsel, während ein Abmelden läuft.
+- Abhängig: 31. Parallel: nein.
+
+**AP-33 Oberfläche: Konten-Seite und Hinzufügen-Modus**
+- Ziel: `AppPlatform` (neue Mitglieder mit Vorgaben), `FakeAppPlatform`, `NcPlatformAdapter`, `AppController` (Zurück im Hinzufügen-Modus bricht ab, Berechtigungsschritt nur bei fehlender Berechtigung, einmaliger Hinweis bei Wipe oder gescheitertem Widerruf), `AccountScreen` wird die Seite "Konten" (`AccountsModel`), `SettingsRoute`, `SetupScreens`, `SetupModel`, `SetupTexts` ("Konto bereits vorhanden", "Zurück zu <Name>", Browser-Hinweis), `strings.xml` (de, en), Galerie-Szenarien. Aufbau nach `docs/DESIGN.md` 6.13 und 6.19.
+- Tests: `AccountsModelTest`, `LogoutModelTest`, `SetupModelTest`, `SetupTextsTest`, `AppControllerTest`, `AdapterMappingTest`, neu `AccountsInstrumentedTest` mit `FakeAppPlatform`.
+- Fertig: `:app:testDebugUnitTest` und `:app:assembleDebug` grün, TalkBack-Beschriftungen.
+- Abhängig: 32. Parallel: nein.
+
+**AP-34 Prüfung und Abgleich der Dokumente (Stufe 3)**
+- Ziel: voller Lauf `test :app:assembleDebug :app:lintDebug :platform:lintDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin`, danach beide `connectedDebugAndroidTest` auf `nck_api36`, Galerie-Screenshots (Konten-Seite hell, dunkel, Englisch, Einrichtung im Hinzufügen-Modus), Abgleich von 16 und der Anforderungen mit dem Code, Liste der Handprüfungen (`docs/servertest-plan.md` Abschnitt 4). Die Passworteingabe im Browser beim Login Flow v2 machen Agenten nicht.
+- Fertig: alles grün, Screenshots ohne Layoutprobleme.
+- Abhängig: 33. Parallel: nein.
 
 ---
 
@@ -2630,3 +2694,152 @@ Entscheidung des Projektinhabers (09.12.2026), sie ersetzt den Schalter aus 15.3
 - **Servercheck (Lauf vom 09.12.2026):** b11 (Nutzerfreigabe nur lesend) und b12 (Lesen und Schreiben): Das Testkonto 2 setzt die Farbe der geteilten Kopie und liest sie aus seiner eigenen Liste zurück, die Farbe des Besitzers bleibt unverändert; das Entfernen der Eigenschaft (PROPPATCH `remove`) stellt die Farbe des Besitzers wieder her. b13 (Gruppenfreigabe, nur lesend): dasselbe für ein Mitglied der Gruppe; die Gruppe muss mit dem Konfigurationsschlüssel `shareGroup` angegeben und mit der Principal-Suche genau und eindeutig gefunden werden, sonst wird die Prüfung übersprungen. b14: Die Farbe eines Abonnements wird gesetzt und zurückgelesen. Die Farbe gilt damit je Nutzer, auch bei Gruppenfreigaben. Andere Freigabearten (z. B. Teams) sind nicht geprüft. a4: Das Testkonto hat keine Systemkalender, ob dort `write-properties` fehlt, bleibt offen; Systemkalender gelten deshalb als nicht änderbar.
 - **Teststand (nach `92747ea`):** 3406 Tests, 0 fehlgeschlagen, 0 übersprungen. Je Modul: `:model` 48, `:ical` 481, `:remote` 357, `:store` 106, `:viewlogic` 299, `:core` 913, `:platform` 199, `:app` 979, `:servercheck` 24.
 - **Emulator und Lint:** Screenshots der Einstellungen, des Farbwählers (hell, dunkel, Englisch), des Systemkalenders ohne Farbabschnitt und des Bildschirms "Neuer Kalender": keine Layoutprobleme. Lint: 0 Fehler der Art NewApi.
+
+---
+
+## 16. Mehrere Konten (Stufe 3, KO-01, KO-06 bis KO-11)
+
+Stand 14.12.2026. Entwurf für AP-28 bis AP-34 (13.3). Entscheidungen des Projektinhabers: Es läuft nur das **aktive** Konto (Abgleich, Erinnerungen, Änderungsbenachrichtigungen, Widgets). Die lokalen Daten der Einzelkonto-Version dürfen beim Update verloren gehen (neu anmelden), es gibt keine Übernahme und nur eine einmalige Bereinigung. **D1:** Wechseln und Hinzufügen laufen über einen kurzen Neustart des App-Prozesses (vorhandenes `ProcessRestart`, 7.11). **D3:** Geräte-Einstellungen gelten für alle Konten.
+
+### 16.1 Grundgedanke
+
+Ein App-Prozess bedient genau **einen Speicherplatz (Slot)**. Welcher, steht beim Bau von `NcPlatform` fest (16.5) und ändert sich im Prozess nie. Damit bleibt alles, was in 5 bis 10 beschrieben ist, unverändert: eine Datenbank, ein Satz Zugangsdaten, ein Koordinator, ein Alarm. Mehrere Konten bedeuten mehrere Slots nebeneinander auf dem Gerät und ein Verzeichnis, das sagt, welcher Slot beim nächsten Start gilt. Daten- und Tabellenschema (5.2) bleiben unverändert, `account` hat weiter `CHECK (id = 1)` (eine Zeile je Datenbankdatei), es gibt keine Migration `2.sqm`.
+
+### 16.2 Slots und Namen
+
+Der Schlüssel `k` eines Slots ist eine Zahl (1, 2, 3 ...) und wird **nie wiederverwendet**. Alle Namen entstehen an einer Stelle, `AccountSlotNames.of(k)` in `:platform`:
+
+| Was | Name |
+|---|---|
+| Datenbank | `nckalender_a<k>.db` (mit `-wal`, `-shm`) |
+| Ordner der großen Objekte | `noBackupFilesDir/a<k>_objects/` |
+| Datei der Zugangsdaten | `a<k>_credentials.bin` |
+| Keystore-Schlüssel der Zugangsdaten | `nck_a<k>_credentials` (zweiter Platz `_b`) |
+| Datei des laufenden Logins | `a<k>_pending_login.bin` |
+| Keystore-Schlüssel des laufenden Logins | `nck_a<k>_pending_login` (zweiter Platz `_b`) |
+| Marker der Terminfarben-Nachtragung | `a<k>_event_color_backfill.done` |
+| Sync-Stand (`SharedPreferences`) | `nck_sync_state_a<k>` |
+
+Die Namen überschneiden sich nicht mit denen der Einzelkonto-Version (`nckalender.db`, `objects/`, `credentials.bin`, `nck_credentials`, `nck_sync_state`, `event_color_backfill.done`). `keyOfFile` und `keyOfAlias` lesen den Schlüssel aus einem Namen zurück (für 16.10). **Pro Konto** liegen nur Datenbank, Objekte, Zugangsdaten, laufender Login, Marker und Sync-Stand. Alles andere ist global: Geräte-Einstellungen (16.13), Update-Zwischenspeicher, Kartenzwischenspeicher.
+
+### 16.3 Konten-Verzeichnis
+
+`SharedPreferences` `nck_accounts`: ein JSON-Wert plus eine Versionszahl, geschrieben mit `commit()` (synchron, Fehler werden gemeldet). Beispiel mit Beispielwerten:
+
+```json
+{
+  "version": 1,
+  "activeKey": 2,
+  "returnToKey": null,
+  "nextKey": 3,
+  "accounts": [
+    {"key": 1, "server": "https://nextcloud.example.org", "loginName": "anna", "userId": "anna",
+     "displayName": "Anna Muster", "authInvalid": false, "lastActiveAt": 1797000000000, "teardown": null},
+    {"key": 2, "server": "https://nextcloud.example.org", "loginName": "ben", "userId": "ben",
+     "displayName": null, "authInvalid": true, "lastActiveAt": 1797003600000, "teardown": null}
+  ]
+}
+```
+
+- Je Konto: `key`, `server`, `loginName`, `userId`, `displayName`, `authInvalid`, `lastActiveAt`, `teardown` (`null`, `LOGOUT` oder `REMOTE_WIPE`, 16.9). Global: `activeKey` (kann fehlen), `returnToKey` (nur während "Konto hinzufügen"), `nextKey` (der nächste freie Schlüssel).
+- **Quelle der Wahrheit** eines Kontos ist seine Zeile `account` in der eigenen Datenbank. `RegistryMirror` kopiert sie bei jeder Änderung ins Verzeichnis. So kommt auch ein frisch eingerichtetes Konto ins Verzeichnis (und `returnToKey` wird gelöscht, 16.7). Das Verzeichnis ist damit ein Abbild für Anzeige und Auswahl, nie die einzige Kopie der Kontodaten.
+- Port in `:core`: `AccountRegistryStore` (`state: StateFlow<AccountRegistryState?>`, `update(transform)` schreibt dauerhaft und seriell und wirft bei Fehlschlag, `initialise(state)`). Umsetzung `PrefsAccountRegistryStore` in `:platform` über den vorhandenen `KeyValueStore` und `kotlinx.serialization` `JsonElement`. Ein beschädigter Wert liest sich wie ein leeres Verzeichnis (Folge: 16.12, Zeile "Verzeichnis beschädigt"). Alle Regeln (Wechseln, Hinzufügen, Abbrechen, Spiegeln, Markieren, Dubletten, Verwaiste) sind reine Funktionen in `AccountRegistryRules` (`:core`), mit Tests auf der JVM.
+- Spätere Erweiterung (Akzentfarbe aus dem Server, AP-38) legt am Eintrag ein Feld `serverColor` an. Es gehört nicht zu diesem Abschnitt.
+
+### 16.4 Invarianten
+
+Diese Eigenschaften prüft `AccountRegistryRulesTest` nach jedem Übergang:
+
+1. `nextKey` ist größer als jeder vorhandene Schlüssel und größer als jeder je vergebene (ein Schlüssel wird nie wiederverwendet, auch nicht nach Abmelden oder Abbruch).
+2. Der gebundene Slot hat nach `markTeardown` nie eine offene Abmeldung (`activeKey` wechselt im selben Schreibvorgang zu einem Konto ohne offene Abmeldung oder entfällt).
+3. `returnToKey` zeigt immer auf einen fertig eingerichteten Eintrag (kein Kandidat, keine offene Abmeldung) und ist nur gesetzt, solange `activeKey` ein noch nicht eingetragener Schlüssel ist (Hinzufügen).
+4. Beim Abmelden des aktiven Kontos wird im selben Schreibvorgang das zuletzt benutzte andere Konto (größtes `lastActiveAt`, ohne offene Abmeldung) aktiv, oder keines.
+5. Zwei Einträge haben nie denselben `server` (normalisiert) und `userId` (`isDuplicate`).
+6. Jedes Konto kommt nur über `RegistryMirror` ins Verzeichnis, nie durch einen direkten Schreibvorgang der Oberfläche.
+
+### 16.5 Bindung beim Bau
+
+`NcPlatform` wählt den Slot einmal und rein lesend beim Bau: `activeKey ?: nextKey`, **`1`**, solange das Verzeichnis fehlt. Alles, was pro Konto ist, wird für diesen Schlüssel gebaut: Zugangsdaten, laufender Login, SQL-Treiber, Löscher, Objektordner, Sync-Stand, Marker der Terminfarben, `TeardownMarker`, Teardown. Danach gibt es im Prozess keine Umschaltung. Schutz:
+
+- `hooks.available` und die Sperre beim Öffnen der Datenbank (`ClosableSqlDriver`) lehnen ab, solange das Verzeichnis fehlt (Bereinigung läuft, 16.11), eine Abmeldung des Slots offen ist oder der Prozess den Slot gerade verlässt (Flag "leaving", 16.6).
+- Ist `activeKey` leer (z. B. nach dem Abmelden des letzten Kontos oder beim Hinzufügen), wird `nextKey` gebunden: ein leerer Slot, in dem die Einrichtung läuft.
+- Widgets, Erinnerungen, Alarm und Hintergrund-Sync gehören damit automatisch zum gebundenen Slot. Ohne Konto im gebundenen Slot gibt es keine Alarme und keine Arbeit im `WorkManager`.
+
+### 16.6 Wechseln (KO-07)
+
+Alter Prozess, in dieser Reihenfolge (`AccountSwitcher.switchTo(key)`, ein Mutex gemeinsam mit dem Abmelden):
+
+1. Flag "leaving" setzen (16.5: ab jetzt keine neue Datenbankarbeit).
+2. `syncControl.stopAndBlock()` mit 10 s Frist, danach `block()`.
+3. Alle Arbeiten, den Alarm, Erinnerungen und Änderungsbenachrichtigungen abbrechen (`AndroidChangeNotifier.cancelAll()`, eine neue Methode der Klasse, die Schnittstelle `ChangeNotifier` in `:core` bleibt).
+4. `lastUpdateCheckAt = null` (die Update-Prüfung läuft im neuen Prozess wieder beim Start).
+5. Verzeichnis schreiben: `activeKey = key`, `lastActiveAt` des Ziels.
+6. `restartProcess()` (7.11).
+
+Schlägt ein Schritt vor 5 fehl, wird zurückgenommen: Sperre aufheben (`unblock`), `refreshAndSchedule`, `applySyncInterval`, Flag löschen; das Ergebnis ist `FAILED`. Nach Schritt 5 gibt es kein Zurück, das Ergebnis ist `RESTARTING`. Neuer Prozess: öffnet die Datenbank des Ziels, plant Alarme, setzt das Sync-Intervall, stößt einen Abgleich an; die Widgets zeichnen sich beim Start neu. Läuft gerade ein Abmelden, ist das Ergebnis `BUSY`.
+
+### 16.7 Hinzufügen und Abbrechen (KO-08)
+
+**Hinzufügen** (`beginAdd`): Schritte 1 bis 4 wie beim Wechseln, dann ein Verzeichnis-Schreibvorgang: `activeKey = nextKey`, `returnToKey = bisheriger activeKey`, `nextKey + 1`; dann Neustart. Der neue Prozess bindet den leeren Slot (16.5), die Oberfläche zeigt die Einrichtung im Hinzufügen-Modus (`docs/DESIGN.md` 6.19). Der Ablauf ist die normale Einrichtung (7.2), mit `isDuplicate` (16.8). Nach Abschluss legt `RegistryMirror` den Eintrag an und löscht `returnToKey`. Die Berechtigungsseite erscheint nur, wenn eine Berechtigung fehlt. Solange man hinzufügt, gibt es kein aktives Konto: keine Erinnerungen, kein Abgleich (Risiko 14.4).
+
+**Abbrechen** (`cancelAdd`, Zurück im Hinzufügen-Modus): Liegt ein laufender Login im Slot und wurde das App-Passwort des Kandidaten schon geholt, wird es bestmöglich widerrufen (5 s). Dann Verzeichnis: `activeKey = returnToKey`, `returnToKey` löschen, und Neustart. Der verlassene Slot hat keinen Eintrag und ist nicht gebunden; die Aufräumroutine (16.10) löscht seine Dateien und Schlüssel beim nächsten Start.
+
+### 16.8 Dublettenschutz (KO-08)
+
+`SetupFlow.promote` bekommt `isDuplicate: suspend (String, String) -> Boolean` (Vorgabe: immer `false`). Es wird nur gefragt, wenn der Slot noch kein Konto hat (`existing == null`): Dann vergleicht `AccountRegistryRules.isDuplicate(boundKey, serverUrl, userId)` mit allen **anderen** Einträgen des Verzeichnisses. Bei einer Dublette wird der Kandidat verworfen, sein App-Passwort widerrufen und `SetupError.ACCOUNT_EXISTS` gemeldet ("Konto bereits vorhanden"). Keine Konto-Zeile entsteht. Die erneute Anmeldung (`existing != null`, KO-04) prüft nicht.
+
+### 16.9 Abmelden je Konto und Wipe (KO-06, KO-09, KO-10)
+
+`AccountTeardown` (`:core`) bekommt statt `settings.teardownPending` einen Port `TeardownMarker` (`pendingKind()`, `mark(kind)`, `complete()`); Umsetzung `RegistryTeardownMarker(store, key)`. `mark(kind)` setzt `teardown` am Eintrag und macht, falls das Konto aktiv ist, im selben Schreibvorgang das zuletzt benutzte andere Konto aktiv (oder keines). `complete()` entfernt den Eintrag. Bei `REMOTE_WIPE` setzt `settings.setWipeNoticePending(true)` nach `mark()` und noch einmal, wenn der Start eine solche Abmeldung abschließt (der Hinweis geht so auch bei einem Absturz dazwischen nicht verloren). `AppSettings.teardownPending` wird nur noch von der Bereinigung alter Daten gelesen (Feld bleibt, KDoc "legacy").
+
+- **Beim Start** (Startablauf Schritt 2, 9.10a): Jeder Eintrag mit offener Abmeldung wird mit den Ports **seines** Slots zu Ende geführt (Datenbank, Objekte, Zugangsdaten, laufender Login, Sync-Stand, Marker) und mit Ports ohne Wirkung für Sync, Alarm und Benachrichtigung. Wurde mindestens eine abgeschlossen, werden einmal alle Benachrichtigungen der App entfernt.
+- **Aktives Konto abmelden:** wie bisher (`logoutAndRestart`, 7.11). Der Neustart kommt im nächsten Konto oder in der Einrichtung hoch.
+- **Inaktives Konto abmelden:** ohne Neustart über `InactiveAccounts`. Es entsteht ein **vorübergehender** SQL-Treiber auf der Datenbank dieses Slots, darauf `LocalStore`, `AccountRepository` und der vorhandene `LogoutService`, mit Teardown und Ports ohne Wirkung dieses Slots. Die Zahl der ungesendeten Änderungen kommt aus `LogoutService.pendingChangesForLogout()` auf diesem Treiber (`pendingChanges(key)`), die Warnung wie in 7.11. Das Ergebnis des Widerrufs entscheidet über den Hinweis (`revokeFailedNoticePending`, global). Der Mutex von 16.6 verhindert Wechseln und Abmelden gleichzeitig.
+- **Inaktive Konten werden nicht geprüft:** Ein widerrufenes App-Passwort (`AUTH_INVALID`) oder ein Remote-Wipe fällt erst beim Wechsel auf. Die Liste zeigt den zuletzt bekannten Zustand (`authInvalid` im Verzeichnis, vom Spiegel nachgeführt, solange das Konto aktiv war).
+
+### 16.10 Verwaiste Slots
+
+Bei **jedem** Start (nach den offenen Abmeldungen, vor dem Öffnen der Datenbank) löscht `SlotHousekeeping.sweepOrphans()` leise alle Slot-Dateien (Datenbankordner und `noBackupFilesDir`, Muster aus 16.2 über `keyOfFile`) und Keystore-Schlüssel (Muster `nck_a(\d+)_(credentials|pending_login)(_b)?` über `keyOfAlias`), deren Schlüssel **keinen Eintrag** im Verzeichnis hat und **nicht der gebundene Slot** ist. So verschwinden abgebrochene Hinzufügen-Slots, Reste nach einem Absturz mitten im Abmelden und Dateien eines kaputten Verzeichnisses.
+
+### 16.11 Bereinigung der alten Daten (KO-11)
+
+`LegacyDataCleanup` läuft im Startablauf (Schritt 0), **solange das Verzeichnis nicht existiert**:
+
+1. `AndroidLocalDataWiper(context)` mit den alten Standardnamen (`nckalender.db`, `-wal`, `-shm`, `objects/`, Kartenzwischenspeicher, Update-Zwischenspeicher).
+2. `KeystorePendingLoginStore(context).clear()` und `KeystoreCredentialStore(context).clear()` (entfernt Dateien und beide alten Schlüssel).
+3. Preferences `nck_sync_state` und Datei `event_color_backfill.done` löschen.
+4. Alarm, Arbeiten und beide Benachrichtigungskanäle abbrechen; die Einstellungsmerker `teardownPending` und `wipeNoticePending` zurücksetzen. Geräte-Einstellungen bleiben.
+5. **Erst wenn alle Schritte gelungen sind**, wird das (leere) Verzeichnis geschrieben. So ist die Bereinigung absturzsicher und wiederholbar.
+6. Danach widerruft die App das alte App-Passwort im Hintergrund mit den **im Speicher gehaltenen** Zugangsdaten (vor Schritt 2 gelesen, bestmöglich, 5 s). Misslingt das, setzt sie `revokeFailedNoticePending` (einmaliger Hinweis).
+
+Scheitert ein Schritt, zeigt die App den vorhandenen Bildschirm "Abmelden nicht abgeschlossen" mit "Erneut versuchen". Ohne Altdaten (frische Installation) legt der erste Start nur das leere Verzeichnis an.
+
+### 16.12 Absturztabelle
+
+| Zeitpunkt des Abbruchs | Zustand danach | Nächster Start |
+|---|---|---|
+| Wechseln vor dem Schreiben des Verzeichnisses (16.6 Schritte 1 bis 4) | Verzeichnis unverändert, Sperren und Flag lebten nur im Prozess | alter Slot, nichts zurückgeblieben |
+| Wechseln nach dem Schreiben, vor dem Neustart | `activeKey` zeigt auf das Ziel | Ziel (gewollt) |
+| Hinzufügen nach dem Schreiben, vor Abschluss der Einrichtung | `activeKey` ist der neue Schlüssel, `returnToKey` gesetzt, Slot leer oder mit laufendem Login | leerer Slot, Einrichtung fortsetzbar oder abbrechbar |
+| Einrichtung fertig, Spiegel noch nicht geschrieben | Zeile `account` in der Datenbank des gebundenen Slots, kein Eintrag | der Slot bleibt gebunden (`activeKey`), der Spiegel legt den Eintrag an, die Aufräumroutine lässt ihn stehen |
+| Abbrechen vor dem Schreiben des Verzeichnisses | Kandidat evtl. widerrufen, Verzeichnis unverändert | Slot des Kandidaten, Einrichtung läuft weiter oder Abbrechen wieder möglich |
+| Abbrechen nach dem Schreiben, vor dem Neustart | `activeKey = returnToKey`, Slot des Kandidaten ohne Eintrag | voriges Konto, die Aufräumroutine löscht den Kandidaten-Slot |
+| Abmelden nach `mark`, vor dem Löschen | Eintrag mit `teardown`, Wipe-Hinweis gesetzt | Start schließt es mit den Ports des Slots ab, Hinweis wird erneut gesetzt, Löschschritte sind wiederholbar |
+| Abmelden nach den Löschschritten, vor `complete` | Slot leer, Eintrag mit `teardown` | `complete` am Start, Eintrag verschwindet |
+| Bereinigung (16.11) mitten in den Schritten | Verzeichnis fehlt weiter | Bereinigung wiederholt sich, alle Schritte sind wiederholbar |
+| Verzeichnis beschädigt (nicht lesbar) | liest sich wie leer | Bereinigung der alten Daten läuft (nur alte Namen), danach löscht die Aufräumroutine alle Slots ohne Eintrag: **alle Konten müssen neu angemeldet werden**, Daten gehen verloren, es mischt sich nie ein Slot unter einen anderen Schlüssel. Praktisch nur bei einem Defekt des Speichers |
+| Verzeichnis-Schreibvorgang scheitert | Zustand unverändert, `update` wirft | Vorgang wird zurückgenommen (16.6) bzw. Fehler in der Oberfläche |
+
+### 16.13 Einstellungen
+
+Alle Geräte-Einstellungen gelten für alle Konten (D3): Design, Wochenbeginn, Kalenderwochen, Standarddauer, Standarderinnerungen, Sync-Intervall, letzte Ansicht, Update-Stand. Pro Konto sind nur der Sync-Stand (`nck_sync_state_a<k>`), der Marker der Terminfarben-Nachtragung und die kontobezogenen Werte in der Datenbank (ausgeblendet, zuletzt benutzter Kalender, 5.1). `wipeNoticePending` und `revokeFailedNoticePending` sind global und werden beim nächsten Start mit einem vorhandenen Konto als einmaliger Dialog gezeigt (`docs/DESIGN.md` 8).
+
+### 16.14 Zuordnung zu den Paketen
+
+| Teil | Paket |
+|---|---|
+| Typen, Regeln, Port, Marker, Dublettenschutz | AP-30 (`:model`, `:core`) |
+| Slots, Verzeichnis-Speicher, Bereinigung, Aufräumen, Start | AP-31 (`:platform`) |
+| Wechseln, Hinzufügen, Abbrechen, inaktives Abmelden | AP-32 (`:platform`) |
+| Konten-Seite, Einrichtung im Hinzufügen-Modus, Hinweise | AP-33 (`:app`) |
+| Prüfung und Abgleich dieses Abschnitts mit dem Code | AP-34 |
