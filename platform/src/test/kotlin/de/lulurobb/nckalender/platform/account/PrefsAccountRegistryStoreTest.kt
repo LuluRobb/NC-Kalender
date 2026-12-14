@@ -4,7 +4,9 @@ import de.lulurobb.nckalender.core.account.AccountRegistryState
 import de.lulurobb.nckalender.core.account.RegisteredAccount
 import de.lulurobb.nckalender.core.account.TeardownKind
 import de.lulurobb.nckalender.platform.FakeKeyValueStore
+import de.lulurobb.nckalender.platform.settings.KeyValueStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -172,7 +174,8 @@ class PrefsAccountRegistryStoreTest {
     @Test
     fun `16-12 a damaged value reads as no registry and initialise replaces it`() = runTest {
         val damaged = listOf(
-            "", "not json", "[]", "{}", "{\"version\":2,\"activeKey\":null,\"returnToKey\":null,\"nextKey\":1,\"accounts\":[]}",
+            "", "not json", "[]", "{}", "{\"version\":0,\"activeKey\":null,\"returnToKey\":null,\"nextKey\":1,\"accounts\":[]}",
+            "{\"version\":\"2\",\"activeKey\":null,\"returnToKey\":null,\"nextKey\":1,\"accounts\":[]}",
             "{\"version\":1,\"activeKey\":\"x\",\"returnToKey\":null,\"nextKey\":1,\"accounts\":[]}",
             "{\"version\":1,\"activeKey\":null,\"returnToKey\":null,\"nextKey\":0,\"accounts\":[]}",
             "{\"version\":1,\"activeKey\":null,\"returnToKey\":null,\"nextKey\":1,\"accounts\":{}}",
@@ -183,12 +186,105 @@ class PrefsAccountRegistryStoreTest {
             val v = FakeKeyValueStore(mapOf("registry" to text))
             val store = openStore(v)
             assertNull(store.state.value, text)
+            assertFalse(store.isNewerVersion, "damaged is not a newer version: $text")
 
             store.initialise(full)
 
             assertEquals(full, store.state.value, text)
             assertEquals(full, openStore(v).state.value, text)
         }
+    }
+
+    @Test
+    fun `16-12 a registry of a newer version is refused, not read as missing, and nothing is written or replaced`() = runTest {
+        val newer = listOf(
+            "{\"version\":2,\"activeKey\":1,\"returnToKey\":null,\"nextKey\":2,\"accounts\":[]}",
+            "{\"version\":99,\"somethingNew\":[1,2,3]}",
+            "{\"version\":2}",
+        )
+        for (text in newer) {
+            val v = FakeKeyValueStore(mapOf("registry" to text))
+            val store = openStore(v)
+
+            assertNull(store.state.value, text)
+            assertTrue(store.isNewerVersion, text)
+            assertFailsWith<UnsupportedRegistryVersionException>(text) { store.initialise(full) }
+            assertFailsWith<UnsupportedRegistryVersionException>(text) { store.update { it.copy(activeKey = 2) } }
+
+            assertEquals(0, v.writeCount, text)
+            assertEquals(text, v.values["registry"], "the value of the newer version is never touched")
+            assertNull(store.state.value, text)
+        }
+    }
+
+    @Test
+    fun `16-12 only a whole number above the version counts as newer`() {
+        assertTrue(RegistryJson.isNewerVersion("{\"version\":2}"))
+        assertFalse(RegistryJson.isNewerVersion("{\"version\":1}"))
+        assertFalse(RegistryJson.isNewerVersion("{\"version\":0}"))
+        assertFalse(RegistryJson.isNewerVersion("{\"version\":\"2\"}"))
+        assertFalse(RegistryJson.isNewerVersion("{\"version\":2.5}"))
+        assertFalse(RegistryJson.isNewerVersion("{}"))
+        assertFalse(RegistryJson.isNewerVersion("[2]"))
+        assertFalse(RegistryJson.isNewerVersion("not json"))
+        assertFalse(RegistryJson.isNewerVersion(null))
+        assertFalse(openStore().isNewerVersion)
+        assertFalse(openStore(FakeKeyValueStore(mapOf("registry" to 5))).isNewerVersion)
+    }
+
+    @Test
+    fun `a registry of the current version is not newer and reads normally`() = runTest {
+        openStore().initialise(full)
+
+        val store = openStore()
+
+        assertFalse(store.isNewerVersion)
+        assertEquals(full, store.state.value)
+    }
+
+    @Test
+    fun `a caller that is cancelled during the write cannot leave the state flow behind the disk`() = runTest {
+        var cancelNow: (() -> Unit)? = null
+        val cancelling = object : KeyValueStore by values {
+            override fun write(changes: Map<String, Any?>) {
+                cancelNow?.invoke()
+                values.write(changes)
+            }
+        }
+        val store = PrefsAccountRegistryStore(cancelling, Dispatchers.Unconfined)
+        store.initialise(full)
+
+        val job = launch { store.update { it.copy(activeKey = 2, returnToKey = null) } }
+        cancelNow = { job.cancel() }
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(2, openStore().state.value!!.activeKey, "the write is on the disk")
+        assertEquals(2, store.state.value!!.activeKey, "and the state flow shows it")
+        // The lock is free again and the next write sees the new state.
+        cancelNow = null
+        store.update { it.copy(activeKey = 3) }
+        assertEquals(3, store.state.value!!.activeKey)
+        assertEquals(3, openStore().state.value!!.activeKey)
+    }
+
+    @Test
+    fun `a caller that is cancelled during the first write of the registry cannot leave the state flow behind the disk`() = runTest {
+        var cancelNow: (() -> Unit)? = null
+        val cancelling = object : KeyValueStore by values {
+            override fun write(changes: Map<String, Any?>) {
+                cancelNow?.invoke()
+                values.write(changes)
+            }
+        }
+        val store = PrefsAccountRegistryStore(cancelling, Dispatchers.Unconfined)
+
+        val job = launch { store.initialise(full) }
+        cancelNow = { job.cancel() }
+        job.join()
+
+        assertEquals(full, openStore().state.value)
+        assertEquals(full, store.state.value)
     }
 
     @Test

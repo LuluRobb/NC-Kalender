@@ -45,6 +45,8 @@ internal class AndroidSlotInventory(private val context: Context) : SlotInventor
  * - [completePendingTeardowns]: every registry entry with a logout or remote wipe that is not finished is finished with the
  *   ports of its own slot (`inertTeardown` of [SlotPorts]: no effect on sync, alarm, notification). Each one is tried; a
  *   failure of one does not stop the others. If at least one was finished, all notifications of the app are removed once.
+ *   Only a teardown of the slot [boundKey] that stays incomplete blocks the start; one of another slot is hidden, stays
+ *   pending and is retried ([retryDeferredTeardowns], and at every start).
  * - [sweepOrphans]: slot files and Keystore keys whose key has no registry entry and is not the slot [boundKey] this process
  *   uses are deleted (abandoned add slots, leftovers of a crash in the middle of a logout, files of a damaged registry).
  *
@@ -62,39 +64,75 @@ internal class SlotHousekeeping(
     private val erase: (AccountKey) -> Unit,
     private val cancelNotifications: () -> Unit,
 ) {
+    /** The slots whose teardown could not be finished at the last start and which do not block it (see [completePendingTeardowns]). */
+    @Volatile
+    private var deferred: Set<AccountKey> = emptySet()
+
+    /** The keys of the other slots whose teardown is still pending after the last [completePendingTeardowns] or [retryDeferredTeardowns]. */
+    internal val deferredKeys: Set<AccountKey> get() = deferred
+
     /**
-     * Finishes all pending teardowns of the registry. [PendingTeardownResult.NONE_PENDING] when there was none (or no registry),
-     * [PendingTeardownResult.COMPLETED] when all that were pending are finished, [PendingTeardownResult.STILL_INCOMPLETE] when
-     * at least one could not be finished (its marker stays, the next call or start tries again).
+     * Finishes all pending teardowns of the registry, each with the ports of its own slot. Only the teardown of the slot [boundKey]
+     * that this process uses blocks the start: [PendingTeardownResult.STILL_INCOMPLETE] when it could not be finished (the database
+     * of that slot must not be opened before). A teardown of any other slot that could not be finished does not block anything:
+     * its entry is hidden from the account list anyway ([AccountRegistryRules.listItems] lists ready entries only), its marker
+     * stays, it is remembered in [deferredKeys] and finished by [retryDeferredTeardowns] and by the next start.
+     *
+     * [PendingTeardownResult.NONE_PENDING] when nothing was pending or finished (or no registry), [PendingTeardownResult.COMPLETED]
+     * when at least one was finished and none of the bound slot is left.
      */
     suspend fun completePendingTeardowns(): PendingTeardownResult {
         val state = registry.state.value ?: return PendingTeardownResult.NONE_PENDING
         val pending = AccountRegistryRules.pendingTeardowns(state)
         if (pending.isEmpty()) return PendingTeardownResult.NONE_PENDING
-        var incomplete = false
+        var boundIncomplete = false
         var finished = false
+        val stuck = mutableSetOf<AccountKey>()
         for (entry in pending) {
-            val result = try {
-                teardownOf(entry.key).completePendingTeardown()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                PendingTeardownResult.STILL_INCOMPLETE
-            }
-            when (result) {
-                PendingTeardownResult.STILL_INCOMPLETE -> incomplete = true
+            when (finish(entry.key)) {
+                PendingTeardownResult.STILL_INCOMPLETE -> if (entry.key == boundKey) boundIncomplete = true else stuck += entry.key
                 PendingTeardownResult.COMPLETED -> finished = true
                 PendingTeardownResult.NONE_PENDING -> Unit
             }
         }
-        if (finished) {
-            try {
-                cancelNotifications()
-            } catch (_: Exception) {
-                // Best effort: a stale notification is harmless.
-            }
+        deferred = stuck
+        if (finished) quietlyCancelNotifications()
+        return when {
+            boundIncomplete -> PendingTeardownResult.STILL_INCOMPLETE
+            finished -> PendingTeardownResult.COMPLETED
+            else -> PendingTeardownResult.NONE_PENDING
         }
-        return if (incomplete) PendingTeardownResult.STILL_INCOMPLETE else PendingTeardownResult.COMPLETED
+    }
+
+    /**
+     * One more try for the teardowns that [completePendingTeardowns] left pending (other slots only), for the background after the
+     * start. Never touches the bound slot, never removes notifications (the app is running), never throws except for cancellation.
+     */
+    suspend fun retryDeferredTeardowns() {
+        val stillStuck = mutableSetOf<AccountKey>()
+        for (key in deferred.sorted()) {
+            if (key == boundKey) continue
+            if (finish(key) == PendingTeardownResult.STILL_INCOMPLETE) stillStuck += key
+        }
+        deferred = stillStuck
+    }
+
+    /** The teardown of one slot with its own ports; an exception counts as "still incomplete", cancellation passes through. */
+    private suspend fun finish(key: AccountKey): PendingTeardownResult =
+        try {
+            teardownOf(key).completePendingTeardown()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PendingTeardownResult.STILL_INCOMPLETE
+        }
+
+    private fun quietlyCancelNotifications() {
+        try {
+            cancelNotifications()
+        } catch (_: Exception) {
+            // Best effort: a stale notification is harmless.
+        }
     }
 
     /**

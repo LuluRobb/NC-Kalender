@@ -76,6 +76,8 @@ class AdapterMappingTest {
         assertEquals(StartupScreen.APP, startupScreen(StartupState.Running))
         assertEquals(StartupScreen.TEARDOWN_INCOMPLETE, startupScreen(StartupState.TeardownIncomplete))
         assertEquals(StartupScreen.NOTHING, startupScreen(StartupState.Restarting))
+        assertEquals(StartupScreen.UNSUPPORTED_VERSION, startupScreen(StartupState.UnsupportedRegistry))
+        assertEquals(StartupScreen.UNSUPPORTED_VERSION, startupScreen(StartupState.UnsupportedRegistry, startFailed = true))
     }
 
     @Test

@@ -9,6 +9,7 @@ import de.lulurobb.nckalender.platform.settings.KeyValueStore
 import de.lulurobb.nckalender.platform.settings.SharedPreferencesValues
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,13 +36,20 @@ import java.time.Instant
  * milliseconds), `teardown` (null, `LOGOUT` or `REMOTE_WIPE`) and `serverColor` (nullable ARGB int, prepared for the accent
  * feature; an older entry without the field reads as null).
  *
- * **Damaged value.** A value that is not valid JSON, has the wrong shape or an unknown version, or lists a key twice, reads as
- * "no registry" (state null), exactly like a missing one (16.12): the start-up then runs the one-time cleanup and [initialise]
- * replaces the damaged value. A `nextKey` that is not above every key is repaired upward on reading (never reuse a key).
+ * **Damaged value.** A value that is not valid JSON, has the wrong shape or an older (not supported) version, or lists a key
+ * twice, reads as "no registry" (state null), exactly like a missing one (16.12): the start-up then runs the one-time cleanup
+ * and [initialise] replaces the damaged value. A `nextKey` that is not above every key is repaired upward on reading (never
+ * reuse a key).
+ *
+ * **Newer version.** A value with a `version` ABOVE [RegistryJson.VERSION] was written by a newer app (downgrade, sideloaded older
+ * build). It must not be taken for a missing or damaged one, because the cleanup would delete the data of every account: [state]
+ * is null, [isNewerVersion] is true and [update] and [initialise] refuse with [UnsupportedRegistryVersionException]. The value
+ * on the disk is never touched.
  *
  * **Writes.** [update] and [initialise] are serialized. The state flow changes only after the write succeeded; when the write
- * throws, the state is exactly as it was. A transform that returns the current state writes nothing. The time of the last use
- * is kept in milliseconds, the state published is the one that a restart would read back.
+ * throws, the state is exactly as it was. The write and the publishing of the state run in a section that the cancellation of
+ * the caller cannot interrupt, so the flow never lags behind the disk. A transform that returns the current state writes
+ * nothing. The time of the last use is kept in milliseconds, the state published is the one that a restart would read back.
  *
  * @param writeDispatcher where the blocking `commit()` runs.
  */
@@ -55,33 +63,48 @@ internal class PrefsAccountRegistryStore(
         SharedPreferencesValues(context.getSharedPreferences(fileName, Context.MODE_PRIVATE)),
     )
 
-    private val current = MutableStateFlow(RegistryJson.decode(values.snapshot()[KEY_REGISTRY] as? String))
+    private val stored = values.snapshot()[KEY_REGISTRY] as? String
+    private val current = MutableStateFlow(RegistryJson.decode(stored))
     private val writeLock = Mutex()
+
+    /**
+     * True when the stored registry was written by a NEWER version of the app. It reads as no registry ([state] is null), but it is
+     * not missing and not damaged: nothing may replace it. [update] and [initialise] throw [UnsupportedRegistryVersionException]
+     * and the start-up ends in `StartupState.UnsupportedRegistry` without deleting or writing anything.
+     */
+    val isNewerVersion: Boolean = RegistryJson.isNewerVersion(stored)
 
     override val state: StateFlow<AccountRegistryState?> = current.asStateFlow()
 
     override suspend fun update(transform: (AccountRegistryState) -> AccountRegistryState) {
         writeLock.withLock {
+            if (isNewerVersion) throw UnsupportedRegistryVersionException()
             val before = checkNotNull(current.value) { "No account registry exists" }
             val after = RegistryJson.normalised(transform(before))
             if (after == before) return
             persist(after)
-            current.value = after
         }
     }
 
     override suspend fun initialise(state: AccountRegistryState) {
         writeLock.withLock {
+            if (isNewerVersion) throw UnsupportedRegistryVersionException()
             if (current.value != null) return
-            val normalised = RegistryJson.normalised(state)
-            persist(normalised)
-            current.value = normalised
+            persist(RegistryJson.normalised(state))
         }
     }
 
+    /**
+     * Writes [state] and publishes it. Both happen inside one section that the caller's cancellation cannot interrupt: a cancelled
+     * caller would otherwise leave the disk ahead of the state flow (the flow is what the rest of the process reads). When the
+     * write throws, the state stays as it was.
+     */
     private suspend fun persist(state: AccountRegistryState) {
         val text = RegistryJson.encode(state)
-        withContext(writeDispatcher) { values.write(mapOf(KEY_REGISTRY to text)) }
+        withContext(NonCancellable + writeDispatcher) {
+            values.write(mapOf(KEY_REGISTRY to text))
+            current.value = state
+        }
     }
 
     companion object {
@@ -93,10 +116,27 @@ internal class PrefsAccountRegistryStore(
     }
 }
 
+/**
+ * The registry on the device was written by a newer version of the app (see [PrefsAccountRegistryStore.isNewerVersion]): this
+ * version must not read, replace or delete it. The text carries no content (SE-02).
+ */
+internal class UnsupportedRegistryVersionException : IllegalStateException("The account registry was written by a newer version of the app")
+
 /** The JSON form of the registry (see [PrefsAccountRegistryStore]); pure, runs on the JVM. */
 internal object RegistryJson {
-    /** The version written now. A registry of another version reads as damaged. */
+    /** The version written now. A registry of an older version reads as damaged, one of a higher version is refused ([isNewerVersion]). */
     const val VERSION = 1
+
+    /** True when [text] is a JSON object whose `version` is a whole number above [VERSION] (written by a newer app). */
+    fun isNewerVersion(text: String?): Boolean {
+        if (text == null) return false
+        val root = try {
+            Json.parseToJsonElement(text) as? JsonObject
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: return false
+        return (int(root["version"]) ?: return false) > VERSION
+    }
 
     /** [state] as stored: times cut to milliseconds, so a state that was written equals the state that is read back. */
     fun normalised(state: AccountRegistryState): AccountRegistryState =

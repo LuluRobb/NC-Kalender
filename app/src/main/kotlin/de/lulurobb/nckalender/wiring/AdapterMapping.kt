@@ -92,6 +92,9 @@ enum class StartupScreen {
 
     /** The start-up threw (the database could not be opened): the error screen with "Erneut versuchen". */
     START_FAILED,
+
+    /** The account data on the device was written by a newer version of the app (16.12): a hint to install the current version, no button. */
+    UNSUPPORTED_VERSION,
 }
 
 /**
@@ -115,6 +118,7 @@ fun startupScreen(
     }
     StartupState.TeardownIncomplete -> StartupScreen.TEARDOWN_INCOMPLETE
     StartupState.Restarting -> StartupScreen.NOTHING
+    StartupState.UnsupportedRegistry -> StartupScreen.UNSUPPORTED_VERSION
 }
 
 /**

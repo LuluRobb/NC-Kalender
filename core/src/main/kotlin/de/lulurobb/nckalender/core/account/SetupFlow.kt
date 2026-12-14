@@ -106,6 +106,8 @@ class SetupFlow(
     private var job: Job? = null
     private var foreground = true
     private var aborted = false
+    private var tornDown = false
+    private var restartAfterLeave = false
     private var shownBase = ""
     private var shownRelogin = false
 
@@ -197,6 +199,7 @@ class SetupFlow(
     suspend fun abortForTeardown() {
         withContext(dispatcher) {
             aborted = true
+            tornDown = true
             val running = job
             running?.cancel()
             running?.join()
@@ -208,6 +211,42 @@ class SetupFlow(
             }
             if (candidate != null) revokeBestEffort(candidate.baseUrl, candidate.candidate!!)
             viewState.value = SetupView.EnterServer("", null, false)
+        }
+    }
+
+    /**
+     * Stops the flow before the process leaves its account slot (switch, add, cancel of an add, `AccountSwitcher`): no job can
+     * store credentials or write the account row afterwards, and the "setup done" steps (unblock the sync, request a sync)
+     * never run in this process after it returned. Waits for the running job; a step that stores the credentials and the
+     * account row together is either finished before (the account is complete) or is not started; when the leave began in the
+     * middle of it, the credentials are taken back and no account row is written. Unlike [abortForTeardown] nothing is revoked
+     * or cleared (the caller decides about the candidate of the running login) and the view stays as it was. A failed leave
+     * is taken back with [resumeAfterLeave]. Safe to call from any thread and from a non-cancellable context.
+     */
+    suspend fun abortForLeave() {
+        withContext(dispatcher) {
+            aborted = true
+            val running = job
+            restartAfterLeave = running?.isActive == true
+            running?.cancel()
+            running?.join()
+            job = null
+        }
+    }
+
+    /**
+     * Takes back [abortForLeave] after the leave failed and the process stays in this slot: the flow accepts calls again and
+     * a job that was running continues from the stored state (like after a restart of the process). Does nothing after
+     * [abortForTeardown] (a logout or wipe never comes back) and when the flow was not stopped.
+     */
+    suspend fun resumeAfterLeave() {
+        withContext(dispatcher) {
+            if (!aborted || tornDown) return@withContext
+            aborted = false
+            if (restartAfterLeave) {
+                restartAfterLeave = false
+                replaceJob { begin(false) }
+            }
         }
     }
 
@@ -508,6 +547,8 @@ class SetupFlow(
         var reloginDone = false
         withContext(NonCancellable) {
             accounts.exclusively {
+                // The process is leaving the slot (abortForLeave) or the account is being removed: store nothing.
+                if (aborted) return@exclusively
                 val existing = accounts.account()
                 if (existing != null && (existing.userId != discovery.userId || existing.serverUrl != base)) {
                     conflicting = existing
@@ -515,11 +556,18 @@ class SetupFlow(
                     duplicate = true
                 } else {
                     io { credentialStore.save(candidate) }
-                    accounts.saveDiscovered(base, candidate.loginName, discovery, pending.serverVersion, time.now(), clearAuthProblem = existing != null)
-                    reloginDone = existing != null
+                    if (aborted) {
+                        // The leave began while the credentials were written: take them back and write no account row.
+                        io { credentialStore.clear() }
+                    } else {
+                        accounts.saveDiscovered(base, candidate.loginName, discovery, pending.serverVersion, time.now(), clearAuthProblem = existing != null)
+                        reloginDone = existing != null
+                    }
                 }
             }
         }
+        // From here on nothing of the "setup done" steps may run once the flow was stopped: the stored login stays for the caller.
+        if (aborted) return
         conflicting?.let {
             otherAccount(pending, it)
             return
@@ -530,6 +578,7 @@ class SetupFlow(
             return
         }
         withContext(NonCancellable) { clearPendingQuietly() }
+        if (aborted) return
         syncControl.unblock()
         syncScheduler.requestSoon(SyncTrigger.SETUP)
         shownRelogin = reloginDone

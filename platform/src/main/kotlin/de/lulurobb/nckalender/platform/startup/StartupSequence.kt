@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.platform.startup
 
 import de.lulurobb.nckalender.core.account.AuthRejectionOutcome
 import de.lulurobb.nckalender.core.account.PendingTeardownResult
+import de.lulurobb.nckalender.platform.account.UnsupportedRegistryVersionException
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Where the start-up of the app is (see `NcPlatform` for the order). */
@@ -24,6 +25,13 @@ sealed interface StartupState {
 
     /** A remote wipe was found at start; the process is being restarted. Show nothing that needs data. */
     data object Restarting : StartupState
+
+    /**
+     * The account registry on the device was written by a newer version of the app (a downgrade or a sideloaded older build,
+     * architektur 16.12). Nothing is deleted or written, the database stays closed and the app shows a hint to install the
+     * current version; a "try again" cannot help, the registry stays as it is.
+     */
+    data object UnsupportedRegistry : StartupState
 }
 
 /**
@@ -33,10 +41,14 @@ sealed interface StartupState {
  * 0. [prepareStorage]: makes sure the account registry exists. While it is missing, the data of the single-account version
  *    (or of a damaged registry) is removed once and the registry is created (`LegacyDataCleanup`, KO-11). A failing step
  *    ends the sequence with [StartupState.TeardownIncomplete] ("try again"); the registry stays missing and the cleanup
- *    runs again. A repeated run with an existing registry does nothing.
+ *    runs again. A repeated run with an existing registry does nothing. A registry of a NEWER version of the app is neither
+ *    missing nor damaged: [UnsupportedRegistryVersionException] ends the sequence with [StartupState.UnsupportedRegistry]
+ *    and nothing is deleted or written (16.12).
  * 1. [cleanUpUpdateCache]: leftover update APKs (no database).
  * 2. [completePendingTeardowns]: every account with a logout or wipe that was started and not finished is finished with the
- *    ports of its own slot, before any database is opened. `STILL_INCOMPLETE` ends the sequence with
+ *    ports of its own slot, before any database is opened. `STILL_INCOMPLETE` (reported only for the slot this process is bound
+ *    to; a stuck teardown of another slot is hidden from the account list and does not block the start, it is retried in the
+ *    background by [retryDeferredTeardowns] and at the next start) ends the sequence with
  *    [StartupState.TeardownIncomplete]: nothing else runs, the database is never opened. Then [sweepOrphans] quietly deletes
  *    the slot data that belongs to nobody (a failure does not matter, the next start tries again).
  * 3. [openDatabase]; [startMirror] starts the copy of the account row into the registry; then [onReady] gets
@@ -45,6 +57,7 @@ sealed interface StartupState {
  *    wiring decides), [recheckRemoteWipe] while the account
  *    is invalid: after `WIPED` or `WIPE_INCOMPLETE` the process is restarted ([restart]) and the sequence ends with
  *    [StartupState.Restarting].
+ *    Then [retryDeferredTeardowns] tries the teardowns of other slots once more that step 2 could not finish (quietly).
  * 5. [checkForUpdate] (throttled to 24 hours by the update service). The sync of the app start is not here: spec 7.9 wants
  *    it only if the last attempt is older than 5 minutes or changes are waiting, and the app asks for it with
  *    `NcPlatform.onAppForeground()` from `MainActivity.onStart`.
@@ -64,6 +77,7 @@ internal class StartupSequence(
     private val recheckRemoteWipe: suspend () -> AuthRejectionOutcome,
     private val checkForUpdate: suspend () -> Unit,
     private val restart: () -> Unit,
+    private val retryDeferredTeardowns: suspend () -> Unit = {},
 ) {
     /** Runs the sequence; [onReady] is called with the first state the app can act on. Returns the final state. */
     suspend fun run(onReady: (StartupState) -> Unit): StartupState {
@@ -71,6 +85,9 @@ internal class StartupSequence(
             prepareStorage()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: UnsupportedRegistryVersionException) {
+            onReady(StartupState.UnsupportedRegistry)
+            return StartupState.UnsupportedRegistry
         } catch (_: Exception) {
             onReady(StartupState.TeardownIncomplete)
             return StartupState.TeardownIncomplete
@@ -97,6 +114,7 @@ internal class StartupSequence(
             restart()
             return StartupState.Restarting
         }
+        quietly { retryDeferredTeardowns() }
         quietly { checkForUpdate() }
         return StartupState.Running
     }

@@ -9,4 +9,8 @@
     <!-- The start-up failed (the local calendar data could not be opened). -->
     <string name="start_failed_text">Die Kalenderdaten konnten nicht geöffnet werden.</string>
     <string name="start_failed_retry">Erneut versuchen</string>
+
+    <!-- The data of the accounts was written by a newer version of the app (downgrade); nothing is changed. -->
+    <string name="start_newer_version_title">App-Version zu alt</string>
+    <string name="start_newer_version_text">Die Kontodaten auf diesem Gerät stammen von einer neueren Version der App. Bitte installiere die aktuelle Version. Es wurde nichts gelöscht.</string>
 </resources>

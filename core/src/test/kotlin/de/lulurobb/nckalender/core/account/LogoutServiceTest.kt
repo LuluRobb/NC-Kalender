@@ -343,6 +343,39 @@ class LogoutServiceTest {
     }
 
     @Test
+    fun `KO-06 a marker that cannot be written fails the logout before anything is revoked or erased and says so`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.marker.markFailure = IllegalStateException("disk full")
+
+            val failure = assertFailsWith<TeardownIncompleteException> { h.logoutService.logout() }
+
+            assertTrue(failure.markerFailed)
+            assertEquals(0, h.appPassword.revokes, "no revoke before the marker is durable")
+            assertNotNull(h.credentials.stored)
+            assertNotNull(h.accounts.account())
+            assertFalse(h.marker.pending)
+
+            // The user may try again; with a working marker the logout goes through.
+            h.marker.markFailure = null
+            assertTrue(h.logoutService.logout().appPasswordRevoked)
+            assertNull(h.credentials.stored)
+        }
+    }
+
+    @Test
+    fun `a failing step after the marker is not a marker failure`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.wiper.failWith = IllegalStateException("disk problem")
+
+            val failure = assertFailsWith<TeardownIncompleteException> { h.logoutService.logout() }
+
+            assertFalse(failure.markerFailed)
+        }
+    }
+
+    @Test
     fun `B2 a failing step is reported, keeps the marker and the credentials, and the logout can be run again`() = runTest {
         harness().use { h ->
             h.existingAccount()

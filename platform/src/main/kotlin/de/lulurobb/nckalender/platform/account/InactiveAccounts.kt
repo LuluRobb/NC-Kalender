@@ -37,7 +37,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * Crash safety: it is the teardown of 16.9 (marker first, credentials and entry last, every step repeatable); a crash leaves an
  * entry with a pending teardown that the next start finishes. A teardown that could not finish all steps leaves the marker in
  * place for the next start as well; the result is still [AccountActionResult.DONE] (as with the active account, whose restart
- * finishes it), the entry is no longer listed. The revoke result is handled by `LogoutService` (`revokeFailedNoticePending`).
+ * finishes it), the entry is no longer listed. When the marker itself cannot be written nothing is erased and the result is
+ * [AccountActionResult.FAILED] (the entry is still listed). The revoke result is handled by `LogoutService` (`revokeFailedNoticePending`).
  * A call for a slot whose teardown is pending (a retry) is accepted.
  *
  * @param boundKey the slot of this process; it is refused here (`logoutAndRestart` handles it).
@@ -90,10 +91,13 @@ internal class InactiveAccounts(
             return withTemporaryDatabase(key) { service ->
                 try {
                     service.logout()
-                } catch (_: TeardownIncompleteException) {
-                    // The marker stays; the next start finishes it with the ports of the slot (16.9).
+                    AccountActionResult.DONE
+                } catch (e: TeardownIncompleteException) {
+                    // The marker stays; the next start finishes it with the ports of the slot (16.9). A marker that could not be
+                    // written ended the teardown before anything was erased: the account is still listed and ready, nothing
+                    // changed, the user may try again.
+                    if (e.markerFailed) AccountActionResult.FAILED else AccountActionResult.DONE
                 }
-                AccountActionResult.DONE
             }
         } catch (e: CancellationException) {
             throw e

@@ -42,8 +42,13 @@ class LegacyDataCleanupTest {
         override fun wipeFiles() = step("wiper")()
     }
 
+    /** What `markRevokeUncertain` answers ("the notice was set already"), and how often it ran. */
+    private var noticeAlreadySet = false
+    private var markCalls = 0
+
     private fun cleanup(
         creds: CredentialStore = credentials,
+        mark: () -> Boolean = { calls += "mark"; markCalls++; noticeAlreadySet },
     ) = LegacyDataCleanup(
         registry = registry,
         credentials = creds,
@@ -61,9 +66,13 @@ class LegacyDataCleanupTest {
         cancelNotifications = step("notifications"),
         resetFlags = step("flags"),
         sweepSlots = step("sweepSlots"),
+        markRevokeUncertain = mark,
     )
 
     private val allSteps = listOf("wiper", "pendingLogin", "syncState", "backfillMarker", "alarm", "work", "notifications", "flags", "sweepSlots")
+
+    /** The steps with the "mark the notice" step that runs right before the credentials are cleared, when there was an old password. */
+    private val allStepsWithMark = allSteps + "mark"
 
     @Test
     fun `KO-11 it is needed exactly while the registry is missing`() = runTest {
@@ -78,7 +87,7 @@ class LegacyDataCleanupTest {
     fun `KO-11 every step runs once, then the credentials are cleared and the empty registry is written`() = runTest {
         val result = cleanup().run()
 
-        assertEquals(allSteps, calls)
+        assertEquals(allStepsWithMark, calls)
         assertNull(credentials.load())
         assertNull(pendingLogin.load())
         assertEquals(AccountRegistryState(), registry.state.value)
@@ -137,7 +146,7 @@ class LegacyDataCleanupTest {
 
         val result = cleanup().run()
 
-        assertEquals(allSteps, calls)
+        assertEquals(allStepsWithMark, calls)
         assertEquals(AccountRegistryState(), registry.state.value)
         assertEquals(old, result.oldCredentials)
         assertNull(credentials.load())
@@ -179,7 +188,7 @@ class LegacyDataCleanupTest {
     }
 
     @Test
-    fun `credentials that cannot be read right now are not a failure, there is just no revoke`() = runTest {
+    fun `KO-11 credentials that cannot be read right now are not a failure, but the user is told, there is no revoke`() = runTest {
         val unavailable = object : CredentialStore by credentials {
             override fun load(): Credentials? = throw CredentialsUnavailableException()
         }
@@ -187,7 +196,59 @@ class LegacyDataCleanupTest {
         val result = cleanup(unavailable).run()
 
         assertNull(result.oldCredentials)
+        assertTrue(result.oldPasswordUnreadable)
+        assertEquals(1, markCalls, "the notice is set because the old app password is deleted unread")
         assertEquals(AccountRegistryState(), registry.state.value)
+    }
+
+    @Test
+    fun `KO-11 the notice is set after all other steps and just before the credentials are cleared, so a dying process still tells the user`() = runTest {
+        var credentialsAtMark: Credentials? = null
+        val result = cleanup(mark = { calls += "mark"; credentialsAtMark = credentials.load(); false }).run()
+
+        assertEquals(allStepsWithMark, calls)
+        assertEquals(old, credentialsAtMark, "the old credentials are still there when the notice is set")
+        assertNull(credentials.load())
+        assertSame(old, result.oldCredentials)
+        assertFalse(result.oldPasswordUnreadable)
+        assertFalse(result.noticeWasPending)
+    }
+
+    @Test
+    fun `KO-11 the result says whether the notice was set before, so a confirmed revoke does not take back an older notice`() = runTest {
+        noticeAlreadySet = true
+
+        val result = cleanup().run()
+
+        assertTrue(result.noticeWasPending)
+    }
+
+    @Test
+    fun `KO-11 a fresh install sets no notice`() = runTest {
+        cleanup(InMemoryCredentialStore(null)).run()
+
+        assertEquals(0, markCalls)
+    }
+
+    @Test
+    fun `KO-11 a failing step before the clear sets no notice, the repeated run sets it`() = runTest {
+        failing += "wiper"
+        assertFailsWith<IOException> { cleanup().run() }
+        assertEquals(0, markCalls)
+        assertEquals(old, credentials.load())
+
+        failing.clear()
+        cleanup().run()
+
+        assertEquals(1, markCalls)
+    }
+
+    @Test
+    fun `KO-11 a notice that cannot be set stops the cleanup before the credentials are cleared`() = runTest {
+        assertFailsWith<IOException> { cleanup(mark = { throw IOException("settings") }).run() }
+
+        assertEquals(old, credentials.load(), "the old password stays readable for the repeated run")
+        assertNull(registry.state.value)
     }
 
     @Test

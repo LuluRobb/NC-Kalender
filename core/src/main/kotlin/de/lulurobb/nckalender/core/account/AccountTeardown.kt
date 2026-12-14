@@ -21,8 +21,10 @@ enum class TeardownKind { LOGOUT, REMOTE_WIPE }
  * What a teardown run achieved. [complete] means every step succeeded and the marker is removed. Otherwise the marker
  * stays and [AccountTeardown.completePendingTeardown] finishes the work at the next start (or on a second call).
  * [failure] is the first exception of a step, for the caller to attach as a cause; its text is never shown (SE-02).
+ * [markerFailed] means the [TeardownMarker] could not be written and the run ended before it changed anything: nothing was
+ * stopped, revoked or erased, and no marker is pending.
  */
-class TeardownReport(val complete: Boolean, val failure: Throwable?) {
+class TeardownReport(val complete: Boolean, val failure: Throwable?, val markerFailed: Boolean = false) {
     override fun toString(): String = "TeardownReport(complete=$complete)"
 }
 
@@ -46,9 +48,12 @@ enum class PendingTeardownResult {
  * Order (crash consistent, every step idempotent, the whole teardown can be run again):
  *
  * 1. Persist the [TeardownMarker] of the account (the teardown entry in the account registry, which also makes another
- *    account active when this one was, KO-06). For a remote wipe then set `wipeNoticePending` in the device settings
+ *    account active when this one was, KO-06). If that fails the run ends at once with an incomplete report and changes
+ *    nothing else (no stop of the sync, no revoke, no erasing): a teardown without a durable marker could be left half
+ *    done by a crash. For a remote wipe then set `wipeNoticePending` in the device settings
  *    (KO-09); the start-up completion sets it again, so the notice is not lost when the app dies between the two
- *    writes. Both must be written durably.
+ *    writes. Both must be written durably. A slot that has no registry entry (an account that was never mirrored, 16.12)
+ *    has nothing the marker could protect: [TeardownMarker.mark] then does nothing without an error and the teardown goes on.
  * 2. Block the sync and, for a logout, stop a running run (inside a timeout); cancel the background work.
  *    A hook of the caller runs here (logout: the revoke of the app password).
  * 3. Cancel the alarm and the notifications.
@@ -60,7 +65,7 @@ enum class PendingTeardownResult {
  * 8. Delete the credentials, LAST, and only when everything before succeeded; then complete the marker (the account
  *    leaves the registry).
  *
- * A failing step does not stop the others (except 6 and 8, which need success before), but leaves the marker and the
+ * A failing step after the marker does not stop the others (except 6 and 8, which need success before), but leaves the marker and the
  * credentials, so that [completePendingTeardown] can finish the work. The whole run is shielded from cancellation of
  * the caller (also from the cancel of the very sync worker that calls it for a remote wipe) and runs on [ioDispatcher].
  * One teardown runs at a time.
@@ -176,8 +181,15 @@ class AccountTeardown(
             }
         }
 
-        // 1. marker (idempotent, also when finishing at the start), then for a remote wipe the notice
-        attempt(erasing = false) { marker.mark(kind) }
+        // 1. marker (idempotent, also when finishing at the start), then for a remote wipe the notice. Without a durable marker
+        // nothing may be erased: a crash in the middle would leave a half deleted account that nobody finishes. So a marker that
+        // cannot be written ends the run here, before any step that changes something (the account stays as it was, a remote
+        // wipe is asked again at the next start while the account is invalid).
+        try {
+            marker.mark(kind)
+        } catch (e: Exception) {
+            return TeardownReport(complete = false, failure = e, markerFailed = true)
+        }
         attempt(erasing = false) { noteWipe(kind) }
 
         // 2. stop background work, then the hook of the caller

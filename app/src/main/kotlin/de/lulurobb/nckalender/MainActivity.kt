@@ -220,6 +220,12 @@ internal fun StartupGate(nc: NcPlatform, app: NcApplication, appPlatform: AppPla
             retry = stringResource(R.string.start_failed_retry),
             onRetry = { app.startPlatform() },
         )
+        StartupScreen.UNSUPPORTED_VERSION -> StartProblemScreen(
+            title = stringResource(R.string.start_newer_version_title),
+            text = stringResource(R.string.start_newer_version_text),
+            retry = null,
+            onRetry = null,
+        )
         StartupScreen.LOADING, StartupScreen.NOTHING -> Box(Modifier.fillMaxSize().background(NcTheme.colors.bg))
     }
 }
@@ -228,10 +234,11 @@ internal fun StartupGate(nc: NcPlatform, app: NcApplication, appPlatform: AppPla
  * The start-up cannot go on (7.11): a logout or remote wipe stopped half way (its local data must be removed before
  * anything else runs), or the local calendar data could not be opened. [title] is optional, [text] says what happened;
  * the button runs [onRetry] (the start-up again, which finishes a pending teardown first). While it runs the button is
- * disabled; a failing attempt leaves the screen as it is.
+ * disabled; a failing attempt leaves the screen as it is. Without [retry] and [onRetry] there is no button (a newer data
+ * version on the device: only installing the current version helps).
  */
 @Composable
-private fun StartProblemScreen(title: String?, text: String, retry: String, onRetry: suspend () -> Unit) {
+private fun StartProblemScreen(title: String?, text: String, retry: String?, onRetry: (suspend () -> Unit)?) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val colors = NcTheme.colors
@@ -254,23 +261,25 @@ private fun StartProblemScreen(title: String?, text: String, retry: String, onRe
             color = if (title == null) colors.label else colors.label2,
             modifier = Modifier.padding(bottom = 24.dp),
         )
-        NcButton(
-            text = retry,
-            enabled = !busy,
-            onClick = {
-                busy = true
-                scope.launch {
-                    try {
-                        onRetry()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Still not possible: the screen stays and the button can be tapped again.
-                    } finally {
-                        busy = false
+        if (retry != null && onRetry != null) {
+            NcButton(
+                text = retry,
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            onRetry()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Still not possible: the screen stays and the button can be tapped again.
+                        } finally {
+                            busy = false
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }

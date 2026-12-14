@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.platform.startup
 
 import de.lulurobb.nckalender.core.account.AuthRejectionOutcome
 import de.lulurobb.nckalender.core.account.PendingTeardownResult
+import de.lulurobb.nckalender.platform.account.UnsupportedRegistryVersionException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -153,5 +154,38 @@ class StartupSequenceTest {
     @Test
     fun `cancellation passes through an optional step`() = runTest {
         assertFailsWith<CancellationException> { sequence(refresh = { throw CancellationException("stop") }).run { } }
+    }
+
+    @Test
+    fun `16-12 a registry of a newer version ends the start in its own state, before anything is cleaned up, swept or opened`() = runTest {
+        val ready = mutableListOf<StartupState>()
+
+        val end = sequence(prepare = { calls += "prepare"; throw UnsupportedRegistryVersionException() }).run { ready += it }
+
+        assertEquals(StartupState.UnsupportedRegistry, end)
+        assertEquals(listOf<StartupState>(StartupState.UnsupportedRegistry), ready)
+        assertEquals(listOf("prepare"), calls)
+    }
+
+    @Test
+    fun `the deferred teardowns are retried after the reminders and before the update check, and a failure is quiet`() = runTest {
+        val sequence = StartupSequence(
+            prepareStorage = {},
+            cleanUpUpdateCache = {},
+            completePendingTeardowns = { PendingTeardownResult.NONE_PENDING },
+            sweepOrphans = {},
+            openDatabase = {},
+            startMirror = {},
+            refreshReminders = { calls += "refresh" },
+            applySyncInterval = {},
+            recheckRemoteWipe = { AuthRejectionOutcome.NOT_INVALID },
+            checkForUpdate = { calls += "update" },
+            restart = {},
+            retryDeferredTeardowns = { calls += "retry"; throw java.io.IOException("locked") },
+        )
+
+        assertEquals(StartupState.Running, sequence.run { })
+
+        assertEquals(listOf("refresh", "retry", "update"), calls)
     }
 }

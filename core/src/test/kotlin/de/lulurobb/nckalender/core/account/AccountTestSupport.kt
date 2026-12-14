@@ -242,7 +242,11 @@ class RecordingCredentials(private val log: EventLog, initial: Credentials? = nu
         return stored
     }
 
+    /** Runs at the start of every save, e.g. to queue another coroutine that runs before the caller goes on. */
+    var onSave: () -> Unit = {}
+
     override fun save(credentials: Credentials) {
+        onSave()
         saveFailure?.let { throw it }
         saves += credentials
         stored = credentials

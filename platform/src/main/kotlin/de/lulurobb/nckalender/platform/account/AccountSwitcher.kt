@@ -4,7 +4,9 @@ import de.lulurobb.nckalender.core.account.AccountKey
 import de.lulurobb.nckalender.core.account.AccountRegistryRules
 import de.lulurobb.nckalender.core.account.AccountRegistryState
 import de.lulurobb.nckalender.core.account.AccountRegistryStore
+import de.lulurobb.nckalender.core.account.CredentialStore
 import de.lulurobb.nckalender.core.account.Credentials
+import de.lulurobb.nckalender.core.account.NoOpCredentialStore
 import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.account.SyncControl
 import de.lulurobb.nckalender.model.account.AccountActionResult
@@ -22,23 +24,35 @@ import java.time.Instant
  * [beginAdd] a new account (an empty slot) and [cancelAdd] (back to the account that was active). All three share one
  * sequence in the OLD process, in this order:
  *
+ * 0. [abortSetup]: the setup flow of this process is stopped for good first (`SetupFlow.abortForLeave`), so a login that is
+ *    being finished cannot store credentials or an account row in the slot while it is left, and its "setup done" steps
+ *    (unblock the sync, request a sync) never run after the leave began;
  * 1. set the "leaving" flag ([leaving]: from now on the slot refuses new database work, `SlotGuard`);
  * 2. [SyncControl.stopAndBlock] with [stopTimeout] (10 s), then [SyncControl.block] if that took too long or failed;
- * 3. cancel all background work, the alarm, the reminder notifications and the change notifications;
+ * 3. cancel all background work and the alarm;
  * 4. forget the time of the last update check (the new process checks again at its start);
  * 5. write the registry once ([AccountRegistryRules.switchTo], `beginAdd` or `cancelAdd`); a cancel of an add first revokes the
- *    candidate app password of the running login, best effort, 5 s;
- * 6. [restart] the process.
+ *    candidate app password of the running login (or, when that login was finished in the meantime, the password of the
+ *    credentials of the abandoned slot), best effort, 5 s;
+ * 6. remove the reminder notifications and the change notifications (only after the write, see below);
+ * 7. [restart] the process.
  *
  * Crash safety. Until the registry write (5) nothing durable changed except the cleared time of the last update check, so a
  * crash or kill anywhere before it leaves the registry as it was: the next start binds the old slot again and sets up alarms,
  * work and the sync interval (the locks and the flag lived in the process only). A failure of a step before the write is
- * undone: the flag is cleared, the sync is unblocked, the reminders are planned again, the sync interval is set again, the
- * time of the last update check is restored, and the result is [AccountActionResult.FAILED]. The write is all-or-nothing
- * ([AccountRegistryStore.update]); when it fails the same undo runs. After a successful write there is no way back: a crash
- * before or during the restart ends in the new state (the target slot, the empty add slot, or the previous account), which
- * is what the user asked for; the slot left behind by an add that was cancelled has no registry entry and the orphan sweep of
- * the next start deletes it. The revoke happens before the write, so a crash after it leaves the old state with a candidate
+ * undone: the flag is cleared, the setup flow is taken back ([resumeSetup]), the sync is unblocked, the reminders are planned
+ * again, the sync interval is set again, the time of the last update check is restored, and the result is
+ * [AccountActionResult.FAILED]. The notifications that are already shown are NOT removed before the write: an undo cannot bring
+ * them back, so they go only after it succeeded. The undo leaves the sync blocked and the reminders unplanned when the slot of
+ * this process has a pending teardown meanwhile (a remote wipe found by a sync run during the leave): it is being removed and
+ * must not come back to life. The write is all-or-nothing ([AccountRegistryStore.update]); when it fails the same undo runs.
+ * After a successful write there is no way back: a crash before or during the restart ends in the new state (the target slot, the empty add
+ * slot, or the previous account), which is what the user asked for; the slot left behind by an add that was cancelled has no
+ * registry entry and the orphan sweep of the next start deletes it. A failure of a step after the write (the removal of the
+ * notifications) never changes the result. Should the process die between the write and the removal of the notifications
+ * (a few milliseconds), the notifications of the old account stay until the user dismisses them: tapping one opens the app in
+ * the new account. This is accepted (16.15); a marker for "which slot posted the notifications" would cost a write at every
+ * start for that window. The revoke happens before the write, so a crash after it leaves the old state with a candidate
  * that was revoked already (the running login stays and the user can cancel again).
  *
  * The whole operation is shielded from cancellation of the caller: a half done leave would be worse than a finished one.
@@ -61,6 +75,9 @@ import java.time.Instant
  * @param rescheduleReminders plans the reminders and the alarm again (undo).
  * @param applySyncInterval sets the background sync interval again (undo); the caller decides whether an account exists.
  * @param pendingLogin the running login of the slot, source of the candidate app password of a cancelled add.
+ * @param credentials the credentials of the slot; read only by a cancelled add, for a login that was finished while the cancel began.
+ * @param abortSetup stops the setup flow before anything else is done (`SetupFlow.abortForLeave`); an exception ends the leave (undo).
+ * @param resumeSetup takes [abortSetup] back when the leave failed and this process stays in its slot (`SetupFlow.resumeAfterLeave`).
  * @param revokeCandidate revokes an app password on the server, true when the server confirmed.
  * @param onRevokeFailed called when a candidate app password could not be revoked (the user is told once, KO-06).
  * @param restart restarts the process ([de.lulurobb.nckalender.platform.system.ProcessRestart]); called once, after the write.
@@ -83,6 +100,9 @@ internal class AccountSwitcher(
     private val revokeCandidate: suspend (baseUrl: String, credentials: Credentials) -> Boolean,
     private val onRevokeFailed: () -> Unit,
     private val restart: () -> Unit,
+    private val credentials: CredentialStore = NoOpCredentialStore,
+    private val abortSetup: suspend () -> Unit = {},
+    private val resumeSetup: suspend () -> Unit = {},
     private val now: () -> Instant = { Instant.now() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val stopTimeout: Duration = Duration.ofSeconds(10),
@@ -158,12 +178,11 @@ internal class AccountSwitcher(
         var previousUpdateCheck: Long? = null
         var updateCheckRead = false
         try {
+            abortSetup()
             leaving(true)
             stopSync()
             cancelWork()
             cancelAlarm()
-            cancelReminderNotifications()
-            cancelChangeNotifications()
             previousUpdateCheck = readLastUpdateCheck()
             updateCheckRead = true
             writeLastUpdateCheck(null)
@@ -176,6 +195,9 @@ internal class AccountSwitcher(
             undo(previousUpdateCheck, updateCheckRead)
             return AccountActionResult.FAILED
         }
+        // The registry is written, there is no way back: now the notifications of the slot that was left go (best effort).
+        attempt { cancelReminderNotifications() }
+        attempt { cancelChangeNotifications() }
         try {
             restart()
         } catch (_: Exception) {
@@ -196,10 +218,16 @@ internal class AccountSwitcher(
 
     /** Takes back everything that was done before the registry write. Every step is tried; none stops the others. */
     private suspend fun undo(previousUpdateCheck: Long?, updateCheckRead: Boolean) {
+        // A teardown of this slot began meanwhile (a remote wipe found by a sync run): it is being removed, so the sync stays
+        // blocked, the reminders stay unplanned and the setup flow stays stopped. Read before anything else is touched.
+        val removed = registry.state.value?.accounts?.any { it.key == boundKey && it.teardown != null } == true
         attempt { leaving(false) }
-        attempt { syncControl.unblock() }
-        attempt { rescheduleReminders() }
-        attempt { applySyncInterval() }
+        if (!removed) {
+            attempt { syncControl.unblock() }
+            attempt { rescheduleReminders() }
+            attempt { applySyncInterval() }
+            attempt { resumeSetup() }
+        }
         if (updateCheckRead) attempt { writeLastUpdateCheck(previousUpdateCheck) }
     }
 
@@ -211,17 +239,35 @@ internal class AccountSwitcher(
         }
     }
 
-    /** Revokes the candidate of the running login, when there is one; a failure sets the notice and never stops the cancel. */
+    /**
+     * Revokes the app password of the abandoned add, when there is one: the candidate of the running login, or, when that login
+     * was finished in the meantime (the candidate became the credentials of the slot), those credentials. A failure sets the
+     * notice and never stops the cancel.
+     */
     private suspend fun revokeCandidateOfPendingLogin() {
         val login = try {
             pendingLogin.load()
         } catch (_: Exception) {
             // Not readable right now: the abandoned slot is deleted at the next start; the device entry may remain.
             return
-        } ?: return
-        val candidate = login.candidate ?: return
+        }
+        val candidate = login?.candidate
+        val baseUrl: String
+        val password: Credentials
+        if (login != null && candidate != null) {
+            baseUrl = login.baseUrl
+            password = candidate
+        } else {
+            val live = try {
+                credentials.load()
+            } catch (_: Exception) {
+                null
+            } ?: return
+            baseUrl = live.server
+            password = live
+        }
         val revoked = try {
-            withTimeoutOrNull(revokeTimeout.toMillis()) { revokeCandidate(login.baseUrl, candidate) } ?: false
+            withTimeoutOrNull(revokeTimeout.toMillis()) { revokeCandidate(baseUrl, password) } ?: false
         } catch (_: Exception) {
             false
         }

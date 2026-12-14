@@ -317,4 +317,24 @@ class InactiveAccountsTest {
         assertFalse(slot2.db.exists())
         assertIntact(slot1)
     }
+
+    @Test
+    fun `KO-06 a marker that cannot be written gives FAILED, nothing is revoked or erased and the entry stays listed`() = runTest {
+        setUp()
+        registry.writeFailure = IOException("disk full")
+
+        assertEquals(AccountActionResult.FAILED, inactiveAccounts().logout(inactive))
+
+        assertIntact(slot1)
+        assertIntact(slot2)
+        assertTrue(revoked.isEmpty(), "no revoke before the marker is durable")
+        assertEquals(listOf(1, 2), registry.state.value!!.accounts.map { it.key })
+        assertNull(registry.state.value!!.accounts.single { it.key == 2 }.teardown)
+        assertFalse(lock.isLocked)
+
+        registry.writeFailure = null
+        assertEquals(AccountActionResult.DONE, inactiveAccounts().logout(inactive))
+        assertEquals(listOf(1), registry.state.value!!.accounts.map { it.key })
+        assertFalse(slot2.db.exists())
+    }
 }

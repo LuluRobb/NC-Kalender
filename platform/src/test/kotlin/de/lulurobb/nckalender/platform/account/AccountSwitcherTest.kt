@@ -1,9 +1,12 @@
 package de.lulurobb.nckalender.platform.account
 
+import de.lulurobb.nckalender.core.account.AccountRegistryRules
 import de.lulurobb.nckalender.core.account.AccountRegistryState
+import de.lulurobb.nckalender.core.account.CredentialStore
 import de.lulurobb.nckalender.core.account.Credentials
 import de.lulurobb.nckalender.core.account.CredentialsUnavailableException
 import de.lulurobb.nckalender.core.account.InMemoryAccountRegistryStore
+import de.lulurobb.nckalender.core.account.InMemoryCredentialStore
 import de.lulurobb.nckalender.core.account.InMemoryPendingLoginStore
 import de.lulurobb.nckalender.core.account.PendingLogin
 import de.lulurobb.nckalender.core.account.PendingLoginStore
@@ -48,6 +51,15 @@ class AccountSwitcherTest {
     private var stopFailure: Exception? = null
     private var blockFailure: Exception? = null
 
+    /** Runs inside the stop of the sync, e.g. to let a remote wipe of the slot happen during the leave. */
+    private var onStop: suspend () -> Unit = {}
+
+    /** The active key of the registry at the moment the reminder notifications were removed. */
+    private var activeKeyAtCancel: Int? = null
+
+    /** The credentials of the slot of this process (read by a cancelled add only). */
+    private var slotCredentials: CredentialStore = InMemoryCredentialStore()
+
     private fun entry(key: Int, teardown: TeardownKind? = null, lastActive: Long = 1_000L * key) =
         RegisteredAccount(key, "https://cloud.example.org", "user$key", "user$key", null, false, Instant.ofEpochMilli(lastActive), teardown)
 
@@ -57,6 +69,7 @@ class AccountSwitcherTest {
     private val control = object : SyncControl {
         override suspend fun stopAndBlock() {
             events += "stopAndBlock"
+            onStop()
             stopDelay?.await()
             stopFailure?.let { throw it }
         }
@@ -86,7 +99,7 @@ class AccountSwitcherTest {
         syncControl = control,
         cancelWork = { step("cancelWork") },
         cancelAlarm = { step("cancelAlarm") },
-        cancelReminderNotifications = { step("cancelReminders") },
+        cancelReminderNotifications = { activeKeyAtCancel = registry.state.value?.activeKey; step("cancelReminders") },
         cancelChangeNotifications = { step("cancelChanges") },
         readLastUpdateCheck = { updateCheck },
         writeLastUpdateCheck = { value ->
@@ -108,13 +121,16 @@ class AccountSwitcherTest {
             restarts++
             restartFailure?.let { throw it }
         },
+        credentials = slotCredentials,
+        abortSetup = { step("abortSetup") },
+        resumeSetup = { events += "resumeSetup" },
         now = { now },
         ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         stopTimeout = Duration.ofSeconds(10),
         revokeTimeout = Duration.ofSeconds(5),
     )
 
-    private val undoEvents = listOf("leaving=false", "unblock", "reschedule", "interval")
+    private val undoEvents = listOf("leaving=false", "unblock", "reschedule", "interval", "resumeSetup")
 
     // ---- switch (16.6) ----
 
@@ -125,8 +141,8 @@ class AccountSwitcherTest {
         assertEquals(AccountActionResult.RESTARTING, result)
         assertEquals(
             listOf(
-                "leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm", "cancelReminders", "cancelChanges",
-                "updateCheck=null", "restart:active=2",
+                "abortSetup", "leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm",
+                "updateCheck=null", "cancelReminders", "cancelChanges", "restart:active=2",
             ),
             events,
         )
@@ -154,7 +170,7 @@ class AccountSwitcherTest {
 
     @Test
     fun `KO-07 a failure of any step before the registry write is undone, nothing restarts and the registry is unchanged`() {
-        for (failingStep in listOf("cancelWork", "cancelAlarm", "cancelReminders", "cancelChanges", "writeUpdateCheck")) {
+        for (failingStep in listOf("abortSetup", "cancelWork", "cancelAlarm", "writeUpdateCheck")) {
             events.clear()
             failing = failingStep
             registry = InMemoryAccountRegistryStore(AccountRegistryState(listOf(entry(1), entry(2)), activeKey = 1, nextKey = 3))
@@ -204,7 +220,7 @@ class AccountSwitcherTest {
         val result = switcher().switchTo(2)
 
         assertEquals(AccountActionResult.RESTARTING, result)
-        assertEquals(listOf("leaving=true", "stopAndBlock", "block"), events.take(3))
+        assertEquals(listOf("leaving=true", "stopAndBlock", "block"), events.drop(1).take(3))
         assertEquals(1, restarts)
     }
 
@@ -213,7 +229,7 @@ class AccountSwitcherTest {
         stopFailure = IOException("stop failed")
 
         assertEquals(AccountActionResult.RESTARTING, switcher().switchTo(2))
-        assertEquals(listOf("leaving=true", "stopAndBlock", "block"), events.take(3))
+        assertEquals(listOf("leaving=true", "stopAndBlock", "block"), events.drop(1).take(3))
 
         events.clear()
         restarts = 0
@@ -263,7 +279,7 @@ class AccountSwitcherTest {
         val s = switcher()
         val job = launch { s.switchTo(2) }
         runCurrent()
-        assertEquals(listOf("leaving=true", "stopAndBlock"), events)
+        assertEquals(listOf("abortSetup", "leaving=true", "stopAndBlock"), events)
 
         job.cancel()
         stopDelay!!.complete(Unit)
@@ -298,7 +314,7 @@ class AccountSwitcherTest {
         assertEquals("restart:active=3", events.last())
         assertEquals(1, restarts)
         assertEquals(
-            listOf("leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm", "cancelReminders", "cancelChanges", "updateCheck=null"),
+            listOf("abortSetup", "leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm", "updateCheck=null", "cancelReminders", "cancelChanges"),
             events.dropLast(1),
         )
     }
@@ -345,8 +361,8 @@ class AccountSwitcherTest {
         assertEquals(AccountActionResult.RESTARTING, result)
         assertEquals(
             listOf(
-                "leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm", "cancelReminders", "cancelChanges",
-                "updateCheck=null", "revoke", "restart:active=2",
+                "abortSetup", "leaving=true", "stopAndBlock", "cancelWork", "cancelAlarm",
+                "updateCheck=null", "revoke", "cancelReminders", "cancelChanges", "restart:active=2",
             ),
             events,
         )
@@ -422,5 +438,180 @@ class AccountSwitcherTest {
         assertEquals(2, registry.state.value!!.returnToKey)
         assertFalse(leavingFlag)
         assertFalse(lock.isLocked)
+    }
+
+    // ---- the setup flow is stopped first (16.6) ----
+
+    @Test
+    fun `KO-08 the setup flow is stopped first by switch, add and cancel, before any revoke and before the registry write`() = runTest {
+        // Switch.
+        assertEquals(AccountActionResult.RESTARTING, switcher().switchTo(2))
+        assertEquals("abortSetup", events.first())
+        assertFalse("resumeSetup" in events)
+
+        // Begin add.
+        events.clear()
+        lock.unlock()
+        registry = InMemoryAccountRegistryStore(AccountRegistryState(listOf(entry(1), entry(2)), activeKey = 1, nextKey = 3))
+        assertEquals(AccountActionResult.RESTARTING, switcher().beginAdd())
+        assertEquals("abortSetup", events.first())
+
+        // Cancel add: the stop comes before the revoke of the candidate.
+        events.clear()
+        lock.unlock()
+        addMode()
+        pendingWithCandidate()
+        assertEquals(AccountActionResult.RESTARTING, switcher(boundKey = 3).cancelAdd())
+        assertEquals("abortSetup", events.first())
+        assertTrue(events.indexOf("abortSetup") < events.indexOf("revoke"))
+        assertTrue(events.indexOf("abortSetup") < events.indexOf("leaving=true"))
+    }
+
+    @Test
+    fun `KO-08 a setup flow that cannot be stopped ends the leave before anything else is touched, and nothing is revoked`() = runTest {
+        addMode()
+        pendingWithCandidate()
+        failing = "abortSetup"
+
+        assertEquals(AccountActionResult.FAILED, switcher(boundKey = 3).cancelAdd())
+
+        assertFalse("revoke" in events)
+        assertFalse("leaving=true" in events)
+        assertFalse("cancelWork" in events)
+        assertEquals(listOf("abortSetup", "leaving=false", "unblock", "reschedule", "interval", "resumeSetup"), events.filter { it in undoEvents || it == "abortSetup" })
+        assertEquals(3, registry.state.value!!.activeKey)
+        assertEquals(0, restarts)
+        assertFalse(lock.isLocked)
+    }
+
+    @Test
+    fun `KO-08 a failed leave takes the setup flow back`() = runTest {
+        registry.writeFailure = IOException("disk full")
+
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+
+        assertEquals(listOf("abortSetup"), events.filter { it == "abortSetup" })
+        assertEquals("resumeSetup", events.last { it in undoEvents })
+    }
+
+    @Test
+    fun `KO-08 cancel add while a login was finished in the meantime revokes the credentials of the abandoned slot`() = runTest {
+        addMode()
+        // The promotion finished before the leave: no running login any more, the candidate is the credentials of the slot.
+        slotCredentials = InMemoryCredentialStore(Credentials("https://cloud.example.org", "ben", "live-password"))
+
+        assertEquals(AccountActionResult.RESTARTING, switcher(boundKey = 3).cancelAdd())
+
+        assertEquals(1, events.count { it == "revoke" })
+        assertTrue(events.indexOf("abortSetup") < events.indexOf("revoke"))
+        assertEquals(2, registry.state.value!!.activeKey)
+        assertEquals(0, noticeSet)
+    }
+
+    @Test
+    fun `KO-08 a running login wins over the credentials of the slot, only one app password is revoked`() = runTest {
+        addMode()
+        pendingWithCandidate()
+        slotCredentials = InMemoryCredentialStore(Credentials("https://cloud.example.org", "ben", "other"))
+
+        assertEquals(AccountActionResult.RESTARTING, switcher(boundKey = 3).cancelAdd())
+
+        assertEquals(1, events.count { it == "revoke" })
+    }
+
+    @Test
+    fun `KO-08 credentials that cannot be read at the cancel are not revoked and do not stop it`() = runTest {
+        addMode()
+        slotCredentials = object : CredentialStore {
+            override fun load(): Credentials? = throw CredentialsUnavailableException()
+            override fun save(credentials: Credentials) = Unit
+            override fun clear() = Unit
+        }
+
+        assertEquals(AccountActionResult.RESTARTING, switcher(boundKey = 3).cancelAdd())
+
+        assertFalse("revoke" in events)
+        assertEquals(2, registry.state.value!!.activeKey)
+    }
+
+    // ---- notifications go after the write (undo cannot bring them back) ----
+
+    @Test
+    fun `KO-07 the reminder and change notifications are removed after the registry write, before the restart`() = runTest {
+        assertEquals(AccountActionResult.RESTARTING, switcher().switchTo(2))
+
+        assertEquals(2, activeKeyAtCancel, "the registry was written when the notifications were removed")
+        assertTrue(events.indexOf("cancelAlarm") < events.indexOf("cancelReminders"))
+        assertTrue(events.indexOf("cancelChanges") < events.indexOf("restart:active=2"))
+        assertTrue(events.indexOf("updateCheck=null") < events.indexOf("cancelReminders"))
+    }
+
+    @Test
+    fun `KO-07 a failed leave does not remove any notification, so nothing is lost that the undo cannot bring back`() = runTest {
+        registry.writeFailure = IOException("disk full")
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+        assertFalse("cancelReminders" in events)
+        assertFalse("cancelChanges" in events)
+
+        events.clear()
+        registry.writeFailure = null
+        failing = "cancelAlarm"
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+        assertFalse("cancelReminders" in events)
+        assertFalse("cancelChanges" in events)
+    }
+
+    @Test
+    fun `KO-07 a failing removal of the notifications after the write changes nothing, the other one and the restart still run`() = runTest {
+        failing = "cancelReminders"
+
+        assertEquals(AccountActionResult.RESTARTING, switcher().switchTo(2))
+
+        assertEquals(1, restarts)
+        assertEquals(2, registry.state.value!!.activeKey)
+        assertTrue("cancelChanges" in events)
+        assertTrue(lock.isLocked)
+    }
+
+    // ---- a remote wipe of the slot during the leave (16.6, 16.9) ----
+
+    @Test
+    fun `KO-07 a switch that fails while the slot is being wiped does not unblock the sync or plan reminders again`() = runTest {
+        // The sync run that found the remote wipe marked the slot meanwhile: it is not active any more and has a teardown.
+        onStop = {
+            registry.update { AccountRegistryRules.markTeardown(it, 1, TeardownKind.REMOTE_WIPE, now) }
+        }
+
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+
+        assertEquals(0, restarts)
+        assertFalse("unblock" in events)
+        assertFalse("reschedule" in events)
+        assertFalse("interval" in events)
+        assertFalse("resumeSetup" in events)
+        assertTrue("leaving=false" in events, "the flag is cleared, the slot guard refuses the slot by the teardown")
+        assertEquals(1_234L, updateCheck)
+        assertFalse(lock.isLocked)
+        assertEquals(TeardownKind.REMOTE_WIPE, registry.state.value!!.accounts.single { it.key == 1 }.teardown)
+    }
+
+    @Test
+    fun `a failed leave of a slot without a teardown unblocks and plans again as before`() = runTest {
+        registry.writeFailure = IOException("disk full")
+
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+
+        assertEquals(listOf("leaving=false", "unblock", "reschedule", "interval", "resumeSetup"), events.filter { it in undoEvents })
+    }
+
+    @Test
+    fun `the teardown of another slot during the leave does not keep this slot blocked`() = runTest {
+        // The target is logged out meanwhile: the switch finds nothing to write and fails.
+        onStop = { registry.update { AccountRegistryRules.markTeardown(it, 2, TeardownKind.LOGOUT, now) } }
+
+        assertEquals(AccountActionResult.FAILED, switcher().switchTo(2))
+
+        // Slot 1 (this process) has no teardown: it comes back to life.
+        assertEquals(listOf("leaving=false", "unblock", "reschedule", "interval", "resumeSetup"), events.filter { it in undoEvents })
     }
 }

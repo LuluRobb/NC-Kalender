@@ -231,21 +231,94 @@ class AccountTeardownTest {
     }
 
     @Test
-    fun `a marker that cannot be written does not stop the teardown and a failing completion keeps the marker`() = runTest {
+    fun `a failing completion keeps the marker and the next start finishes it`() = runTest {
         harness().use { h ->
             h.existingAccount()
-            h.marker.markFailure = boom
             h.marker.completeFailure = boom
             val report = h.teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true)
             assertFalse(report.complete)
             assertNull(h.credentials.stored, "the steps before the marker completion ran")
-            assertEquals(0, h.marker.markCount)
+            assertTrue(h.marker.pending)
 
-            h.marker.markFailure = null
             h.marker.completeFailure = null
-            h.marker.kind = TeardownKind.LOGOUT
             assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
             assertNull(h.marker.kind)
+        }
+    }
+
+    @Test
+    fun `KO-06 a marker that cannot be written ends the teardown before any destructive step, for a logout and a remote wipe`() = runTest {
+        for (kind in TeardownKind.entries) {
+            harness().use { h ->
+                h.existingAccount()
+                h.prepare()
+                h.marker.markFailure = boom
+
+                val report = h.teardown.run(kind, awaitSyncRun = true, wipeCredentials = h.credentials.stored) { h.log.add("hook") }
+
+                assertFalse(report.complete, kind.name)
+                assertEquals(boom, report.failure, kind.name)
+                assertTrue(report.markerFailed, kind.name)
+                assertEquals(emptyList(), h.log.events, "nothing ran, not even the stop of the sync or the revoke hook: $kind")
+                assertNotNull(h.credentials.stored, kind.name)
+                assertNotNull(h.pendingLogins.load(), kind.name)
+                assertNotNull(h.accounts.account(), kind.name)
+                assertFalse(h.teardown.databaseClosed, "the database stays usable: $kind")
+                assertFalse(h.settingsStore.settings.value.wipeNoticePending, "no wipe notice without a marker: $kind")
+                assertEquals(0, h.scheduler.cancelAllCount, kind.name)
+
+                // The next try with a working marker does the whole teardown.
+                h.marker.markFailure = null
+                assertTrue(h.teardown.run(kind, awaitSyncRun = true, wipeCredentials = h.credentials.stored).complete, kind.name)
+                assertNull(h.credentials.stored, kind.name)
+            }
+        }
+    }
+
+    @Test
+    fun `a marker that cannot be written also stops the completion at the start before anything is erased`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.marker.kind = TeardownKind.LOGOUT
+            h.marker.markFailure = boom
+
+            assertEquals(PendingTeardownResult.STILL_INCOMPLETE, h.restartedTeardown().completePendingTeardown())
+
+            assertNotNull(h.credentials.stored)
+            assertEquals(emptyList(), h.log.events)
+            assertTrue(h.marker.pending)
+        }
+    }
+
+    @Test
+    fun `16-12 a slot without a registry entry has nothing to protect, the teardown goes on without a marker`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            // The account row was never mirrored into the registry: mark and complete find no entry and change nothing.
+            val store = registryOf(2, active = 2)
+            val before = store.state.value
+
+            val report = h.teardownFor(RegistryTeardownMarker(store, 1)).run(TeardownKind.LOGOUT, awaitSyncRun = true)
+
+            assertTrue(report.complete)
+            assertNull(h.credentials.stored)
+            assertEquals(before, store.state.value)
+        }
+    }
+
+    @Test
+    fun `a registry that cannot be written is a marker failure and ends the teardown without erasing`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            val store = registryOf(1, 2, active = 1)
+            store.writeFailure = java.io.IOException("disk full")
+
+            val report = h.teardownFor(RegistryTeardownMarker(store, 1)).run(TeardownKind.LOGOUT, awaitSyncRun = true)
+
+            assertFalse(report.complete)
+            assertNotNull(h.credentials.stored)
+            assertEquals(emptyList(), h.log.events)
+            assertEquals(1, store.state.value!!.activeKey)
         }
     }
 

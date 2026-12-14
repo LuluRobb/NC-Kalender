@@ -1,7 +1,9 @@
 package de.lulurobb.nckalender.platform.account
 
+import de.lulurobb.nckalender.core.account.AccountRegistryRules
 import de.lulurobb.nckalender.core.account.AccountRegistryState
 import de.lulurobb.nckalender.core.account.AccountRemote
+import de.lulurobb.nckalender.core.account.AuthRejectionOutcome
 import de.lulurobb.nckalender.core.account.AccountTeardown
 import de.lulurobb.nckalender.core.account.Credentials
 import de.lulurobb.nckalender.core.account.InMemoryAccountRegistryStore
@@ -20,6 +22,8 @@ import de.lulurobb.nckalender.core.settings.SettingsService
 import de.lulurobb.nckalender.core.sync.NoOpSyncScheduler
 import de.lulurobb.nckalender.platform.FakeKeyValueStore
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
+import de.lulurobb.nckalender.platform.startup.StartupSequence
+import de.lulurobb.nckalender.platform.startup.StartupState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -174,23 +178,120 @@ class SlotHousekeepingTest {
     }
 
     @Test
-    fun `KO-06 a teardown that fails stays pending, the others are still finished and a second call completes it`() = runTest {
+    fun `KO-06 a teardown of another slot that fails stays pending without blocking, the others are still finished and a second call completes it`() = runTest {
         state(entry(1, TeardownKind.LOGOUT), entry(2, TeardownKind.LOGOUT), entry(3), active = 3)
         slot(1).wipeFailure = IOException("locked")
+        val housekeeping = housekeeping(3)
 
-        val first = housekeeping(3).completePendingTeardowns()
+        val first = housekeeping.completePendingTeardowns()
 
-        assertEquals(PendingTeardownResult.STILL_INCOMPLETE, first)
+        assertEquals(PendingTeardownResult.COMPLETED, first, "only a stuck teardown of the bound slot blocks the start")
+        assertEquals(setOf(1), housekeeping.deferredKeys)
         assertEquals(listOf(1, 3), registry.state.value!!.accounts.map { it.key })
         assertEquals(TeardownKind.LOGOUT, registry.state.value!!.accounts.first { it.key == 1 }.teardown)
         assertEquals(1, notificationsCancelled)
 
         slot(1).wipeFailure = null
-        val second = housekeeping(3).completePendingTeardowns()
+        val second = housekeeping.completePendingTeardowns()
 
         assertEquals(PendingTeardownResult.COMPLETED, second)
+        assertTrue(housekeeping.deferredKeys.isEmpty())
         assertEquals(listOf(3), registry.state.value!!.accounts.map { it.key })
         assertEquals(2, slot(1).wipes)
+    }
+
+    @Test
+    fun `KO-06 a stuck teardown of the bound slot still blocks the start`() = runTest {
+        // The bound slot 2 has a pending teardown (a registry written by hand, or a crash in the middle of a switch).
+        state(entry(1), entry(2, TeardownKind.LOGOUT), active = 2)
+        slot(2).wipeFailure = IOException("locked")
+
+        assertEquals(PendingTeardownResult.STILL_INCOMPLETE, housekeeping(boundKey = 2).completePendingTeardowns())
+        assertEquals(PendingTeardownResult.STILL_INCOMPLETE, housekeeping(boundKey = 2).completePendingTeardowns())
+        assertEquals(listOf(1, 2), registry.state.value!!.accounts.map { it.key })
+
+        slot(2).wipeFailure = null
+        assertEquals(PendingTeardownResult.COMPLETED, housekeeping(boundKey = 2).completePendingTeardowns())
+    }
+
+    @Test
+    fun `a stuck teardown of another slot is hidden from the account list and its entry stays`() = runTest {
+        state(entry(1), entry(2, TeardownKind.LOGOUT), active = 1)
+        slot(2).wipeFailure = IOException("locked")
+
+        housekeeping(1).completePendingTeardowns()
+
+        val state = registry.state.value!!
+        assertEquals(listOf(1), AccountRegistryRules.listItems(state, boundKey = 1).map { it.key })
+        assertEquals(TeardownKind.LOGOUT, state.accounts.single { it.key == 2 }.teardown)
+        assertEquals(1, state.activeKey)
+    }
+
+    @Test
+    fun `the deferred teardowns are retried once in the background without removing notifications`() = runTest {
+        state(entry(1, TeardownKind.LOGOUT), entry(2, TeardownKind.LOGOUT), entry(3), active = 3)
+        slot(1).wipeFailure = IOException("locked")
+        slot(2).wipeFailure = IOException("locked")
+        val housekeeping = housekeeping(3)
+        housekeeping.completePendingTeardowns()
+        assertEquals(setOf(1, 2), housekeeping.deferredKeys)
+
+        slot(1).wipeFailure = null
+        housekeeping.retryDeferredTeardowns()
+
+        assertEquals(setOf(2), housekeeping.deferredKeys)
+        assertEquals(listOf(2, 3), registry.state.value!!.accounts.map { it.key })
+        assertEquals(0, notificationsCancelled, "no notification of the running app is removed by the retry")
+        assertEquals(2, slot(1).wipes)
+        assertEquals(2, slot(2).wipes)
+    }
+
+    @Test
+    fun `a retry with nothing deferred does nothing`() = runTest {
+        state(entry(1), active = 1)
+        val housekeeping = housekeeping(1)
+
+        housekeeping.retryDeferredTeardowns()
+
+        assertTrue(slots.isEmpty())
+    }
+
+    @Test
+    fun `the start goes on with a stuck teardown of another slot and ends at the incomplete screen for the bound slot`() = runTest {
+        val calls = mutableListOf<String>()
+        fun sequence(housekeeping: SlotHousekeeping) = StartupSequence(
+            prepareStorage = {},
+            cleanUpUpdateCache = {},
+            completePendingTeardowns = { housekeeping.completePendingTeardowns() },
+            sweepOrphans = { calls += "sweep" },
+            openDatabase = { calls += "open" },
+            startMirror = {},
+            refreshReminders = {},
+            applySyncInterval = {},
+            recheckRemoteWipe = { AuthRejectionOutcome.NOT_INVALID },
+            checkForUpdate = { calls += "update" },
+            restart = {},
+            retryDeferredTeardowns = { housekeeping.retryDeferredTeardowns(); calls += "retry" },
+        )
+        state(entry(1), entry(2, TeardownKind.LOGOUT), active = 1)
+        slot(2).wipeFailure = IOException("locked")
+
+        assertEquals(StartupState.Running, sequence(housekeeping(boundKey = 1)).run { })
+        assertEquals(listOf("sweep", "open", "retry", "update"), calls)
+        assertEquals(listOf(1, 2), registry.state.value!!.accounts.map { it.key }, "retried at the next start")
+
+        // The next start: the failure is gone, the entry is removed.
+        calls.clear()
+        slot(2).wipeFailure = null
+        assertEquals(StartupState.Running, sequence(housekeeping(boundKey = 1)).run { })
+        assertEquals(listOf(1), registry.state.value!!.accounts.map { it.key })
+
+        // The same stuck teardown in the bound slot ends the start before the database is opened.
+        calls.clear()
+        state(entry(1, TeardownKind.LOGOUT), entry(2), active = 1)
+        slot(1).wipeFailure = IOException("locked")
+        assertEquals(StartupState.TeardownIncomplete, sequence(housekeeping(boundKey = 1)).run { })
+        assertTrue(calls.isEmpty())
     }
 
     @Test
@@ -224,7 +325,15 @@ class SlotHousekeepingTest {
             teardownOf = { throw IllegalStateException("keystore") }, erase = {}, cancelNotifications = {},
         )
 
-        assertEquals(PendingTeardownResult.STILL_INCOMPLETE, failing.completePendingTeardowns())
+        // Another slot: deferred, no block. The bound slot: blocks.
+        assertEquals(PendingTeardownResult.NONE_PENDING, failing.completePendingTeardowns())
+        assertEquals(setOf(1), failing.deferredKeys)
+        state(entry(1), entry(2, TeardownKind.LOGOUT), active = 3, next = 4)
+        val boundFailing = SlotHousekeeping(
+            registry, 2, inventory,
+            teardownOf = { throw IllegalStateException("keystore") }, erase = {}, cancelNotifications = {},
+        )
+        assertEquals(PendingTeardownResult.STILL_INCOMPLETE, boundFailing.completePendingTeardowns())
     }
 
     // ---- orphan sweep (16.10) ----

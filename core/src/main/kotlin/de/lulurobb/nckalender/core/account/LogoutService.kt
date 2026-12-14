@@ -30,8 +30,12 @@ data class PendingChanges(val waiting: Int, val rejected: Int, val conflicts: In
  */
 data class LogoutResult(val appPasswordRevoked: Boolean)
 
-/** A logout or wipe removed what it could, but a step failed. The marker stays; the rest is finished at the next start. The text carries no content (SE-02). */
-class TeardownIncompleteException(cause: Throwable?) : IllegalStateException("The account teardown is incomplete", cause)
+/**
+ * A logout or wipe removed what it could, but a step failed. The marker stays; the rest is finished at the next start. The text
+ * carries no content (SE-02). [markerFailed]: the marker itself could not be written and nothing was changed at all (the account
+ * is as it was, there is nothing to finish at the next start).
+ */
+class TeardownIncompleteException(cause: Throwable?, val markerFailed: Boolean = false) : IllegalStateException("The account teardown is incomplete", cause)
 
 /**
  * Logout (KO-06, 7.11): warns with the number of changes that were not uploaded, then removes the account and all local
@@ -96,7 +100,7 @@ class LogoutService(
                     revoked = revoke(account?.serverUrl, creds)
                     if (!revoked && (account != null || creds != null)) settings.setRevokeFailedNoticePending(true)
                 }
-                if (!report.complete) throw TeardownIncompleteException(report.failure)
+                if (!report.complete) throw TeardownIncompleteException(report.failure, report.markerFailed)
                 LogoutResult(revoked).also { finished = it }
             }
         }

@@ -73,6 +73,7 @@ import de.lulurobb.nckalender.platform.account.PrefsAccountRegistryStore
 import de.lulurobb.nckalender.platform.account.RegistryMirror
 import de.lulurobb.nckalender.platform.account.SlotGuard
 import de.lulurobb.nckalender.platform.account.SlotHousekeeping
+import de.lulurobb.nckalender.platform.account.UnsupportedRegistryVersionException
 import de.lulurobb.nckalender.platform.account.SlotNames
 import de.lulurobb.nckalender.platform.account.SlotPorts
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
@@ -170,7 +171,10 @@ import android.os.SystemClock
  * 2. `SlotHousekeeping.completePendingTeardowns()`: the pending logouts and wipes of all accounts, each with the ports of its
  *    own slot, before the database is opened. `STILL_INCOMPLETE`: [startupState] becomes `TeardownIncomplete`, nothing else
  *    runs and the database stays closed; the app shows "try again" and calls [retryTeardown], which runs the sequence again
- *    from step 0. Then `SlotHousekeeping.sweepOrphans()` quietly deletes slot data that belongs to nobody.
+ *    from step 0. Only the teardown of the slot of this process blocks the start; one that is stuck in another slot (hidden from
+ *    the list) is retried in the background by `retryDeferredTeardowns` and at every start. Then
+ *    `SlotHousekeeping.sweepOrphans()` quietly deletes slot data that belongs to nobody. (Step 0 refuses a registry of a NEWER
+ *    version: [startupState] becomes `UnsupportedRegistry`, nothing is deleted or written, 16.12.)
  * 3. Open the database (on an IO thread) and start the `RegistryMirror`; [startupState] becomes `Running`: the services may
  *    be used now.
  * 4. `reminderService.refreshAndSchedule()`, `settingsService.applySyncInterval()`, and `accountService.recheckRemoteWipe()`
@@ -214,7 +218,9 @@ class NcPlatform private constructor(
     // ---- account registry and the bound slot (16.3, 16.5) ----
 
     /** Which accounts exist, which one is active, which teardowns are pending (`nck_accounts`). Missing until the first start-up. */
-    internal val accountRegistry: AccountRegistryStore = PrefsAccountRegistryStore(appContext)
+    internal val accountRegistry: AccountRegistryStore get() = registryStore
+
+    private val registryStore = PrefsAccountRegistryStore(appContext)
 
     /** The slot this process works on, decided once by a pure read of the registry: active key, else next key, 1 while it is missing. */
     internal val slotKey: AccountKey = AccountRegistryRules.boundKey(accountRegistry.state.value)
@@ -650,14 +656,22 @@ class NcPlatform private constructor(
 
     /** Step 0 of the start-up: creates the registry, cleaning up old data first (see [legacyCleanup]); throws when a step failed. */
     private suspend fun prepareStorage() {
+        // A registry of a newer app version is neither missing nor damaged: no cleanup, no write, the start ends here (16.12).
+        if (registryStore.isNewerVersion) throw UnsupportedRegistryVersionException()
         if (!legacyCleanup.needed()) return
         val result = withContext(Dispatchers.IO) { legacyCleanup.run() }
         val old = result.oldCredentials ?: return
-        // The old app password is revoked in the background with the credentials read before they were deleted; a failure
-        // is told once at the setup screen (revokeFailedNoticePending).
+        // The old app password is revoked in the background with the credentials read before they were deleted. The notice
+        // (revokeFailedNoticePending) was set BEFORE they were deleted, so a process that dies within the 5 seconds of the
+        // revoke still tells the user once at the setup screen; a confirmed revoke takes it back (unless it was set before).
         appScope.launch {
             val revoked = LegacyDataCleanup.revokeOldPassword(old, LegacyDataCleanup.revokerOf(accountRemote))
-            if (!revoked) settingsService.setRevokeFailedNoticePending(true)
+            try {
+                if (!revoked) settingsService.setRevokeFailedNoticePending(true)
+                else if (!result.noticeWasPending) settingsService.setRevokeFailedNoticePending(false)
+            } catch (_: Exception) {
+                // The notice stays as it is.
+            }
         }
     }
 
@@ -689,6 +703,7 @@ class NcPlatform private constructor(
         recheckRemoteWipe = { accountService.recheckRemoteWipe() },
         checkForUpdate = { updateService.checkOnStart() },
         restart = { restartProcess() },
+        retryDeferredTeardowns = { withContext(Dispatchers.IO) { housekeeping.retryDeferredTeardowns() } },
     )
 
     private val starter = StartController(
@@ -800,6 +815,10 @@ class NcPlatform private constructor(
             revokeCandidate = { baseUrl, credentials -> accountRemote.appPassword(baseUrl, credentials).revoke() is DavResult.Ok },
             onRevokeFailed = { settingsService.setRevokeFailedNoticePending(true) },
             restart = ::restartProcess,
+            credentials = credentialStore,
+            // The setup flow is stopped first, so a login that is being finished cannot write into the slot that is left (16.6).
+            abortSetup = { setupFlow.abortForLeave() },
+            resumeSetup = { setupFlow.resumeAfterLeave() },
         )
     }
 

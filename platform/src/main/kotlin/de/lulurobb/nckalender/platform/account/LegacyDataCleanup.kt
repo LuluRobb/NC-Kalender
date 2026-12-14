@@ -7,6 +7,7 @@ import de.lulurobb.nckalender.core.account.AccountRegistryStore
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.CredentialStore
 import de.lulurobb.nckalender.core.account.Credentials
+import de.lulurobb.nckalender.core.account.CredentialsUnavailableException
 import de.lulurobb.nckalender.core.account.LocalDataWiper
 import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.reminder.AlarmScheduler
@@ -24,10 +25,21 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * What a run of [LegacyDataCleanup] gives back. [oldCredentials] are the app password and address of the single-account
  * version, read BEFORE they were deleted and kept in memory only: the caller revokes the app password with them in the
- * background ([LegacyDataCleanup.revokeOldPassword]). Null when the old installation had none (fresh install).
+ * background ([LegacyDataCleanup.revokeOldPassword]). Null when the old installation had none (fresh install), or when they
+ * could not be read ([oldPasswordUnreadable]).
+ *
+ * @property oldPasswordUnreadable the old credentials could not be read right now (a transient Keystore failure) and were
+ *   deleted unread: the old app password cannot be revoked any more. The notice "revoke failed" was set before they were deleted.
+ * @property noticeWasPending the notice `revokeFailedNoticePending` was already set before the cleanup set it (see
+ *   [LegacyDataCleanup] step 7): a confirmed revoke must then leave it set.
  */
-internal class LegacyCleanupResult(val oldCredentials: Credentials?) {
-    override fun toString(): String = "LegacyCleanupResult(credentials=${if (oldCredentials == null) "none" else "hidden"})"
+internal class LegacyCleanupResult(
+    val oldCredentials: Credentials?,
+    val oldPasswordUnreadable: Boolean = false,
+    val noticeWasPending: Boolean = false,
+) {
+    override fun toString(): String =
+        "LegacyCleanupResult(credentials=${if (oldCredentials == null) "none" else "hidden"}, unreadable=$oldPasswordUnreadable)"
 }
 
 /**
@@ -36,7 +48,9 @@ internal class LegacyCleanupResult(val oldCredentials: Credentials?) {
  * exist (also when it is damaged, 16.12), and ends by writing the empty registry, which says "done".
  *
  * Steps (each one is idempotent; every one is tried even if an earlier one failed, the first failure is thrown at the end):
- * 1. Read the old credentials into memory (for the revoke afterwards). A failure only means "no revoke".
+ * 1. Read the old credentials into memory (for the revoke afterwards). A failure only means "no revoke"; when the credentials
+ *    are only temporarily unreadable ([CredentialsUnavailableException]) they are deleted unread later, so the old app password
+ *    stays on the server: the notice "revoke failed" is set for that (step 7).
  * 2. [wiper] with the old default names: `nckalender.db` with side files, `objects/`, the caches, the map cache.
  * 3. [pendingLogin] clear (the file and both old Keystore keys).
  * 4. The old sync state preferences and the old backfill marker file ([deleteSyncState], [deleteBackfillMarker]).
@@ -45,7 +59,13 @@ internal class LegacyCleanupResult(val oldCredentials: Credentials?) {
  * 6. [sweepSlots]: any slot data that is on the device without a registry (a damaged registry): no slot of such a state can be
  *    trusted, all accounts must log in again (16.12).
  * 7. [credentials] clear (file and both old Keystore keys), LAST and only when all steps before succeeded, so a repeated run
- *    can still read the old app password for the revoke.
+ *    can still read the old app password for the revoke. Just BEFORE it, when there is an old app password (read, or unreadable),
+ *    [markRevokeUncertain] sets the notice "revoke failed" (`revokeFailedNoticePending`) and tells whether it was set already. The
+ *    revoke itself runs in the background after the start-up went on and needs up to 5 seconds; if the process dies in that window
+ *    the password is gone and the user is told by the notice anyway (the cost is a notice that was not needed when the revoke
+ *    would have worked). After a confirmed revoke the caller takes the notice back, unless [LegacyCleanupResult.noticeWasPending].
+ *    Residual risk: a failure between this step and the registry write repeats the cleanup; the old password cannot be read then
+ *    and the notice stays, which is correct.
  * 8. Only when every step succeeded, [registry] gets the empty registry (`initialise`). A crash or failure before leaves it
  *    missing and the whole cleanup runs again at the next start.
  *
@@ -64,20 +84,27 @@ internal class LegacyDataCleanup(
     private val cancelNotifications: () -> Unit,
     private val resetFlags: () -> Unit,
     private val sweepSlots: () -> Unit,
+    private val markRevokeUncertain: () -> Boolean = { false },
 ) {
     /** True while the cleanup is still to be done: the registry does not exist. */
     fun needed(): Boolean = registry.state.value == null
 
     /** Runs the cleanup (see the class comment). Throws when a step failed; nothing is written to the registry then. */
     suspend fun run(): LegacyCleanupResult {
+        var unreadable = false
         val old = try {
             credentials.load()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: CredentialsUnavailableException) {
+            // The old password may well exist; it is deleted below and cannot be revoked any more.
+            unreadable = true
+            null
         } catch (_: Exception) {
             null
         }
         var failure: Exception? = null
+        var noticeWasPending = false
         fun attempt(step: () -> Unit) {
             try {
                 step()
@@ -95,10 +122,11 @@ internal class LegacyDataCleanup(
         attempt { cancelNotifications() }
         attempt { resetFlags() }
         attempt { sweepSlots() }
+        if (failure == null && (old != null || unreadable)) attempt { noticeWasPending = markRevokeUncertain() }
         if (failure == null) attempt { credentials.clear() }
         failure?.let { throw it }
         registry.initialise(AccountRegistryState())
-        return LegacyCleanupResult(old)
+        return LegacyCleanupResult(old, unreadable, noticeWasPending)
     }
 
     companion object {
@@ -129,6 +157,11 @@ internal class LegacyDataCleanup(
                 cancelNotifications = { context.getSystemService(NotificationManager::class.java)?.cancelAll() },
                 resetFlags = { settings.update { it.copy(teardownPending = false, wipeNoticePending = false) } },
                 sweepSlots = sweepSlots,
+                markRevokeUncertain = {
+                    val wasPending = settings.settings.value.revokeFailedNoticePending
+                    settings.setRevokeFailedNoticePending(true)
+                    wasPending
+                },
             )
 
         /** The marker file of the event colour backfill of the single-account version. */
