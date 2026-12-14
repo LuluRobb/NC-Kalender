@@ -20,6 +20,8 @@ import de.lulurobb.nckalender.remote.login.LoginFlowApi
 import de.lulurobb.nckalender.remote.login.LoginFlowClient
 import de.lulurobb.nckalender.remote.login.StatusApi
 import de.lulurobb.nckalender.remote.login.StatusClient
+import de.lulurobb.nckalender.remote.ocs.ServerThemingApi
+import de.lulurobb.nckalender.remote.ocs.ServerThemingClient
 import de.lulurobb.nckalender.remote.login.WipeApi
 import de.lulurobb.nckalender.remote.login.WipeClient
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
@@ -123,6 +125,21 @@ class RemoteApiFactory @JvmOverloads internal constructor(
     ): ContactSearch {
         val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
         return ContactSearchClient(http.nextcloud(base, credentials, timeouts), base, xmlParsers)
+    }
+
+    /**
+     * Reads the theming color of the account's server (DA-01, architektur 9.5), read only, Basic authentication for that
+     * server only. Default time limits [HttpTimeouts.BACKGROUND] (runs after a sync, nobody waits for it).
+     *
+     * @throws IllegalArgumentException when [baseUrl] is not an https address.
+     */
+    fun serverThemingApi(
+        baseUrl: String,
+        credentials: RemoteCredentials,
+        timeouts: HttpTimeouts = HttpTimeouts.BACKGROUND,
+    ): ServerThemingApi {
+        val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
+        return ServerThemingClient(http.nextcloud(base, credentials, timeouts), base)
     }
 
     /** Update check at GitHub; redirects only to the hosts of [GitHubHostPolicy]. */
