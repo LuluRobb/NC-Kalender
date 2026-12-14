@@ -85,7 +85,7 @@ Alpha-Angaben in Prozent sind die Deckkraft der genannten Farbe.
 
 | Wert | Ton 40 (hell), Ton 80 (dunkel) | Ersatz |
 |---|---|---|
-| Nextcloud (Standard) | Farbe des Servers: die eigene Primärfarbe des Nutzers, wenn er sie gesetzt hat, sonst die des Administrators. Zuletzt gelesener Wert des aktiven Kontos (Capabilities, `theming.color`), erneuert nach jedem erfolgreichen oder teilweise erfolgreichen Abgleich und einmal bei jedem Start der App | Standardblau, wenn keine verwendbare Farbe vorliegt (D2) |
+| Nextcloud (Standard) | Farbe des Servers: die eigene Primärfarbe des Nutzers, wenn er sie gesetzt hat, sonst die des Administrators. Zuletzt gelesener Wert des aktiven Kontos (Capabilities, `theming.color`), erneuert nach jedem erfolgreichen oder teilweise erfolgreichen Abgleich und einmal bei jedem Start der App, höchstens alle 10 Minuten. Ein Konto, das seit dieser Version noch nie aktiv war, hat noch keinen gespeicherten Wert: Das erste Bild nach dem ersten Wechsel auf dieses Konto ist Standardblau, bis das erste Lesen fertig ist (einmal je Konto, danach steht der Wert im Konten-Verzeichnis) | Standardblau, wenn keine verwendbare Farbe vorliegt (D2) |
 | Hintergrundbild | Systemakzent (Android 12 und neuer): `system_accent1_600` (Ton 40) und `system_accent1_200` (Ton 80) | Standardblau, wenn das System keine Farbe liefert (vor Android 12 oder nicht lesbar) |
 | Standard | festes Blau: Ton 40 `#0878BA`, Ton 80 `#29AEF7` | - |
 

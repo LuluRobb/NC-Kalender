@@ -18,10 +18,12 @@ interface ServerThemeStore {
     val color: StateFlow<Int?>
 
     /**
-     * Stores [color] durably, null deletes it. Does nothing while the account has no place for it (it is not in the registry
-     * yet, or its teardown runs). Throws when the write fails; the cached color stays as it was then.
+     * Stores [color] durably, null deletes it. Returns true when the account has its place and holds [color] afterwards (also
+     * when it held it before). Returns false and changes nothing while the account has no place for it (it is not in the
+     * registry yet, or its teardown runs): the caller must not treat that as stored. Throws when the write fails; the cached
+     * color stays as it was then.
      */
-    suspend fun write(color: Int?)
+    suspend fun write(color: Int?): Boolean
 }
 
 /** Keeps the color in memory only. For tests and the UI-only phase. */
@@ -37,11 +39,19 @@ class InMemoryServerThemeStore(initial: Int? = null) : ServerThemeStore {
     @Volatile
     var writeFailure: Throwable? = null
 
+    /** When false, writes do nothing and report false, like an account that has no entry yet or is in teardown. */
+    @Volatile
+    var hasPlace: Boolean = true
+
     override val color: StateFlow<Int?> = current.asStateFlow()
 
-    override suspend fun write(color: Int?) {
+    override suspend fun write(color: Int?): Boolean {
         writeFailure?.let { throw it }
-        current.value = color
-        writeCount++
+        if (!hasPlace) return false
+        if (current.value != color) {
+            current.value = color
+            writeCount++
+        }
+        return true
     }
 }

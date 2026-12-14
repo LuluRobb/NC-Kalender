@@ -28,6 +28,17 @@ data class HttpTimeouts(
             call = Duration.ZERO,
         )
 
+        /**
+         * Background read of the theming color (DA-01): connect 8 s, 30 s without data aborts, whole call 60 s. A server that
+         * stalls or trickles must not hold the refresh (and the lock of the service) open for good.
+         */
+        val THEMING = HttpTimeouts(
+            connect = Duration.ofSeconds(8),
+            read = Duration.ofSeconds(30),
+            write = Duration.ofSeconds(30),
+            call = Duration.ofSeconds(60),
+        )
+
         /** Release download: connect 8 s, 30 s without data aborts, no limit for the whole call (the file is large, UP-02). */
         val DOWNLOAD = HttpTimeouts(
             connect = Duration.ofSeconds(8),

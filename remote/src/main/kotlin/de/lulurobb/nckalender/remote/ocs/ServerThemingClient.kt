@@ -17,7 +17,8 @@ import okhttp3.Request
  * The part of the Nextcloud theming that the app uses: the primary color (DA-01, architektur 9.5). Nothing else of the
  * theming block (name, slogan, url, logo) is read or kept (SE-02, DA-07).
  *
- * @property color opaque ARGB (alpha 0xFF), or null when the server sent no usable color.
+ * @property color opaque ARGB (alpha 0xFF), or null when the server sent no usable color. The color is public design data, so
+ *   the generated `toString` may show it; it holds nothing else, so no name, slogan or address can leak through it.
  */
 data class ServerTheming(val color: Int?)
 
@@ -56,11 +57,11 @@ internal class ServerThemingClient(
     }
 }
 
-/** `#rgb` or `#rrggbb` (any case) as opaque ARGB, or null for anything else. */
+/** `#rgb` or `#rrggbb` (any case, ASCII digits only) as opaque ARGB, or null for anything else. */
 internal fun parseCssHex(text: String?): Int? {
     if (text == null || text.length !in intArrayOf(4, 7) || text[0] != '#') return null
     val digits = text.substring(1)
-    if (digits.any { Character.digit(it, 16) < 0 }) return null
+    if (digits.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
     val full = if (digits.length == 3) digits.map { "$it$it" }.joinToString("") else digits
     return 0xFF000000.toInt() or full.toInt(16)
 }

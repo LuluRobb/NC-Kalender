@@ -445,7 +445,7 @@ class NcPlatform private constructor(
      * sync run (SUCCESS or PARTIAL) and when the account appears, see [watchServerTheme].
      */
     val serverTheme: ServerThemeService by lazy {
-        ServerThemeService(accountService, RemoteServerThemingApiFactory(remoteApis), serverThemeStore)
+        ServerThemeService(accountService, RemoteServerThemingApiFactory(remoteApis), serverThemeStore, SystemClock::elapsedRealtime)
     }
 
     /**

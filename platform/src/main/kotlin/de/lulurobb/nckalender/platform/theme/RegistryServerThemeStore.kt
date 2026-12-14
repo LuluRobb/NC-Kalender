@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.stateIn
  * [color] is derived from the registry state and is therefore known synchronously at construction: the first frame of the app
  * can already use the cached color (no start flash). The color of an account in teardown reads as none; it disappears for good
  * with the entry (logout, remote wipe). Writing while the entry does not exist yet (the account row was not mirrored yet) or
- * while it is in teardown does nothing, see [AccountRegistryRules.setServerColor].
+ * while it is in teardown does nothing and returns false, see [AccountRegistryRules.setServerColor].
  *
  * @param scope the scope that keeps [color] up to date; the flow is eager, so no collector is needed for the value to be current.
  */
@@ -34,8 +34,14 @@ internal class RegistryServerThemeStore(
     override val color: StateFlow<Int?> =
         registry.state.map { colorOf(it, key) }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, colorOf(registry.state.value, key))
 
-    override suspend fun write(color: Int?) {
-        registry.update { AccountRegistryRules.setServerColor(it, key, color) }
+    override suspend fun write(color: Int?): Boolean {
+        var hasPlace = false
+        registry.update {
+            // Pure and run once per call: whether the ready entry exists in the state that this write saw.
+            hasPlace = it.accounts.any { entry -> entry.key == key && entry.ready }
+            AccountRegistryRules.setServerColor(it, key, color)
+        }
+        return hasPlace
     }
 
     companion object {

@@ -107,6 +107,10 @@ class HttpClientsTest {
         assertEquals(0, background.callTimeoutMillis)
         val logout = factory.anonymous(HttpTimeouts.LOGOUT)
         assertEquals(5_000, logout.callTimeoutMillis)
+        val theming = factory.anonymous(HttpTimeouts.THEMING)
+        assertEquals(8_000, theming.connectTimeoutMillis)
+        assertEquals(30_000, theming.readTimeoutMillis)
+        assertEquals(60_000, theming.callTimeoutMillis)
     }
 
     @Test

@@ -20,8 +20,10 @@ import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** DA-01, architektur 9.5, 16.3: the server color as a field of the registry entry of the slot. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,11 +81,26 @@ class RegistryServerThemeStoreTest {
         val registry = registryOf(entry(1), entry(2, teardown = TeardownKind.REMOTE_WIPE), active = 1)
         val before = registry.state.value
 
-        storeOf(registry, 3).write(blue)
-        storeOf(registry, 2).write(blue)
+        assertFalse(storeOf(registry, 3).write(blue))
+        assertFalse(storeOf(registry, 2).write(blue))
+        assertFalse(storeOf(registry, 3).write(null), "a none write is no write either: the entry is missing")
+        assertFalse(storeOf(registry, 2).write(null))
         runCurrent()
 
         assertEquals(before, registry.state.value)
+    }
+
+    @Test
+    fun `a write reports true for a ready entry, also when it holds the color already`() = runTest {
+        val registry = registryOf(entry(1), entry(2, color = red), active = 1)
+
+        assertTrue(storeOf(registry, 1).write(blue))
+        assertTrue(storeOf(registry, 1).write(blue), "unchanged")
+        assertTrue(storeOf(registry, 2).write(red), "unchanged")
+        assertTrue(storeOf(registry, 1).write(null))
+        runCurrent()
+
+        assertNull(registry.state.value!!.accounts.first { it.key == 1 }.serverColor)
     }
 
     @Test

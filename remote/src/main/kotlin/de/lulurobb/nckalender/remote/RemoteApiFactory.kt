@@ -129,14 +129,15 @@ class RemoteApiFactory @JvmOverloads internal constructor(
 
     /**
      * Reads the theming color of the account's server (DA-01, architektur 9.5), read only, Basic authentication for that
-     * server only. Default time limits [HttpTimeouts.BACKGROUND] (runs after a sync, nobody waits for it).
+     * server only. Default time limits [HttpTimeouts.THEMING] (runs after a sync, nobody waits for it, but a stalled server ends it
+     * after 60 s).
      *
      * @throws IllegalArgumentException when [baseUrl] is not an https address.
      */
     fun serverThemingApi(
         baseUrl: String,
         credentials: RemoteCredentials,
-        timeouts: HttpTimeouts = HttpTimeouts.BACKGROUND,
+        timeouts: HttpTimeouts = HttpTimeouts.THEMING,
     ): ServerThemingApi {
         val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
         return ServerThemingClient(http.nextcloud(base, credentials, timeouts), base)

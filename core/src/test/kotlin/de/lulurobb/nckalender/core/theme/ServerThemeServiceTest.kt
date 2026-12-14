@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.remote.ocs.ServerTheming
 import de.lulurobb.nckalender.remote.ocs.ServerThemingApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -51,7 +52,8 @@ class ServerThemeServiceTest {
         val api = FakeApi(answer)
         val store = InMemoryServerThemeStore(cached)
         val created = mutableListOf<Credentials>()
-        val service = ServerThemeService(auth, { created += it; api }, store)
+        var now = 1_000L
+        val service = ServerThemeService(auth, { created += it; api }, store) { now }
     }
 
     private fun setup(cached: Int? = null, creds: Credentials? = credentials, answer: suspend () -> DavResult<ServerTheming?>) =
@@ -175,7 +177,7 @@ class ServerThemeServiceTest {
     fun `an address that is not https keeps the cache`() = runTest {
         val auth = FakeAuth(credentials)
         val store = InMemoryServerThemeStore(blue)
-        val service = ServerThemeService(auth, { throw IllegalArgumentException("not https") }, store)
+        val service = ServerThemeService(auth, { throw IllegalArgumentException("not https") }, store) { 0L }
 
         assertEquals(ServerThemeRefresh.KEPT, service.refresh())
 
@@ -229,7 +231,7 @@ class ServerThemeServiceTest {
     }
 
     @Test
-    fun `two refreshes run one after the other and the last answer wins`() = runTest {
+    fun `two refreshes run one after the other and the second one asks again after a failure`() = runTest {
         val first = CompletableDeferred<DavResult<ServerTheming?>>()
         var call = 0
         val s = setup { if (call++ == 0) first.await() else DavResult.Ok(ServerTheming(red)) }
@@ -240,11 +242,162 @@ class ServerThemeServiceTest {
         runCurrent()
         assertEquals(1, s.api.calls, "the second refresh waits for the first one")
 
-        first.complete(DavResult.Ok(ServerTheming(blue)))
+        first.complete(DavResult.Failed(RemoteFailure.Unreachable))
         a.join()
         b.join()
 
         assertEquals(2, s.api.calls)
+        assertEquals(red, s.store.color.value)
+    }
+
+    @Test
+    fun `the first sync run right after the account appeared costs no second request`() = runTest {
+        val gate = CompletableDeferred<DavResult<ServerTheming?>>()
+        val s = setup { gate.await() }
+
+        val appeared = async { s.service.refresh() }
+        runCurrent()
+        val firstSync = async { s.service.refresh() }
+        runCurrent()
+        gate.complete(DavResult.Ok(ServerTheming(blue)))
+
+        assertEquals(ServerThemeRefresh.STORED, appeared.await())
+        assertEquals(ServerThemeRefresh.FRESH, firstSync.await())
+        assertEquals(1, s.api.calls)
+        assertEquals(blue, s.store.color.value)
+    }
+
+    @Test
+    fun `a stored answer throttles further refreshes for 10 minutes`() = runTest {
+        val s = setup { DavResult.Ok(ServerTheming(blue)) }
+        val interval = ServerThemeService.MIN_INTERVAL_MILLIS
+        assertEquals(10 * 60 * 1000L, interval)
+
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        s.now += 1
+        assertEquals(ServerThemeRefresh.FRESH, s.service.refresh())
+        s.now += interval - 2
+        assertEquals(ServerThemeRefresh.FRESH, s.service.refresh(), "one millisecond before the limit")
+        assertEquals(1, s.api.calls)
+
+        s.now += 1
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh(), "at 10 minutes the next request is due")
+        assertEquals(2, s.api.calls)
+        s.now += 1_000
+        assertEquals(ServerThemeRefresh.FRESH, s.service.refresh(), "the interval starts again after each stored answer")
+        assertEquals(2, s.api.calls)
+    }
+
+    @Test
+    fun `a stored none answer throttles too, a server without theming is not asked at every sync`() = runTest {
+        val s = setup(cached = blue) { DavResult.Ok(null) }
+
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        s.now += 60_000
+        assertEquals(ServerThemeRefresh.FRESH, s.service.refresh())
+
+        assertEquals(1, s.api.calls)
+        assertNull(s.store.color.value)
+    }
+
+    @Test
+    fun `a failure does not start the interval, the next refresh asks again`() = runTest {
+        var online = false
+        val s = setup { if (online) DavResult.Ok(ServerTheming(red)) else DavResult.Failed(RemoteFailure.ServerError(503)) }
+
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+        s.now += 1_000
+        online = true
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+
+        assertEquals(2, s.api.calls)
+        assertEquals(red, s.store.color.value)
+    }
+
+    @Test
+    fun `a failed request after the interval does not restart it`() = runTest {
+        var online = true
+        val s = setup { if (online) DavResult.Ok(ServerTheming(red)) else DavResult.Failed(RemoteFailure.Unreachable) }
+
+        s.service.refresh()
+        online = false
+        s.now += ServerThemeService.MIN_INTERVAL_MILLIS + 5
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+        s.now += 1_000
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh(), "the failed request did not restart the interval")
+
+        assertEquals(3, s.api.calls)
+        assertEquals(red, s.store.color.value)
+    }
+
+    @Test
+    fun `a different server is asked even inside the interval`() = runTest {
+        val s = setup { DavResult.Ok(ServerTheming(blue)) }
+        s.service.refresh()
+        s.now += 1_000
+        s.auth.credentials = Credentials("https://other.example.org", "alice", "app-password")
+
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+
+        assertEquals(2, s.api.calls)
+    }
+
+    @Test
+    fun `a clock that went backwards does not throttle`() = runTest {
+        val s = setup { DavResult.Ok(ServerTheming(blue)) }
+        s.service.refresh()
+        s.now -= 5_000
+
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        assertEquals(2, s.api.calls)
+    }
+
+    @Test
+    fun `no credentials do not start the interval`() = runTest {
+        val s = setup(creds = null) { DavResult.Ok(ServerTheming(blue)) }
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+        s.auth.credentials = credentials
+
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        assertEquals(1, s.api.calls)
+    }
+
+    @Test
+    fun `an account without a place for the color is KEPT and starts no interval`() = runTest {
+        val s = setup { DavResult.Ok(ServerTheming(blue)) }
+        s.store.hasPlace = false
+
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+        assertNull(s.store.color.value)
+
+        // The entry appears: the very next refresh asks again and now stores.
+        s.store.hasPlace = true
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        assertEquals(blue, s.store.color.value)
+        assertEquals(2, s.api.calls)
+    }
+
+    @Test
+    fun `a none answer for an account without a place is KEPT, not skipped as unchanged against a stale null`() = runTest {
+        // The cache reads null both for "none" and for "no place": the answer must still go to the store and be judged there.
+        val s = setup(cached = null) { DavResult.Ok(null) }
+        s.store.hasPlace = false
+
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+
+        s.store.hasPlace = true
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
+        assertEquals(2, s.api.calls)
+    }
+
+    @Test
+    fun `a cache that cannot be written starts no interval`() = runTest {
+        val s = setup(cached = blue) { DavResult.Ok(ServerTheming(red)) }
+        s.store.writeFailure = java.io.IOException("disk")
+        assertEquals(ServerThemeRefresh.KEPT, s.service.refresh())
+
+        s.store.writeFailure = null
+        assertEquals(ServerThemeRefresh.STORED, s.service.refresh())
         assertEquals(red, s.store.color.value)
     }
 }

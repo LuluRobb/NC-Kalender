@@ -8,7 +8,11 @@ import de.lulurobb.nckalender.remote.http.RemoteCredentials
 import de.lulurobb.nckalender.remote.http.RemoteFailure
 import de.lulurobb.nckalender.remote.okValue
 import de.lulurobb.nckalender.remote.testFactory
+import de.lulurobb.nckalender.remote.http.HttpTimeouts
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,6 +79,28 @@ class ServerThemingClientTest {
         )
         for (block in colors) {
             assertEquals(ServerTheming(color = null), themingOf(capabilities(block)).okValue(), block)
+        }
+    }
+
+    @Test
+    fun `only ASCII hex digits count, fullwidth and other Unicode digits are no color`() {
+        // U+FF10 fullwidth zero, U+FF21 fullwidth A, U+0660 Arabic-Indic zero, U+0967 Devanagari one (Character.digit accepts them).
+        val colors = listOf("#\uFF10\uFF10\uFF16\uFF17\uFF19\uFF25", "#\uFF21\uFF22\uFF23", "#\u0660\u0660\u0660", "#\u0967\u0967\u0967\u0967\u0967\u0967")
+        for (color in colors) {
+            assertEquals(ServerTheming(color = null), themingOf(capabilities("""{"color":"$color"}""")).okValue(), color)
+        }
+    }
+
+    @Test
+    fun `a trickling answer hits the call limit and is unreachable`() = runBlocking {
+        TestServer().use { server ->
+            server.enqueue(MockResponse.Builder().code(200).body(capabilities("""{"color":"#00679E"}""")).bodyDelay(3, TimeUnit.SECONDS).build())
+            // Every single read is well inside the read limit; only the limit for the whole call can end this.
+            val limits = HttpTimeouts(Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofSeconds(5), Duration.ofMillis(400))
+
+            val result = testFactory().serverThemingApi(server.base(), credentials, limits).theming()
+
+            assertEquals(DavResult.Failed(RemoteFailure.Unreachable), result)
         }
     }
 
