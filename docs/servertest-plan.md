@@ -48,6 +48,7 @@ Lesen (immer, ändert nichts, gibt keinen Termininhalt aus):
 
 - [x] a1 `status.php`: Version, Wartungsmodus
 - [x] a2 Capabilities (OCS): dav, activity, Teilen vorhanden
+- [ ] a2b Capabilities (OCS), Themenfarbe (Akzentfarbe aus Nextcloud, DA-01, DA-07; neu, noch nicht gelaufen): liest nur `theming.color` mit dem Parser der App und gibt nur eine Zeile `ERGEBNIS Akzentfarbe a2b` mit "Farbe vorhanden/gültig" bzw. "keine verwendbare Farbe" aus, nie den Farbwert, nie Name, Slogan oder Adressen des Themenblocks. Läuft mit dem Anmeldedaten-Konto wie a2, ändert nichts
 - [x] a3 current-user-principal und calendar-home-set beider Konten, Mailadressen, Standardkalender
 - [x] a4 Kalenderliste mit dem Parser der App: Namen, Farben, Rechte, Arten (eigen, geteilt, Abo, Papierkorb, Posteingang)
   - [x] Farbe: Anzahl eigener Kalender ohne Schreibrechte und ob sie `write-properties` haben (eine Zeile `ERGEBNIS Farbe a4`, ohne Namen)
@@ -133,6 +134,15 @@ Stufe 3 (mehrere Konten, KO-01, KO-06 bis KO-11; neu, braucht Testkonto 1 und Te
 - [ ] 44. Remote-Wipe eines inaktiven Kontos (KO-09): In Nextcloud für das Gerät von Konto 2 "Gerät löschen" auslösen, Konto 1 ist aktiv. Dann auf Konto 2 wechseln. *Nach dem Wechsel wird der Wipe bemerkt: Konto 2 ist gelöscht, das andere Konto (Konto 1) kommt hoch, einmalig erscheint der Hinweis "Die Daten eines Kontos wurden auf Anweisung des Servers vom Gerät gelöscht." Konto 1 ist unverändert.*
 - [ ] 45. Geräte-Einstellungen sind global (D3): Wochenbeginn und Design ändern, Konto wechseln. *Beide Konten zeigen dieselben Werte.*
 - [ ] 46. Neustart des Handys mit zwei Konten. *Das zuletzt aktive Konto kommt hoch, Erinnerungen nur für dieses (ER-05), die andere Konto-Zeile bleibt erhalten.*
+
+Akzentfarbe aus Nextcloud (DA-01, DA-07; neu, Testkonto 1; für Nr. 50 braucht der Projektinhaber Administratorrechte auf dem Testserver, Agenten ändern dort nichts). Erwartung jeweils kursiv:
+
+- [ ] 47. Eigene Farbe ändern (DA-01): In Nextcloud unter den persönlichen Einstellungen (Erscheinungsbild) die eigene Primärfarbe auf eine deutliche Farbe setzen, z. B. Orange. In der App "Jetzt synchronisieren" (Einstellungen > Synchronisation). *Nach dem Lauf wechselt der Akzent (Heute-Kreis, Buttons, Schalter, Links, Widgets) auf diesen Farbton, in Hell und Dunkel lesbar (die Helligkeit ist angepasst), Flächen bleiben neutral, Jetzt-Linie und "Löschen" bleiben rot, Kalender- und Terminfarben unverändert.*
+- [ ] 48. Jeder Wert der Einstellung (DA-07): Einstellungen > Darstellung > "Akzentfarbe": Nextcloud, Hintergrundbild, Standard, jeweils auch bei Hell und Dunkel. *Nextcloud = Farbe aus Nr. 47. Hintergrundbild = Systemakzent (Android 12 und neuer), ohne lesbare Systemfarbe Standardblau. Standard = festes Blau. Der Wechsel färbt App und Widgets sofort um, die Einstellung bleibt nach einem Neustart.*
+- [ ] 49. Start ohne Netz (DA-07, Abschnitt 17 der Anforderungen): Nach Nr. 47 Flugmodus an, App beenden (aus der Übersicht wischen), App starten. *Schon das erste Bild zeigt den Akzent aus Nextcloud, kein Aufblitzen in Blau; "Jetzt synchronisieren" meldet offline, die Farbe bleibt.*
+- [ ] 50. Benutzeranpassung abgeschaltet (DA-01): Der Administrator schaltet in Nextcloud die Anpassung des Erscheinungsbilds durch Nutzer ab (oder setzt eine eigene Administratorfarbe). Danach "Jetzt synchronisieren". *Der Akzent folgt der Farbe des Administrators statt der eigenen.*
+- [ ] 51. Neutrale und extreme Farben (DA-01, D2): Eigene Farbe auf Schwarz, Weiß oder ein Grau setzen, danach auf ein sehr helles Gelb und ein sehr dunkles Blau, jeweils synchronisieren. *Neutrale Farben ergeben Standardblau. Gelb und Marineblau ergeben einen erkennbaren, lesbaren Akzent (Text im Akzent mindestens 4,5:1, in Hell und Dunkel).*
+- [ ] 52. Konten und Farbe (nur mit Stufe 3, KO-07, DA-07): Testkonto 2 hat eine andere eigene Farbe. Auf Konto 2 wechseln, dann zurück. *Nach dem Wechsel gilt sofort beim Start die Farbe des gerade aktiven Kontos, die Einstellung "Akzentfarbe" bleibt für beide gleich (D3).*
 
 ## 5. Nach dem Lauf
 

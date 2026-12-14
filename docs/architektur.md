@@ -1419,6 +1419,7 @@ Fehler gibt es auf drei Ebenen (7.8): **Lauf** (bricht alles ab), **Upload-Phase
    6. Nach jedem geänderten Objekt: abgeleitete Spalten, Vorkommen (5.3) und `ReminderRefresher.objectsChanged`.
    7. Erst wenn alle Änderungen des Kalenders angewendet sind: neuen Token, `ctag`, `last_synced_at` (und nach Vollabgleich `last_full_sync_at`, `force_full_sync = 0`) speichern. Bricht der Lauf ab, wird beim nächsten Mal derselbe Bereich erneut geholt (idempotent).
 5. **Abschluss:** `sync_state` schreiben (`last_attempt_at`; `last_success_at` nur ohne Lauf-Abbruch; `offline`; `last_upload_failed`; `problem`), `SyncReport` mit `SyncOutcome` (`SUCCESS`, `PARTIAL` bei Upload-Phasen- oder Objektfehlern, `OFFLINE`, `AUTH_INVALID`, `FAILED`) veröffentlichen. Erinnerungen über `ReminderRefresher` (8.8).
+6. **Themenfarbe (DA-01, DA-07, AP-38):** Nach jedem abgeschlossenen Lauf mit `SUCCESS` oder `PARTIAL` (`coordinator.lastReport`) ruft die Verdrahtung `ServerThemeService.refresh()` (9.5), um die Akzentfarbe des Servers zu aktualisieren. Das gehört nicht zur `SyncEngine`: `sync_state` und `SyncReport` bleiben unberührt, ein Fehler lässt die gespeicherte Farbe stehen. Bei `OFFLINE`, `AUTH_INVALID` und `FAILED` gibt es keinen Aufruf.
 
 ### 7.6 Warteschlange (SY-04)
 
@@ -1777,7 +1778,14 @@ Ein einziger `BackHandler` in `AppRoot`, aktiv solange `backAction` nicht Regel 
 
 ### 9.5 Akzent, Hell/Dunkel, Texte, Querformat
 
-- **Akzent (DA-01):** `platform.system.SystemAccent` liest `android.R.color.system_accent1_600` (Ton 40, hell) und `system_accent1_200` (Ton 80, dunkel). `accent` = Ton 40 hell bzw. Ton 80 dunkel, `accentFill` = Ton 40 in beiden. `accentSoft`, `dayCircle`, `dayInk` werden wie im CSS abgeleitet (`AccentPalette.derive`); liegt `dayInk` auf `dayCircle` unter 4,5:1, wird `dayInk` schrittweise abgedunkelt (hell) bzw. aufgehellt (dunkel). Ohne lesbare Systemfarbe gilt Blau (`#0878BA` / `#29AEF7`). `now` und `danger` folgen dem Akzent nie. Ob One UI die Palette liefert: Offen (Gerät).
+- **Akzent (DA-01):** Bei der Quelle "Hintergrundbild" (DA-07) liest `platform.system.SystemAccent` `android.R.color.system_accent1_600` (Ton 40, hell) und `system_accent1_200` (Ton 80, dunkel). `accent` = Ton 40 hell bzw. Ton 80 dunkel, `accentFill` = Ton 40 in beiden. `accentSoft`, `dayCircle`, `dayInk` werden wie im CSS abgeleitet (`AccentPalette.derive`); liegt `dayInk` auf `dayCircle` unter 4,5:1, wird `dayInk` schrittweise abgedunkelt (hell) bzw. aufgehellt (dunkel). Ohne lesbare Systemfarbe gilt Blau (`#0878BA` / `#29AEF7`). `now` und `danger` folgen dem Akzent nie. Ob One UI die Palette liefert: Offen (Gerät). Standardquelle ist seit der Akzentfarbe aus Nextcloud der Server (nächster Punkt).
+- **Akzentquelle (DA-01, DA-07, AP-36 bis AP-39):** Die Einstellung `AppSettings.accentSource` (`AccentSource`: `NEXTCLOUD` Standard, `WALLPAPER`, `DEFAULT`, Schlüssel `accent_source`, geräteweit, D3) wählt, woher die zwei Töne der `AccentPalette` kommen (`docs/DESIGN.md` 2.2). Die Pipeline:
+  - `:remote`: `ServerThemingClient` (`remote/ocs/`, Schnittstelle `ServerThemingApi.theming(): DavResult<ServerTheming?>`, über `RemoteApiFactory.serverThemingApi`) ruft `GET {Server}/ocs/v2.php/cloud/capabilities` mit `OCS-APIRequest: true`, `Accept: application/json` und dem App-Passwort (Basic, Hintergrund-Zeitgrenzen, bestehende 2-MB-Grenze für JSON). Gelesen wird nur das Farbfeld `theming.color` (nur `#rgb` und `#rrggbb`, sonst `color = null`). Fehlt der Themenblock, ist das Ergebnis `Ok(null)`. Name, Slogan und Adressen des Blocks liest der Client nie und `toString` zeigt keine Farbe (SE-02).
+  - `:core`: `ServerThemeService.refresh()` (`core/theme/`) holt die Zugangsdaten über `accountService.credentialsForRun()`, ruft den Client und schreibt das Ergebnis über den Port `ServerThemeStore`. Fehler (offline, 401, 5xx, kein JSON, keine Zugangsdaten) lassen die gespeicherte Farbe stehen, `Ok(null)` löscht sie, Abbruch wird weitergereicht. Ein 401 behandelt der Dienst selbst nicht, das macht der Abgleich (7.2). `SettingsService.setAccentSource` setzt die Einstellung.
+  - `:platform`: Die Serverfarbe steht am Eintrag des Kontos im Konten-Verzeichnis (`serverColor`, ARGB oder `null`, 16.3), `RegistryServerThemeStore` implementiert den Port für den gebundenen Slot. `NcPlatform` stellt `serverAccentColor: StateFlow<Int?>` bereit, beim Bau synchron aus dem Verzeichnis gelesen (kein falsch gefärbtes erstes Bild). Die Farbe verschwindet mit dem Konto (Abmelden, Wipe).
+  - `:viewlogic`: `ServerAccent.tones(argb): AccentTonePair?` (`viewlogic/color/`) rechnet sRGB nach CIELAB/LCh, liefert `null` bei Buntheit unter 10 (`MIN_CHROMA`), begrenzt L* für Hell auf 30 bis 50 (`LIGHT_L`) und für Dunkel auf 65 bis 80 (`DARK_L`) bei gleichem Farbton, und senkt bei Verlassen des sRGB-Bereichs die Buntheit durch Halbieren des Intervalls. Das Paar geht unverändert in `AccentPalette.derive`, der 4,5:1 weiter erzwingt.
+  - `:app`: `AccentSourceResolver` (`ui/theme/`, reine Funktion) bildet Quelle, Serverfarbe und Systemakzent auf die Töne ab: `NEXTCLOUD` mit verwendbarer Serverfarbe = deren Töne, sonst Standardblau (D2); `WALLPAPER` = `SystemAccent.read`, sonst Standardblau; `DEFAULT` = Standardblau. `MainActivity` und `ExternalEventActivity` lesen Einstellung und Serverfarbe nicht mehr einmalig, sondern sammeln `combine(settings, serverAccentColor)`, sodass eine Änderung die Oberfläche sofort umfärbt. `NcWidgets` nutzt denselben Resolver für `WidgetColors.of`, und `WidgetRefresher` zeichnet bei einer Änderung der Quelle oder der Serverfarbe neu (zusätzlicher Auslöser im äußeren `merge`).
+  - Auslöser des Lesens: nach jedem abgeschlossenen Lauf mit `SUCCESS` oder `PARTIAL` (7.5 Schritt 6) und wenn ein Konto neu erscheint (Einrichtung, Anmeldung). Ohne Verbindung gilt der Zwischenspeicher. Keine neue Bibliothek.
 - **Hell/Dunkel (DA-02), app-lokal (m12):** `NcTheme(dark = ...)` bekommt `dark` aus der Einstellung: System = `isSystemInDarkTheme()`, Hell = `false`, Dunkel = `true`. `MainActivity` liest die Einstellung vor `setContent` synchron aus den `SharedPreferences` und setzt Fensterhintergrund (`window.setBackgroundDrawable`) und Symbolfarben der Systemleisten (`enableEdgeToEdge` mit `SystemBarStyle` passend zu `dark`), damit vor dem ersten Frame nichts in der falschen Farbe blitzt. Kein `UiModeManager.setApplicationNightMode`: Die Doku beschreibt `MODE_NIGHT_AUTO` als Umschalten nach Ort und Sensoren und nennt keinen Wert für "keine Übersteuerung"; wer einmal `YES` gesetzt hat, könnte nicht sicher zu "System" zurück. Folge: Ressourcen in `values-night` folgen dem System, nicht der Übersteuerung; deshalb liegen Farben nur im Theme (Kotlin), nicht in `values-night`, außer der Startbildschirm-Farbe (der System-Startbildschirm kann bei abweichender Übersteuerung kurz in der Systemfarbe erscheinen, hingenommen).
 - **Texte (DA-03):** Alle sichtbaren Texte in `app/src/main/res/values/strings.xml` (Deutsch, unqualifiziert, `resources.properties` mit `unqualifiedResLocale=de-DE`), Mengenangaben als `plurals`, Datumsmuster als Ressourcen. `:core` und `:viewlogic` liefern nie Text, nur Werte und Enums. Texte aus `:platform` (Benachrichtigungskanal, Erinnerungstext) in `platform/src/main/res/values/strings.xml` mit Präfix `platform_`. Englisch (DA-04, Stufe 2) wird nur `values-en` hinzufügen. Wortlaute aus dem früheren Klickdummy übernehmen (heute: `docs/DESIGN.md`).
 - **Querformat (AN-11):** keine feste Ausrichtung, alle Bildschirme scrollen, Maße der Ansichten kommen aus den tatsächlichen Abmessungen (`BoxWithConstraints`), der Zustand überlebt das Drehen (`AppViewModel`, `SaveableStateHolder` für Scrollpositionen).
@@ -2148,11 +2156,12 @@ KO-01 und KO-07 bis KO-11 sind SOLL (Stufe 3), stehen aber hier, weil KO-01 und 
 | ER-10 | nur `ACTION:DISPLAY` beim Schreiben | 10a | |
 | ER-11 | Alarme nur aus dem ICS, Hinweis im Formular | 10a, 16, 23b | S |
 | ER-12 | kein lokaler Ersatz | 16 | S |
-| DA-01 | Theme, `BarSurface`/Haze, Systemakzent | 06, 17 | G (Leistung, Akzent auf One UI) |
+| DA-01 | Theme, `BarSurface`/Haze, Systemakzent; Akzent aus Nextcloud (9.5) | 06, 17, 35 bis 39 | G (Leistung, Akzent auf One UI, Farben auf dem Gerät) |
 | DA-02 | app-lokales Hell/Dunkel, Einstellung | 06, 25a | |
 | DA-03 | `strings.xml`, keine Texte in `:core`/`:viewlogic` | alle UI-Pakete | |
 | DA-05 | `SheetHost` | 06 | G (Gefühl) |
 | DA-06 | `ColorMath.inkFor`, volle Färbung | 05, 19a, 20 | |
+| DA-07 | Einstellung "Akzentfarbe", `AccentSourceResolver`, `ServerAccent`, `ServerThemeService` (9.5) | 35 bis 39 | G (Farben auf dem Gerät) |
 | ES-01 | Einstellungs-Bildschirme | 25a | |
 | ES-02 | `AppSettings.weekStart` | 12, 17, 25a | |
 | ES-03 | `AppSettings.showWeekNumbers` | 12, 17, 25a | |
@@ -2233,6 +2242,12 @@ KO-01 und KO-07 bis KO-11 sind SOLL (Stufe 3), stehen aber hier, weil KO-01 und 
 | 32 | Stufe 3: `:platform`: Kontowechsel, Hinzufügen, Abbrechen, Abmelden inaktiver Konten | `:platform` | 31 |
 | 33 | Stufe 3: Oberfläche: Konten-Seite, Hinzufügen-Modus, Hinweise | `:app` | 32 |
 | 34 | Stufe 3: Prüfung und Abgleich der Dokumente | alle (nur Korrekturen) | 33 |
+| 35 | Akzentfarbe aus Nextcloud: Dokumentation (Anforderungen, Design, dieser Plan, Servertest) | nur Dokumente | 29 |
+| 36 | Akzentfarbe: `ServerAccent` (Farbrechnung, Helligkeitsgrenzen) | `:viewlogic` | 05 |
+| 37 | Akzentfarbe: Capabilities- und Themenclient | `:remote` | 03 |
+| 38 | Akzentfarbe: Zwischenspeicher im Verzeichnis, `ServerThemeService`, Auslöser nach dem Abgleich | `:core`, `:platform` | 30, 31, 36, 37 |
+| 39 | Akzentfarbe: Auflösung, Theme, Widgets, Einstellung "Akzentfarbe" | `:app` | 38 |
+| 40 | Akzentfarbe: Prüfung, Servercheck a2b, Abgleich der Dokumente | alle (nur Korrekturen) | 39 |
 
 Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` alle Module übersetzt, beginnt sie aber erst, wenn kein `:core`- oder `:platform`-Paket mehr läuft (nach 18).
 
@@ -2240,7 +2255,9 @@ Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` al
 
 `[01]` -> `[02, 03, 04, 05]` -> `[07, 08, 09]` -> `[06]` -> `[10a]` -> `[10b]` -> `[12]` -> `[13a]` -> `[13b]` -> `[14]` -> `[15]` -> `[16]` -> `[17]` -> `[18]` -> `[19a]` -> `[19b]` -> `[20]` -> `[21]` -> `[22a]` -> `[22b]` -> `[23a]` -> `[23b]` -> `[24]` -> `[25a]` -> `[25b]` -> `[26]` -> `[27]`
 
-**Wellen Stufe 3 (mehrere Konten, AP-28 bis AP-34):** `[28, 29]` -> `[30]` -> `[31]` -> `[32]` -> `[33]` -> `[34]`. AP-29 ist reine Dokumentation und läuft neben allem. AP-30 ändert `:model` und läuft allein (oder neben Dokumenten). AP-31 und AP-32 sind `:platform`-Pakete und laufen nicht gleichzeitig mit `:app` oder `:remote`. AP-33 und AP-34 laufen allein. AP-35 bis AP-40 (Akzentfarbe) gehören nicht zu diesem Abschnitt.
+**Wellen Stufe 3 (mehrere Konten, AP-28 bis AP-34):** `[28, 29]` -> `[30]` -> `[31]` -> `[32]` -> `[33]` -> `[34]`. AP-29 ist reine Dokumentation und läuft neben allem. AP-30 ändert `:model` und läuft allein (oder neben Dokumenten). AP-31 und AP-32 sind `:platform`-Pakete und laufen nicht gleichzeitig mit `:app` oder `:remote`. AP-33 und AP-34 laufen allein. AP-35 bis AP-40 (Akzentfarbe) stehen im nächsten Absatz.
+
+**Wellen Akzentfarbe (AP-35 bis AP-40, DA-01, DA-07):** gemeinsam mit den Stufe-3-Wellen gezählt, `[28, 29]` -> `[30]` -> `[31, 36]` -> `[32]` -> `[33]` -> `[34]` -> `[35, 37]` -> `[38]` -> `[39]` -> `[40]`. AP-36 ist ein reines `:viewlogic`-Paket und läuft neben AP-31, AP-32 und AP-37. AP-35 ist reine Dokumentation und läuft neben allem (hier nach AP-34, damit der Abgleich der Dokumente der Mehrkonten-Stufe schon abgeschlossen ist). AP-37 ist ein `:remote`-Paket und läuft nicht neben `:core`- oder `:platform`-Paketen. AP-38 (`:core` und `:platform`, ändert das Konten-Verzeichnis), AP-39 (`:app`) und AP-40 laufen allein. Den Teil von `:model` (`AccentSource`, `AppSettings.accentSource`) liefert AP-30.
 
 - Welle 2 und 3: vier bzw. drei Module ohne gegenseitige Abhängigkeit (`:ical`, `:remote`, `:store`, `:viewlogic`). Dauert AP-04 länger, darf es in Welle 3 weiterlaufen.
 - Ab Welle 4 gibt es keine sichere Parallelität mehr: Alle späteren Module übersetzen `:ical`, und `:viewlogic` ist nach AP-09 fertig. Parallel nur bei mindestens 8 GB freiem Speicher, sonst auch Welle 2 und 3 nacheinander in Nummernfolge.
@@ -2482,6 +2499,40 @@ Hinweis zu 19a: Die Darstellung hängt fachlich nur an 06 und 09; weil `:app` al
 - Ziel: voller Lauf `test :app:assembleDebug :app:lintDebug :platform:lintDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin`, danach beide `connectedDebugAndroidTest` auf `nck_api36`, Galerie-Screenshots (Konten-Seite hell, dunkel, Englisch, Einrichtung im Hinzufügen-Modus), Abgleich von 16 und der Anforderungen mit dem Code, Liste der Handprüfungen (`docs/servertest-plan.md` Abschnitt 4). Die Passworteingabe im Browser beim Login Flow v2 machen Agenten nicht.
 - Fertig: alles grün, Screenshots ohne Layoutprobleme.
 - Abhängig: 33. Parallel: nein.
+
+**AP-35 Dokumentation Akzentfarbe aus Nextcloud**
+- Ziel: `ANFORDERUNGEN.md` (DA-01 neu gefasst, DA-07 neu, ES-01, Abschnitte 17, 18, 20.2), `docs/DESIGN.md` (1, 2.2, 6.13, 9.1), dieses Dokument (7.5, 9.5, 12, 13, 16.3) und `docs/servertest-plan.md` (Servercheck a2b, Handprüfung Nr. 47 bis 52).
+- Fertig: IDs stimmig, Umlaute erhalten, keine Gedankenstriche.
+- Abhängig: 29. Parallel: ja, mit allem (keine Gradle-Aufrufe).
+
+**AP-36 `:viewlogic`: `ServerAccent`**
+- Ziel: `viewlogic/color/ServerAccent.kt`: sRGB nach CIELAB/LCh und zurück, `parseCssHex` (`#rgb`, `#rrggbb`), `tones(argb): AccentTonePair?`, Konstanten `LIGHT_L` 30 bis 50, `DARK_L` 65 bis 80, `MIN_CHROMA` 10 (9.5).
+- Tests: Rundlauf sRGB-Lab-sRGB bis auf 1 je Kanal; Farbe im Bereich unverändert (`#00679E`); Gelb, Marineblau, Rot, Schwarz, Grau, Weiß; Ergebnis immer in sRGB; Farbton bis auf 3 Grad gleich; mit einer Testkopie der Ableitung erreichen alle Farben 4,5:1 (Gegenprobe in AP-39).
+- Fertig: `bash tools/gradle-locked.sh :viewlogic:test` grün.
+- Abhängig: 05. Parallel: neben AP-31, AP-32 und AP-37 (nur `:viewlogic`).
+
+**AP-37 `:remote`: Capabilities- und Themenclient**
+- Ziel: `remote/ocs/ServerThemingClient.kt`: `ServerThemingApi { suspend fun theming(): DavResult<ServerTheming?> }`, `ServerTheming(color: Int?)`, interner OkHttp-Client mit `readJsonObject`, `RemoteApiFactory.serverThemingApi(baseUrl, credentials, timeouts = BACKGROUND)` (9.5).
+- Tests (`MockWebServer`, nur Beispiel-Hosts): Header; `#RRGGBB` und `#rgb`; Themenblock fehlt = `Ok(null)`; ungültige Farbe = `Ok(color = null)`; 401, 5xx, kein JSON, über 2 MB; fremde Weiterleitung abgelehnt; Name und Slogan nie in `toString`.
+- Fertig: `bash tools/gradle-locked.sh :remote:test` grün.
+- Abhängig: 03. Parallel: neben AP-35 und AP-36, nicht neben `:core`- oder `:platform`-Paketen.
+
+**AP-38 `:core` und `:platform`: Zwischenspeicher, `ServerThemeService`, Auslöser**
+- Ziel: `:platform`: `SettingsMapping` Schlüssel `accent_source`; `RegisteredAccount.serverColor` samt Kodierung im Verzeichnis-Speicher (`RegistryMirror` lässt es unberührt); `RegistryServerThemeStore`; `NcPlatform`: träge `serverTheme`, Auslöser nach dem Abgleich und bei neuem Konto, `serverAccentColor: StateFlow<Int?>` für den gebundenen Slot. `:core`: `SettingsService.setAccentSource`, neu `core/theme/ServerThemeService.kt` und Port `ServerThemeStore`. (`AccentSource` und `AppSettings.accentSource` liefert AP-30.)
+- Tests: Dienst (Erfolg, Themenblock fehlt, Fehler behält Zwischenspeicher, keine Zugangsdaten, offline, Abbruch wird weitergereicht); `PrefsSettingsStoreTest` und `SettingsMapping` (Vorgabe, unbekannte Werte); `serverColor` Rundlauf im Verzeichnis.
+- Fertig: `bash tools/gradle-locked.sh :model:test :core:test :platform:testDebugUnitTest` grün.
+- Abhängig: 30, 31, 36, 37. Parallel: nein.
+
+**AP-39 Oberfläche: Auflösung, Theme, Widgets, Einstellung "Akzentfarbe"**
+- Ziel: `ui/theme/AccentSourceResolver.kt` (rein); `MainActivity` und `ui/importing/ExternalEventActivity` sammeln `combine(settings, serverAccentColor)` statt einmaligem Lesen; `NcTheme` (KDoc); `widget/NcWidgets.kt` (`WidgetColors.of`) und `widget/WidgetRefresher.kt` (Auslöser im äußeren `merge`); `ui/settings/SettingsScreens.kt` (`AppearanceScreen`: `NcSelectRow` "Akzentfarbe" nach "Design"), `SettingsRoute.kt`, `SettingsModel.kt`, `SettingsTexts.kt`; Texte in `strings.xml` (de und en); Galerie-Szenarien mit Beispielfarben.
+- Tests: `AccentSourceResolverTest`; `AccentPaletteTest` mit Serverfarben (4,5:1 hell und dunkel); `SettingsModelTest`; `WidgetBuildersTest`, falls betroffen.
+- Fertig: `bash tools/gradle-locked.sh :app:testDebugUnitTest :app:assembleDebug` grün; mit gespeicherter Farbe kein falsch gefärbtes erstes Bild, Wechsel der Einstellung färbt sofort um, Widgets zeichnen neu.
+- Abhängig: 38. Parallel: nein.
+
+**AP-40 Prüfung Akzentfarbe, Servercheck a2b, Abgleich der Dokumente**
+- Ziel: voller Lauf wie AP-34, Emulator-Screenshots mit vier Beispielfarben in Hell und Dunkel; neue Prüfung a2b in `servercheck` (`ReadChecks.kt`, nutzt den Parser der App, nur Lesen, druckt nur "Farbe vorhanden/gültig", nie den Wert). Der Servercheck-Lauf gegen den echten Server nur mit Freigabe des Projektinhabers, sonst nur Übersetzen und Offline-Tests. Dokumente und Handprüfliste abgleichen.
+- Fertig: alles grün, Screenshots ohne Farb- oder Layoutprobleme.
+- Abhängig: 39. Parallel: nein.
 
 ---
 
@@ -2741,10 +2792,10 @@ Die Namen überschneiden sich nicht mit denen der Einzelkonto-Version (`nckalend
 }
 ```
 
-- Je Konto: `key`, `server`, `loginName`, `userId`, `displayName`, `authInvalid`, `lastActiveAt`, `teardown` (`null`, `LOGOUT` oder `REMOTE_WIPE`, 16.9). Global: `activeKey` (kann fehlen), `returnToKey` (nur während "Konto hinzufügen"), `nextKey` (der nächste freie Schlüssel).
+- Je Konto: `key`, `server`, `loginName`, `userId`, `displayName`, `authInvalid`, `lastActiveAt`, `teardown` (`null`, `LOGOUT` oder `REMOTE_WIPE`, 16.9) und ab AP-38 `serverColor` (ARGB oder `null`, Akzentfarbe aus Nextcloud, 9.5; ältere Einträge ohne das Feld gelten als `null`). Global: `activeKey` (kann fehlen), `returnToKey` (nur während "Konto hinzufügen"), `nextKey` (der nächste freie Schlüssel).
 - **Quelle der Wahrheit** eines Kontos ist seine Zeile `account` in der eigenen Datenbank. `RegistryMirror` kopiert sie bei jeder Änderung ins Verzeichnis. So kommt auch ein frisch eingerichtetes Konto ins Verzeichnis (und `returnToKey` wird gelöscht, 16.7). Das Verzeichnis ist damit ein Abbild für Anzeige und Auswahl, nie die einzige Kopie der Kontodaten.
 - Port in `:core`: `AccountRegistryStore` (`state: StateFlow<AccountRegistryState?>`, `update(transform)` schreibt dauerhaft und seriell und wirft bei Fehlschlag, `initialise(state)`). Umsetzung `PrefsAccountRegistryStore` in `:platform` über den vorhandenen `KeyValueStore` und `kotlinx.serialization` `JsonElement`. Ein beschädigter Wert liest sich wie ein leeres Verzeichnis (Folge: 16.12, Zeile "Verzeichnis beschädigt"). Alle Regeln (Wechseln, Hinzufügen, Abbrechen, Spiegeln, Markieren, Dubletten, Verwaiste) sind reine Funktionen in `AccountRegistryRules` (`:core`), mit Tests auf der JVM.
-- Spätere Erweiterung (Akzentfarbe aus dem Server, AP-38) legt am Eintrag ein Feld `serverColor` an. Es gehört nicht zu diesem Abschnitt.
+- Das Feld `serverColor` (AP-38) ist im Beispiel oben nicht gezeigt. Es ist ein Zwischenspeicher der Serverfarbe des Kontos (9.5), keine Quelle der Wahrheit: `RegistryMirror` lässt es unberührt, `ServerThemeService` schreibt es, es verschwindet mit dem Eintrag. Es hat keinen Einfluss auf die Invarianten in 16.4.
 
 ### 16.4 Invarianten
 

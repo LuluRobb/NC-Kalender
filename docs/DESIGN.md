@@ -12,7 +12,7 @@ Inhalt: 1 Grundsätze, 2 Farben und Tokens, 3 Typografie, 4 Maße und Abstände,
 
 Eine klare Android-App mit etwas Transparenz. Aufbau und Eindruck folgen der Vorlage-App "Nextcloud Calendar" (nur Anordnung und Eindruck, kein Code, keine Icons, keine Bilder). Die Termin-Gesten folgen dem Samsung-Kalender (7). Die Bedienelemente folgen Android: angedockte Leisten, Pfeil nach links zum Zurückgehen, Android-Schalter, Android-Dialoge, Bottom Sheets mit Griff, Menüs mit drei Punkten.
 
-1. **Termine sind das Farbigste.** Voll gefärbt, Schrift automatisch weiß oder dunkel (DA-06). Alles andere ist neutral, dazu ein Akzent (Systemakzent oder Blau, 2.2).
+1. **Termine sind das Farbigste.** Voll gefärbt, Schrift automatisch weiß oder dunkel (DA-06). Alles andere ist neutral, dazu ein Akzent (standardmäßig die Farbe des Nextcloud-Servers, alternativ Systemakzent oder Blau, 2.2).
 2. **Angedockt statt schwebend.** Leisten reichen von Rand zu Rand. Nichts schwebt als Kapsel oder Kreis über dem Inhalt. Es gibt keinen schwebenden Plus-Button: Der Button "+" für einen neuen Termin sitzt in der oberen Leiste der Hauptansicht (6.2, GE-08).
 3. **Transparenz nur auf Leisten.** Obere Leiste, Navigationsleiste und Fußleiste sind leicht durchscheinend mit Unschärfe, wenn Inhalt darunter läuft (2.4). Seitenleiste, Bottom Sheets, Dialoge, Menüs, Ortsvorschläge und Snackbar sind deckend. Raster, Termine, Listen und Felder sind nie transparent.
 4. **Rückmeldung beim Drücken:** Material-Ripple auf allen anklickbaren Elementen. Gedrückt-Anteil 10 % (hell) bzw. 12 % (dunkel) der Inhaltsfarbe, auf gefüllten Flächen 24 %. Runde Elemente (Icon-Buttons, Farbkreise, Wochentagskreise, Schalter-Knopf, Zähler-Knöpfe) haben einen runden Ripple. Der Fokus zeigt sich als Ring, nur bei Tastaturbedienung. Kein Schrumpfen.
@@ -79,7 +79,23 @@ Alpha-Angaben in Prozent sind die Deckkraft der genannten Farbe.
 
 ### 2.2 Akzent
 
-`AccentPalette` leitet die Akzentfarben aus zwei Systemtönen ab (Android 12 und neuer, DA-01): Ton 40 (`system_accent1_600`) und Ton 80 (`system_accent1_200`). Ohne lesbare Systemfarbe gilt Blau: Ton 40 `#0878BA`, Ton 80 `#29AEF7`. Die Ableitung ist reine Rechnung und auf der JVM getestet. Jede Textfarbe wird in 4-%-Schritten abgedunkelt (hell) bzw. aufgehellt (dunkel), bis sie 4,5:1 erreicht.
+`AccentPalette` leitet die Akzentfarben aus zwei Tönen ab: Ton 40 für Hell und Ton 80 für Dunkel (DA-01). Die Töne liefert die Quelle, die die Einstellung "Akzentfarbe" wählt (DA-07, 6.13). Die Ableitung ist reine Rechnung und auf der JVM getestet. Jede Textfarbe wird in 4-%-Schritten abgedunkelt (hell) bzw. aufgehellt (dunkel), bis sie 4,5:1 erreicht.
+
+**Quellen** (Einstellung "Akzentfarbe", gilt für alle Konten):
+
+| Wert | Ton 40 (hell), Ton 80 (dunkel) | Ersatz |
+|---|---|---|
+| Nextcloud (Standard) | Farbe des Servers: die eigene Primärfarbe des Nutzers, wenn er sie gesetzt hat, sonst die des Administrators. Zuletzt gelesener Wert des aktiven Kontos (Capabilities, `theming.color`) | Standardblau, wenn keine verwendbare Farbe vorliegt (D2) |
+| Hintergrundbild | Systemakzent (Android 12 und neuer): `system_accent1_600` (Ton 40) und `system_accent1_200` (Ton 80) | Standardblau, wenn das System keine Farbe liefert (vor Android 12 oder nicht lesbar) |
+| Standard | festes Blau: Ton 40 `#0878BA`, Ton 80 `#29AEF7` | - |
+
+Die Einstellung wählt genau eine Quelle, es gibt keine Rangfolge zwischen den Quellen: Nextcloud fällt bei fehlender Farbe nicht auf das Hintergrundbild zurück, sondern auf Standardblau. Nur Hintergrundbild fällt bei fehlender Systemfarbe auf Standardblau zurück.
+
+**Serverfarbe begrenzen:** Die Farbe des Servers ist oft sehr hell, sehr dunkel oder sehr gesättigt und taugt so nicht als Akzent. Die App rechnet sie in CIELAB (LCh) um und begrenzt nur die Helligkeit L*, Farbton und Buntheit bleiben (fällt das Ergebnis aus dem sRGB-Bereich, sinkt die Buntheit, bis es passt). Ton 40 (hell): L* von 30 bis 50. Ton 80 (dunkel): L* von 65 bis 80. Eine Farbe, die schon im Bereich liegt, bleibt unverändert. Die beiden Töne laufen danach unverändert durch die Ableitung unten, die weiter 4,5:1 erzwingt. **Neutrale Farben** (Buntheit C* unter 10, z. B. Schwarz, Weiß, Grau, ein fast farbloses Marken-Grau) ergäben keinen erkennbaren Akzent und gelten als nicht verwendbar: Standardblau. Ebenso bei fehlendem oder ungültigem Eintrag und bei einem Server ohne Themenangaben. Nur `#rgb` und `#rrggbb` werden gelesen.
+
+Flächen bleiben in allen Fällen neutral (Tabelle 2.1), `now` und `danger` folgen dem Akzent nie, Kalender- und Terminfarben sind unberührt (2.3).
+
+**Ableitung** der Tokens aus den zwei Tönen:
 
 | Token | Hell | Dunkel |
 |---|---|---|
@@ -384,7 +400,7 @@ Alle Seiten sind Ansicht-Bildschirme mit der Navigationsleiste (Zurück-Pfeil li
 | Seite | Inhalt |
 |---|---|
 | Konten | Seite "Konten" (KO-07 bis KO-10). Gruppe "Aktives Konto": Wertegruppe "Server", "Benutzer"; Rahmen-Button "Abmelden" (`danger`, volle Breite, KO-06). Nach Ablehnung der Anmeldung eine Warnfläche "Die Anmeldung wurde vom Server abgelehnt." mit "Erneut anmelden". Während des Abmeldens "Melde ab ...", bei einem Fehler eine Meldung mit "Erneut versuchen". Dialog "Abmelden?": "Beim Abmelden werden alle lokalen Daten des Kontos gelöscht, auch wartende Änderungen." mit fetter Warnung "Achtung: n Änderungen wurden noch nicht hochgeladen und gehen beim Abmelden verloren." (auch Konflikte und abgelehnte), Buttons "Abbrechen", "Abmelden". Dieselbe Warnung und derselbe Dialog gelten beim Abmelden eines weiteren Kontos, mit dessen Daten und dessen wartenden Änderungen. Abschnitt "Weitere Konten" (nur wenn es welche gibt): je Konto eine Zeile von mindestens 72 mit Avatar 40 (Initialen), Name 16/600 und Server 14 `label2`, bei abgelaufener Anmeldung zusätzlich "Anmeldung abgelaufen" in `danger`. Tippen auf die Zeile wechselt das Konto (D1: kurzer App-Neustart): ein Vollbild-Overlay mit Spinner und "Wechsle zu <Name> ..." deckt den Neustart ab, die Zeile ist währenddessen gesperrt. Am Zeilenende ein Menü-Button (40 dp, "Weitere Optionen für <Name>") mit dem Eintrag "Abmelden" (`danger`). Darunter die Zeile "Konto hinzufügen" mit dem Icon `PersonAdd` in einem Kreis 40 (`accentSoft`, `accentInk`, Pfeil 20 `label3`), die in die Einrichtung im Hinzufügen-Modus führt (6.19). Fußnote 12 `label2`: "Erinnerungen, Benachrichtigungen und Widgets gelten nur für das aktive Konto." Alle Einstellungen außer denen zum Konto selbst (Design, Wochenbeginn, Standarddauer, Standarderinnerungen, Sync-Intervall) gelten für alle Konten (D3) |
-| Darstellung | Auswahlzeile "Design": System, Hell, Dunkel (DA-02). Zeile "Sprache" mit Extern-Icon, öffnet die Spracheinstellung des Geräts (DA-04) |
+| Darstellung | Auswahlzeile "Design": System, Hell, Dunkel (DA-02). Danach die Auswahlzeile "Akzentfarbe" (`NcSelectRow`, DA-07): Nextcloud (Standard), Hintergrundbild, Standard (Blau), mit dem gewählten Wert als zweiter Zeile. Ein Wechsel färbt App und Widgets sofort um (2.2). Zeile "Sprache" mit Extern-Icon, öffnet die Spracheinstellung des Geräts (DA-04) |
 | Kalender | Auswahlzeile "Wochenbeginn": Montag, Samstag, Sonntag. Schalter "Kalenderwochen anzeigen". Auswahlzeile "Standarddauer": 15, 30, 45, 60, 90, 120 ("60 Min.") |
 | Erinnerungen | Gruppenüberschrift "Standard für neue Termine", darunter die Auswahlzeilen "Termine mit Uhrzeit" (Keine, Zu Beginn, 5, 10, 15, 30 Minuten vorher, 1 Stunde vorher, 1 Tag vorher) und "Ganztägige Termine" (Keine, Am selben Tag um 9 Uhr, Am Vortag um 9 Uhr, Am Vortag um 18 Uhr). Keine Berechtigungszeilen mehr. Fehlt eine Berechtigung, steht oben eine Warnfläche (`NcNotice`) mit dem Textbutton "Berechtigungen", der die Seite "Berechtigungen" öffnet (Zurück führt von dort zur Wurzel der Einstellungen, AN-18) |
 | Berechtigungen | Eigene Seite (ER-07), erreichbar über die Gruppe "Berechtigungen" der Wurzel. Zwei Zeilen "Benachrichtigungen" und "Genaue Alarme" im selben Aufbau wie in der Einrichtung (6.19): "Erlaubt" (`positive`) oder Status "Noch nicht erlaubt" in `danger` und der gefüllte Knopf "Erlauben" mit Extern-Icon, die ganze Zeile tippbar |
@@ -537,7 +553,7 @@ Es gibt keinen senkrechten Bildlauf, kein Pinch und keine Auswahl, die eine Ber�
 
 ### 9.1 Gemeinsames
 
-Zwei Startbildschirm-Widgets mit Jetpack Glance (WI-01, WI-02). Sie zeichnen nur, was `WidgetBuilders` liefert. Kein periodisches Update, sie werden nach jedem Sync, jeder eigenen Änderung und nach Mitternacht neu gezeichnet (WI-03). Fläche: `bg` zu 92 % (`#FFFFFF` hell, `#121212` dunkel), Radius 24, Innenabstand 12 / 8 / 12 / 12 (links, oben, rechts, unten). Farben `label`, `label2`, `label3` und `accentFill` wie die App. Die Widgets folgen dem Hell-Dunkel-Modus des Geräts, nicht der Einstellung der App. Ohne Konto: "In NC Kalender anmelden", vor dem ersten Start "NC Kalender öffnen" (14/500 `label2`, mittig). Termine kommen nur aus sichtbaren Kalendern (KA-02). Die Widgets zeigen nur das aktive Konto (KO-09) und zeichnen sich nach einem Kontowechsel beim Start neu. Gibt es kein aktives Konto (z. B. beim Hinzufügen), gilt "In NC Kalender anmelden".
+Zwei Startbildschirm-Widgets mit Jetpack Glance (WI-01, WI-02). Sie zeichnen nur, was `WidgetBuilders` liefert. Kein periodisches Update, sie werden nach jedem Sync, jeder eigenen Änderung und nach Mitternacht neu gezeichnet (WI-03). Fläche: `bg` zu 92 % (`#FFFFFF` hell, `#121212` dunkel), Radius 24, Innenabstand 12 / 8 / 12 / 12 (links, oben, rechts, unten). Farben `label`, `label2`, `label3` und `accentFill` wie die App: `accentFill` kommt aus derselben Quelle wie der Akzent der App (Einstellung "Akzentfarbe", 2.2, DA-07) und wird bei einer Änderung der Einstellung und nach dem Lesen einer neuen Serverfarbe neu gezeichnet. Die Widgets folgen dem Hell-Dunkel-Modus des Geräts, nicht der Einstellung der App. Ohne Konto: "In NC Kalender anmelden", vor dem ersten Start "NC Kalender öffnen" (14/500 `label2`, mittig). Termine kommen nur aus sichtbaren Kalendern (KA-02). Die Widgets zeigen nur das aktive Konto (KO-09) und zeichnen sich nach einem Kontowechsel beim Start neu. Gibt es kein aktives Konto (z. B. beim Hinzufügen), gilt "In NC Kalender anmelden".
 
 ### 9.2 Monat und Woche
 
