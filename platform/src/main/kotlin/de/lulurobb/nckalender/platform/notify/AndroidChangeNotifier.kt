@@ -64,6 +64,18 @@ class AndroidChangeNotifier(
         }
     }
 
+    /**
+     * Removes every notification of the channel `changes`: the single ones and the summaries of all calendars. Used when the
+     * process leaves its account (switch, add, cancel of an add: notifications belong to the active account only, KO-09,
+     * architektur 16.6). A class method on purpose: the [ChangeNotifier] interface of `:core` does not know it. Notifications of
+     * other channels (reminders) are left alone. Idempotent.
+     */
+    fun cancelAll() {
+        for (active in manager.activeNotifications) {
+            if (active.notification.channelId == NotificationContract.CHANNEL_CHANGES) manager.cancel(active.tag, active.id)
+        }
+    }
+
     /** One notification per event: the tag has the event UID only, so repeated changes to one series replace each other. */
     private fun tagOf(calendarId: Long, notice: ChangeNotice) = "$TAG_PREFIX$calendarId\u0000${notice.uid}"
 

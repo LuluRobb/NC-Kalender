@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.core.account.AccountRegistryStore
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.AccountTeardown
 import de.lulurobb.nckalender.core.account.CredentialStore
+import de.lulurobb.nckalender.core.account.DatabaseCloser
 import de.lulurobb.nckalender.core.account.LocalDataWiper
 import de.lulurobb.nckalender.core.account.NoOpDatabaseCloser
 import de.lulurobb.nckalender.core.account.NoOpSyncControl
@@ -74,10 +75,19 @@ internal class SlotPorts(
 
     /**
      * A teardown over the ports of the slot [key] that has no effect on the running process: no sync, no alarm, no
-     * notification and no database to close (nothing of the slot is open). The start-up uses it to finish the logout or
+     * notification and, by default, no database to close (nothing of the slot is open). The start-up uses it to finish the logout or
      * wipe of a slot that was started earlier (16.9); the slot never is the one in use, so the shared caches stay.
+     *
+     * [databaseCloser] closes the database of the slot when one was opened on purpose: the logout of an inactive account
+     * (`InactiveAccounts`) opens a temporary driver on the slot and hands its close here. The start-up opens nothing and
+     * keeps the default.
      */
-    fun inertTeardown(key: AccountKey, settings: SettingsService, remote: AccountRemote): AccountTeardown =
+    fun inertTeardown(
+        key: AccountKey,
+        settings: SettingsService,
+        remote: AccountRemote,
+        databaseCloser: DatabaseCloser = NoOpDatabaseCloser,
+    ): AccountTeardown =
         AccountTeardown(
             syncControl = NoOpSyncControl,
             syncScheduler = NoOpSyncScheduler,
@@ -85,7 +95,7 @@ internal class SlotPorts(
             notifier = NoOpReminderNotifier,
             credentials = credentials(key),
             pendingLogins = pendingLogin(key),
-            databaseCloser = NoOpDatabaseCloser,
+            databaseCloser = databaseCloser,
             wiper = wiper(key, wipeSharedCaches = false),
             settings = settings,
             marker = marker(key),

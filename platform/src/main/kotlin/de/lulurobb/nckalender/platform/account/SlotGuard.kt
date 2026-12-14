@@ -14,7 +14,10 @@ import de.lulurobb.nckalender.platform.db.SlotRefusal
  */
 internal class SlotGuard(private val registry: AccountRegistryStore, private val key: AccountKey) {
 
-    /** Set once the process starts to leave the slot; never reset (the process restarts). */
+    /**
+     * Set once the process starts to leave the slot (`AccountSwitcher`, step 1). It stays set when the registry write succeeded
+     * (the process restarts). Only the undo of a failed switch, add or cancel resets it.
+     */
     @Volatile
     var leaving: Boolean = false
 

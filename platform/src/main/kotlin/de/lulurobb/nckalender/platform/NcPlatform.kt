@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import de.lulurobb.nckalender.core.account.AccountKey
 import de.lulurobb.nckalender.core.account.AccountRegistryRules
+import de.lulurobb.nckalender.core.account.AccountRegistryState
 import de.lulurobb.nckalender.core.account.AccountRegistryStore
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.AccountRepository
@@ -60,9 +61,13 @@ import de.lulurobb.nckalender.ical.importing.IcsImportSplitter
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
 import de.lulurobb.nckalender.model.ObjectId
+import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.platform.account.AccountSlotNames
+import de.lulurobb.nckalender.platform.account.AccountSwitcher
 import de.lulurobb.nckalender.platform.account.AndroidSlotInventory
+import de.lulurobb.nckalender.platform.account.InactiveAccounts
 import de.lulurobb.nckalender.platform.account.LegacyDataCleanup
 import de.lulurobb.nckalender.platform.account.PrefsAccountRegistryStore
 import de.lulurobb.nckalender.platform.account.RegistryMirror
@@ -103,6 +108,7 @@ import de.lulurobb.nckalender.platform.system.SystemAccent
 import de.lulurobb.nckalender.platform.system.SystemAccentColors
 import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
+import de.lulurobb.nckalender.remote.http.DavResult
 import de.lulurobb.nckalender.remote.place.PlaceApi
 import de.lulurobb.nckalender.remote.xml.XmlParserFactory
 import de.lulurobb.nckalender.store.createDatabase
@@ -115,12 +121,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import android.os.SystemClock
@@ -141,6 +150,12 @@ import android.os.SystemClock
  * or else `nextKey`, and to slot 1 while the registry is missing. Everything per account (credentials, pending login, database
  * driver, wiper, objects folder, sync version store, backfill marker, teardown marker) is built for that slot and never changes
  * in this process. Another account is reached by a restart of the process.
+ *
+ * **Account operations (KO-07, KO-08, KO-10, architektur 16.6, 16.7, 16.9).** [accountList] and [returnToAccount] show the
+ * registry. [switchAccount], [addAccount] and [cancelAddAccount] leave the slot in a fixed order and restart the process
+ * (`AccountSwitcher`); [logoutAccount] of the account in use is [logoutAndRestart], of any other account it runs without a
+ * restart (`InactiveAccounts`, [pendingChangesOf] gives the warning number). All of them share one lock: a second operation
+ * answers `BUSY`, and after one that ends in a restart the lock is never released.
  *
  * **Cycles.** The sync coordinator, the account service and the teardown refer to each other (the coordinator runs the
  * engine, the engine calls the account service, the teardown stops the coordinator); the materializer, the planner and the
@@ -211,6 +226,25 @@ class NcPlatform private constructor(
     /** Refuses database and hooks while the registry is missing, a teardown of the slot is pending or the slot is being left (16.5). */
     internal val slotGuard = SlotGuard(accountRegistry, slotKey)
 
+    /** The one lock of the account operations: switch, add, cancel of an add, logout of any account (16.6). */
+    private val accountOperations = Mutex()
+
+    /** The accounts for the list under Einstellungen > Konten (KO-07): the ready entries of the registry by key, the account of this process marked active. Empty while the registry is missing. */
+    val accountList: StateFlow<List<AccountListItem>> =
+        accountRegistry.state.map(::accountItemsOf).stateIn(appScope, SharingStarted.Eagerly, accountItemsOf(accountRegistry.state.value))
+
+    /** While an account is being added: the account "Zurück zu ..." leads to (KO-08), else null. */
+    val returnToAccount: StateFlow<AccountListItem?> =
+        accountRegistry.state.map(::returnItemOf).stateIn(appScope, SharingStarted.Eagerly, returnItemOf(accountRegistry.state.value))
+
+    private fun accountItemsOf(state: AccountRegistryState?): List<AccountListItem> =
+        state?.let { AccountRegistryRules.listItems(it, slotKey) }.orEmpty()
+
+    private fun returnItemOf(state: AccountRegistryState?): AccountListItem? {
+        val key = state?.returnToKey ?: return null
+        return accountItemsOf(state).firstOrNull { it.key == key }
+    }
+
     /** The app password of the slot, encrypted with a Keystore key (KO-03). */
     val credentialStore: CredentialStore = slotPorts.credentials(slotKey)
 
@@ -236,7 +270,10 @@ class NcPlatform private constructor(
     val reminderNotifier: ReminderNotifier by lazy { AndroidReminderNotifier(appContext, time) }
 
     /** Change notifications of shared calendars in the channel "Änderungen in geteilten Kalendern" (ER-08, DESIGN 9.3). Creates the channel on first use. */
-    val changeNotifier: ChangeNotifier by lazy { AndroidChangeNotifier(appContext, time) }
+    val changeNotifier: ChangeNotifier get() = androidChangeNotifier
+
+    /** The same notifier with its class method `cancelAll`, which the account switch uses (the `:core` interface does not have it). */
+    private val androidChangeNotifier: AndroidChangeNotifier by lazy { AndroidChangeNotifier(appContext, time) }
 
     /** Installs the downloaded update through the package installer (UP-02, UP-03, UP-05, 10.3). */
     val apkInstaller: ApkInstaller by lazy { PackageInstallerApkInstaller(appContext) }
@@ -724,16 +761,94 @@ class NcPlatform private constructor(
     }
 
     /**
-     * Logs out (KO-06) and restarts the process. A logout whose last steps failed still restarts: the marker stays and the
-     * next start finishes it. The notice "device entry may remain" is in the settings for the setup screen.
+     * Logs out the account of this process (KO-06) and restarts the process; it comes up in the next account or in the setup. A
+     * logout whose last steps failed still restarts: the marker stays and the next start finishes it. The notice "device entry
+     * may remain" is in the settings for the setup screen. Waits for a running account operation (a switch that fails gives the
+     * lock back); the lock is not released afterwards, the process ends.
      */
     suspend fun logoutAndRestart() {
+        accountOperations.lock()
+        logoutActiveAndRestart()
+    }
+
+    /** The logout of the account of this process; the caller holds [accountOperations] and keeps it. */
+    private suspend fun logoutActiveAndRestart() {
         try {
             logoutService.logout()
         } catch (_: TeardownIncompleteException) {
             // The restart finishes it (start-up step 2).
         }
         restartProcess()
+    }
+
+    private val accountSwitcher: AccountSwitcher by lazy {
+        AccountSwitcher(
+            registry = accountRegistry,
+            boundKey = slotKey,
+            lock = accountOperations,
+            leaving = { slotGuard.leaving = it },
+            syncControl = syncControl,
+            cancelWork = { syncScheduler.cancelAll() },
+            cancelAlarm = { alarmScheduler.scheduleNext(null) },
+            cancelReminderNotifications = { reminderNotifier.cancelAll() },
+            cancelChangeNotifications = { androidChangeNotifier.cancelAll() },
+            readLastUpdateCheck = { settingsService.settings.value.lastUpdateCheckAt },
+            writeLastUpdateCheck = { settingsService.setLastUpdateCheckAt(it) },
+            rescheduleReminders = { reminderService.refreshAndSchedule() },
+            applySyncInterval = { applySyncIntervalIfAccount() },
+            pendingLogin = pendingLoginStore,
+            revokeCandidate = { baseUrl, credentials -> accountRemote.appPassword(baseUrl, credentials).revoke() is DavResult.Ok },
+            onRevokeFailed = { settingsService.setRevokeFailedNoticePending(true) },
+            restart = ::restartProcess,
+        )
+    }
+
+    private val inactiveAccounts: InactiveAccounts by lazy {
+        InactiveAccounts(
+            registry = accountRegistry,
+            boundKey = slotKey,
+            lock = accountOperations,
+            time = time,
+            settings = settingsService,
+            remote = accountRemote,
+            openDriver = { key -> AndroidDatabase.openDriver(appContext, slotPorts.databaseName(key)) },
+            objectsDirectory = slotPorts::objectsDirectory,
+            credentials = slotPorts::credentials,
+            teardownOf = { key, closer -> slotPorts.inertTeardown(key, settingsService, accountRemote, closer) },
+        )
+    }
+
+    /**
+     * Switches to the account [key] (KO-07): stops sync, alarm and notifications of this one, writes the registry and restarts the
+     * process (`AccountSwitcher`, 16.6). `RESTARTING` when the restart is under way (show "Wechsle zu ..." and wait), `DONE` when [key] is
+     * the account of this process already, `BUSY` while another account operation runs, `FAILED` when nothing could be done (everything
+     * was undone, the user may try again).
+     */
+    suspend fun switchAccount(key: AccountKey): AccountActionResult = accountSwitcher.switchTo(key)
+
+    /** Starts adding an account (KO-08): restarts into an empty slot, with the account of this process as the return target. Results as [switchAccount]. */
+    suspend fun addAccount(): AccountActionResult = accountSwitcher.beginAdd()
+
+    /** Cancels the add that is running (KO-08): revokes the candidate app password (best effort) and restarts into the account that was active before. Results as [switchAccount]. */
+    suspend fun cancelAddAccount(): AccountActionResult = accountSwitcher.cancelAdd()
+
+    /**
+     * The number of changes of the account [key] that are not on the server, for the warning before its logout (KO-06, KO-10). Of an
+     * inactive account it is read from its own database through a temporary connection, 0 when that cannot be read.
+     */
+    suspend fun pendingChangesOf(key: AccountKey): Int =
+        if (key == slotKey) logoutService.pendingChangesForLogout().total else inactiveAccounts.pendingChanges(key)
+
+    /**
+     * Logs out the account [key] (KO-06, KO-10). The account of this process goes the way of [logoutAndRestart] and the result is `RESTARTING`
+     * (`BUSY` while another account operation runs). Any other account is removed without a restart: `DONE`, `BUSY`, or `FAILED` (unknown
+     * account or its database could not be opened; nothing changed). A revoke that failed sets the notice once (`revokeFailedNoticePending`).
+     */
+    suspend fun logoutAccount(key: AccountKey): AccountActionResult {
+        if (key != slotKey) return inactiveAccounts.logout(key)
+        if (!accountOperations.tryLock()) return AccountActionResult.BUSY
+        logoutActiveAndRestart()
+        return AccountActionResult.RESTARTING
     }
 
     /** Restarts the app process (see [ProcessRestart]). Call it after a logout or wipe; the database must not be used afterwards. */

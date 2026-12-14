@@ -55,13 +55,10 @@ data class AppSettings(
     /** A remote wipe happened and the user has not been told yet. */
     val wipeNoticePending: Boolean = false,
     /**
-     * Marker of a logout or remote wipe that has started and is not finished (KO-06, 7.11). It lives in the device
-     * settings because they survive the teardown; at the next start the app finishes the teardown before it opens any
-     * database. Set first, removed last. Must be persisted durably (commit, not a lazy apply).
-     *
-     * Legacy since the multi-account registry (KO-06, KO-11): the teardown marker of an account lives in its registry
-     * entry. This flag is only read by the one-time cleanup of the single-account version and by the temporary adapter
-     * of the platform until the registry store is wired.
+     * Legacy flag of the single-account version (KO-06, KO-11): the marker of a logout or remote wipe that had started and was
+     * not finished. Since the multi-account registry the teardown marker of an account lives in its registry entry
+     * (`TeardownMarker`); this field is no longer set or read by the teardown. It is only reset by the one-time cleanup of the
+     * old data (`LegacyDataCleanup`). The field stays so that old stored values still map.
      */
     val teardownPending: Boolean = false,
     /** A logout could not revoke the app password on the server and the user has not been told yet (KO-06). */
