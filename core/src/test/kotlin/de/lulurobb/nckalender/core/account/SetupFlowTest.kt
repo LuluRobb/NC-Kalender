@@ -526,6 +526,95 @@ class SetupFlowTest {
         }
     }
 
+    // ---- duplicate protection (KO-08) ----
+
+    @Test
+    fun `KO-08 a user that is set up in another slot ends in ACCOUNT_EXISTS, nothing is stored and the candidate is revoked`() = runTest {
+        harness().use { h ->
+            val asked = mutableListOf<Pair<String, String>>()
+            val flow = h.setupFlow(this) { server, user ->
+                asked += server to user
+                true
+            }
+            val views = recordViews(flow)
+            h.loginFlow.pollScript += approved(password = "duplicate-password")
+
+            flow.start()
+            advanceUntilIdle()
+            flow.submitAddress("cloud.example.org")
+            advanceUntilIdle()
+
+            assertEquals(listOf(BASE to "alice"), asked)
+            assertEquals(SetupView.EnterServer(BASE, SetupError.ACCOUNT_EXISTS, false), flow.view.value)
+            assertTrue(views.none { it == SetupView.Done })
+            assertNull(h.accounts.account(), "no account row")
+            assertNull(h.credentials.stored)
+            assertEquals(emptyList(), h.credentials.saves, "the candidate never became the live login")
+            assertNull(h.pendingLogins.load(), "the running login is deleted")
+            assertEquals(1, h.appPassword.revokes, "the candidate app password is revoked")
+            assertEquals(Credentials(BASE, "alice-login", "duplicate-password"), h.appPassword.created.single().second)
+            assertEquals(emptyList(), h.scheduler.requests)
+            assertEquals(0, h.control.unblockCount)
+        }
+    }
+
+    @Test
+    fun `KO-08 a new account that is not a duplicate is set up and the check sees the checked address and the user id`() = runTest {
+        harness().use { h ->
+            val asked = mutableListOf<Pair<String, String>>()
+            val flow = h.setupFlow(this) { server, user ->
+                asked += server to user
+                false
+            }
+            h.loginFlow.pollScript += approved()
+            flow.start()
+            advanceUntilIdle()
+            flow.submitAddress("cloud.example.org")
+            advanceUntilIdle()
+            assertEquals(SetupView.Done, flow.view.value)
+            assertEquals(listOf(BASE to "alice"), asked)
+            assertEquals("alice", h.accounts.account()!!.userId)
+            assertEquals(0, h.appPassword.revokes)
+        }
+    }
+
+    @Test
+    fun `KO-08 a re-login of the account of the slot is never a duplicate`() = runTest {
+        harness().use { h ->
+            var asks = 0
+            val flow = h.setupFlow(this) { _, _ ->
+                asks++
+                true
+            }
+            h.existingAccount(state = AccountState.AUTH_INVALID)
+            h.loginFlow.pollScript += approved(password = "fresh-password")
+            flow.start(relogin = true)
+            advanceUntilIdle()
+            assertEquals(SetupView.Done, flow.view.value)
+            assertEquals(0, asks, "the check is only for a slot without an account")
+            assertEquals("fresh-password", h.credentials.stored!!.appPassword)
+            assertEquals(AccountState.ACTIVE, h.accounts.account()!!.state)
+            assertEquals(0, h.appPassword.revokes)
+        }
+    }
+
+    @Test
+    fun `KO-08 a duplicate whose revoke fails is still dropped locally`() = runTest {
+        harness().use { h ->
+            val flow = h.setupFlow(this) { _, _ -> true }
+            h.appPassword.revokeResult = failed(RemoteFailure.Unreachable)
+            h.loginFlow.pollScript += approved()
+            flow.start()
+            advanceUntilIdle()
+            flow.submitAddress("cloud.example.org")
+            advanceUntilIdle()
+            assertEquals(SetupView.EnterServer(BASE, SetupError.ACCOUNT_EXISTS, false), flow.view.value)
+            assertNull(h.pendingLogins.load())
+            assertNull(h.credentials.stored)
+            assertNull(h.accounts.account())
+        }
+    }
+
     @Test
     fun `KO-04 in re-login mode the stored address cannot be changed`() = runTest {
         setup { flow, _ ->

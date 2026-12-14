@@ -74,6 +74,7 @@ import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.place.DeviceLocation
 import de.lulurobb.nckalender.platform.place.MapSupport
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
+import de.lulurobb.nckalender.platform.settings.SettingsTeardownMarker
 import de.lulurobb.nckalender.platform.startup.ForegroundSync
 import de.lulurobb.nckalender.platform.startup.StartController
 import de.lulurobb.nckalender.platform.startup.StartupSequence
@@ -332,6 +333,7 @@ class NcPlatform private constructor(
             databaseCloser = databaseCloser,
             wiper = localDataWiper,
             settings = settingsService,
+            marker = SettingsTeardownMarker(settingsService),
             remote = accountRemote,
         )
     }

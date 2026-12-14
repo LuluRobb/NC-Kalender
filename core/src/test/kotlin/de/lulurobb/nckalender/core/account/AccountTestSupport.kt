@@ -295,6 +295,37 @@ class RecordingWiper(private val log: EventLog) : LocalDataWiper {
     }
 }
 
+/**
+ * In-memory teardown marker with switchable failures. [kind] is what is pending (null = nothing); a remote wipe is never
+ * downgraded to a logout, like in the registry marker.
+ */
+class FakeTeardownMarker : TeardownMarker {
+    @Volatile var kind: TeardownKind? = null
+    val pending: Boolean get() = kind != null
+    var markFailure: RuntimeException? = null
+    var completeFailure: RuntimeException? = null
+    @Volatile var markCount = 0
+    @Volatile var completeCount = 0
+
+    /** Runs inside every mark, before it is stored. */
+    var onMark: () -> Unit = {}
+
+    override suspend fun pendingKind(): TeardownKind? = kind
+
+    override suspend fun mark(kind: TeardownKind) {
+        onMark()
+        markFailure?.let { throw it }
+        markCount++
+        this.kind = if (this.kind == TeardownKind.REMOTE_WIPE || kind == TeardownKind.REMOTE_WIPE) TeardownKind.REMOTE_WIPE else kind
+    }
+
+    override suspend fun complete() {
+        completeFailure?.let { throw it }
+        completeCount++
+        kind = null
+    }
+}
+
 class FakeAccountRemote(
     val status: FakeStatusApi,
     val loginFlow: FakeLoginFlowApi,
@@ -367,6 +398,7 @@ class AccountHarness(val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.
     val wiper = RecordingWiper(log)
     val settingsStore = InMemorySettingsStore()
     val settings = SettingsService(settingsStore, scheduler)
+    val marker = FakeTeardownMarker()
     var databaseClosed = 0
     val closer = DatabaseCloser {
         log.add("db-close")
@@ -384,7 +416,7 @@ class AccountHarness(val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.
     }
 
     private fun newTeardown(): AccountTeardown =
-        AccountTeardown(control, scheduler, alarms, notifier, credentials, pendingLogins, closer, wiper, settings, remote, ioDispatcher)
+        AccountTeardown(control, scheduler, alarms, notifier, credentials, pendingLogins, closer, wiper, settings, marker, remote, ioDispatcher)
 
     private fun wire() {
         teardown = newTeardown()
@@ -397,13 +429,13 @@ class AccountHarness(val ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.
     fun restartedTeardown(): AccountTeardown = newTeardown()
 
     /** A flow whose virtual time is the test scheduler's time (the 20 minute expiry runs on it too). */
-    fun setupFlow(test: TestScope): SetupFlow {
+    fun setupFlow(test: TestScope, isDuplicate: suspend (String, String) -> Boolean = { _, _ -> false }): SetupFlow {
         // an own dispatcher on the same virtual clock: a hop to the I/O dispatcher is a real suspension point
         val flow = SetupFlow(
             dispatcher = StandardTestDispatcher(test.testScheduler), remote = remote, accounts = accounts, credentialStore = credentials, pendingLogins = pendingLogins,
             syncScheduler = scheduler, syncControl = control, time = clock,
             ticker = { test.testScheduler.currentTime * 1_000_000L },
-            pollInterval = Duration.ofSeconds(2), ioDispatcher = ioDispatcher,
+            pollInterval = Duration.ofSeconds(2), ioDispatcher = ioDispatcher, isDuplicate = isDuplicate,
         )
         flows += flow
         logoutService = LogoutService(remote, store, accounts, credentials, teardown, settings, flow, ioDispatcher)

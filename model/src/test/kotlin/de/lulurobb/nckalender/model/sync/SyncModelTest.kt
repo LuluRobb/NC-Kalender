@@ -47,7 +47,7 @@ class SyncModelTest {
 
     @Test
     fun `setup errors cover the planned cases`() {
-        assertEquals(15, SetupError.entries.size)
+        assertEquals(16, SetupError.entries.size)
         assertEquals(SetupError.HTTPS_REQUIRED, SetupError.valueOf("HTTPS_REQUIRED"))
     }
 

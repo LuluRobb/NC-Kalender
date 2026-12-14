@@ -16,6 +16,13 @@ enum class DefaultTimedReminder { NONE, AT_START, MINUTES_5, MINUTES_10, MINUTES
 enum class DefaultAllDayReminder { NONE, SAME_DAY_9, DAY_BEFORE_9, DAY_BEFORE_18 }
 
 /**
+ * Where the accent color of the app comes from (DA-07): the color of the Nextcloud server of the active account, the
+ * wallpaper of the device, or the fixed standard blue. Falls back to the standard blue when the chosen source gives no
+ * usable color.
+ */
+enum class AccentSource { NEXTCLOUD, WALLPAPER, DEFAULT }
+
+/**
  * Persisted main view (AN-06); the day view is stored as MONTH. The UI state that also has the
  * day view is CalendarMode in :app.
  */
@@ -35,6 +42,8 @@ data class AppSettings(
     val defaultAllDayReminder: DefaultAllDayReminder = DefaultAllDayReminder.DAY_BEFORE_18,
     /** DA-02. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** DA-07: default is the color of the Nextcloud server. */
+    val accentSource: AccentSource = AccentSource.NEXTCLOUD,
     /** SY-06. */
     val syncInterval: SyncInterval = SyncInterval.HOUR_1,
     /** AN-06. */
@@ -49,6 +58,10 @@ data class AppSettings(
      * Marker of a logout or remote wipe that has started and is not finished (KO-06, 7.11). It lives in the device
      * settings because they survive the teardown; at the next start the app finishes the teardown before it opens any
      * database. Set first, removed last. Must be persisted durably (commit, not a lazy apply).
+     *
+     * Legacy since the multi-account registry (KO-06, KO-11): the teardown marker of an account lives in its registry
+     * entry. This flag is only read by the one-time cleanup of the single-account version and by the temporary adapter
+     * of the platform until the registry store is wired.
      */
     val teardownPending: Boolean = false,
     /** A logout could not revoke the app password on the server and the user has not been told yet (KO-06). */

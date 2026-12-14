@@ -52,7 +52,7 @@ class AccountServiceTest {
             assertEquals(0, h.databaseClosed)
             assertEquals(0, h.control.stopAndBlockCount + h.control.blockCount)
             assertEquals("old-app-password", h.credentials.stored!!.appPassword)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
         }
     }
 
@@ -79,7 +79,7 @@ class AccountServiceTest {
             assertEquals(listOf(BASE to "old-app-password"), h.wipe.successes)
             val settings = h.settingsStore.settings.value
             assertTrue(settings.wipeNoticePending)
-            assertFalse(settings.teardownPending, "the marker is removed last")
+            assertFalse(h.marker.pending, "the marker is removed last")
             assertEquals(ThemeMode.DARK, settings.themeMode, "device settings stay")
             // B1: the database is unusable and nothing in :core touches it any more
             assertFails { h.env.count("account") }
@@ -103,7 +103,7 @@ class AccountServiceTest {
             assertEquals(listOf(BASE to "old-app-password"), h.wipe.successes, "the confirmation was not cancelled with the worker")
             assertTrue(h.settingsStore.settings.value.wipeNoticePending)
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
             assertTrue(worker.isCancelled || outcome == AuthRejectionOutcome.WIPED)
         }
     }
@@ -116,7 +116,7 @@ class AccountServiceTest {
             h.wipe.successHangs = true
             assertEquals(AuthRejectionOutcome.WIPED, h.accountService.authenticationRejected(rejected))
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
         }
     }
 
@@ -271,7 +271,7 @@ class AccountServiceTest {
             h.wiper.failWith = IllegalStateException("disk problem")
             assertEquals(AuthRejectionOutcome.WIPE_INCOMPLETE, h.accountService.authenticationRejected(rejected))
             val s = h.settingsStore.settings.value
-            assertTrue(s.teardownPending && s.wipeNoticePending, "the marker and the notice were set first")
+            assertTrue(h.marker.kind == TeardownKind.REMOTE_WIPE && s.wipeNoticePending, "the marker and the notice were set first")
             assertEquals(emptyList(), h.wipe.successes, "not confirmed while the files are still there")
             assertNotNull(h.credentials.stored, "the credentials go last, so the wipe can still be confirmed")
             assertTrue("pending-clear" in h.log.events && "db-close" in h.log.events, "the later steps were still tried")
@@ -282,7 +282,7 @@ class AccountServiceTest {
             assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
             assertEquals(listOf(BASE to "old-app-password"), h.wipe.successes)
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
             assertTrue(h.settingsStore.settings.value.wipeNoticePending)
             assertEquals(1, h.log.events.drop(before).count { it == "wipe-files" })
             assertEquals(1, h.log.events.count { it == "db-close" }, "the database closer is not called at app start")

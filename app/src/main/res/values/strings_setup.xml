@@ -41,6 +41,7 @@
     <string name="setup_error_unexpected_response">Der Server hat unerwartet geantwortet. Prüfe die Adresse und versuche es noch einmal.</string>
     <string name="setup_error_expired">Die Anmeldung ist abgelaufen. Melde dich noch einmal an.</string>
     <string name="setup_error_other_account">Anderes Konto als bisher. Melde dich in den Einstellungen ab und richte die App neu ein.</string>
+    <string name="setup_error_account_exists">Dieses Konto ist bereits eingerichtet. Wechsle in den Einstellungen unter Konten dorthin.</string>
     <string name="setup_error_login_answer_lost">Die Antwort des Servers ist verloren gegangen. Melde dich noch einmal an.</string>
     <string name="setup_error_local_storage_failed">Die Zugangsdaten konnten nicht auf dem Gerät gespeichert werden. Melde dich noch einmal an.</string>
     <string name="setup_error_host_changed">Der Server leitet auf eine andere Adresse weiter. Stimmt sie, melde dich erneut an.</string>

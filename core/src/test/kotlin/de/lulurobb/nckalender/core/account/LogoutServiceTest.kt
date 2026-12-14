@@ -96,7 +96,7 @@ class LogoutServiceTest {
             assertEquals(ThemeMode.DARK, s.themeMode, "device settings stay")
             assertFalse(s.wipeNoticePending)
             assertFalse(s.revokeFailedNoticePending)
-            assertFalse(s.teardownPending, "the marker is removed last")
+            assertFalse(h.marker.pending, "the marker is removed last")
             assertNull(h.credentials.stored)
             assertNull(h.pendingLogins.load())
         }
@@ -108,8 +108,8 @@ class LogoutServiceTest {
             h.existingAccount()
             var markerAtFirstAlarmCancel: Boolean? = null
             var markerAtWipe: Boolean? = null
-            h.alarms.onSchedule = { if (markerAtFirstAlarmCancel == null) markerAtFirstAlarmCancel = h.settingsStore.settings.value.teardownPending }
-            h.wiper.onWipe = { markerAtWipe = h.settingsStore.settings.value.teardownPending }
+            h.alarms.onSchedule = { if (markerAtFirstAlarmCancel == null) markerAtFirstAlarmCancel = h.marker.pending }
+            h.wiper.onWipe = { markerAtWipe = h.marker.pending }
             h.logoutService.logout()
             assertEquals(true, markerAtFirstAlarmCancel)
             assertEquals(true, markerAtWipe)
@@ -166,7 +166,7 @@ class LogoutServiceTest {
             assertTrue("db-close" in h.log.events)
             assertNull(h.credentials.stored)
             assertTrue(h.settingsStore.settings.value.revokeFailedNoticePending)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
         }
     }
 
@@ -239,7 +239,7 @@ class LogoutServiceTest {
             assertFalse(result.appPasswordRevoked)
             assertEquals(fullOrder.filter { it != "revoke" }, h.log.events)
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
         }
     }
 
@@ -280,7 +280,7 @@ class LogoutServiceTest {
             assertTrue(caller.isCancelled)
             assertEquals(fullOrder, h.log.events)
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
         }
     }
 
@@ -350,14 +350,14 @@ class LogoutServiceTest {
             val failure = assertFailsWith<TeardownIncompleteException> { h.logoutService.logout() }
             assertNotNull(failure.cause)
             assertTrue(h.log.events.containsAll(listOf("alarm-cancel", "notifications-cancel", "db-close", "wipe-files", "pending-clear")))
-            assertTrue(h.settingsStore.settings.value.teardownPending)
+            assertTrue(h.marker.pending)
             assertNotNull(h.credentials.stored, "the credentials go last")
 
             // in-process retry: the database is closed and must not be touched
             h.wiper.failWith = null
             h.logoutService.logout()
             assertNull(h.credentials.stored)
-            assertFalse(h.settingsStore.settings.value.teardownPending)
+            assertFalse(h.marker.pending)
             assertEquals(2, h.log.events.count { it == "wipe-files" })
         }
     }

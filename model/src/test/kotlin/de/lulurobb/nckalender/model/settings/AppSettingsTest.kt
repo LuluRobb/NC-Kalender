@@ -24,6 +24,7 @@ class AppSettingsTest {
         assertEquals(false, settings.wipeNoticePending)
         assertEquals(false, settings.teardownPending)
         assertEquals(false, settings.revokeFailedNoticePending)
+        assertEquals(AccentSource.NEXTCLOUD, settings.accentSource)
     }
 
     @Test
@@ -36,6 +37,7 @@ class AppSettingsTest {
         )
         assertEquals(listOf("NONE", "SAME_DAY_9", "DAY_BEFORE_9", "DAY_BEFORE_18"), DefaultAllDayReminder.entries.map { it.name })
         assertEquals(listOf("SYSTEM", "LIGHT", "DARK"), ThemeMode.entries.map { it.name })
+        assertEquals(listOf("NEXTCLOUD", "WALLPAPER", "DEFAULT"), AccentSource.entries.map { it.name })
     }
 
     @Test

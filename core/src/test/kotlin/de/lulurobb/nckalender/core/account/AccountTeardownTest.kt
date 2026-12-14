@@ -3,6 +3,7 @@
 package de.lulurobb.nckalender.core.account
 
 import kotlinx.coroutines.test.runTest
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,7 +38,7 @@ class AccountTeardownTest {
                 fault.install(h)
                 val report = h.teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true)
                 assertFalse(report.complete, fault.name)
-                assertTrue(h.settingsStore.settings.value.teardownPending, "marker stays after: ${fault.name}")
+                assertTrue(h.marker.pending, "marker stays after: ${fault.name}")
 
                 // the next process: the database must not be needed (it is unusable here), no closer call, new objects
                 h.env.driver.close()
@@ -47,7 +48,7 @@ class AccountTeardownTest {
                 assertEquals(closesBefore, h.databaseClosed, "the closer is not called at app start: ${fault.name}")
                 assertNull(h.credentials.stored, fault.name)
                 assertNull(h.pendingLogins.load(), fault.name)
-                assertFalse(h.settingsStore.settings.value.teardownPending, fault.name)
+                assertFalse(h.marker.pending, fault.name)
                 assertEquals(PendingTeardownResult.NONE_PENDING, h.restartedTeardown().completePendingTeardown())
             }
         }
@@ -62,7 +63,7 @@ class AccountTeardownTest {
                 h.log.add("db-close")
                 if (failing) throw boom
             }
-            val teardown = AccountTeardown(h.control, h.scheduler, h.alarms, h.notifier, h.credentials, h.pendingLogins, closer, h.wiper, h.settings, h.remote, h.ioDispatcher)
+            val teardown = AccountTeardown(h.control, h.scheduler, h.alarms, h.notifier, h.credentials, h.pendingLogins, closer, h.wiper, h.settings, h.marker, h.remote, h.ioDispatcher)
             assertFalse(teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true).complete)
             assertTrue(teardown.databaseClosed, "nothing reads the database after the first attempt to close it")
             assertNotNull(h.credentials.stored)
@@ -82,7 +83,7 @@ class AccountTeardownTest {
                 val creds = h.credentials.stored!!
                 val report = h.teardown.run(TeardownKind.REMOTE_WIPE, awaitSyncRun = false, wipeCredentials = creds)
                 assertFalse(report.complete, fault.name)
-                assertTrue(h.settingsStore.settings.value.wipeNoticePending && h.settingsStore.settings.value.teardownPending)
+                assertTrue(h.settingsStore.settings.value.wipeNoticePending && h.marker.pending)
                 fault.remove(h)
                 assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown(), fault.name)
                 // a failure before the confirmation: confirmed once, at the start; a failure after it: once more (harmless)
@@ -115,7 +116,7 @@ class AccountTeardownTest {
             var seen: Pair<Boolean, Boolean>? = null
             h.control.stopFailure = null
             h.alarms.onSchedule = {
-                if (seen == null) seen = h.settingsStore.settings.value.let { it.teardownPending to it.wipeNoticePending }
+                if (seen == null) seen = h.marker.pending to h.settingsStore.settings.value.wipeNoticePending
             }
             h.teardown.run(TeardownKind.REMOTE_WIPE, awaitSyncRun = false, wipeCredentials = h.credentials.stored)
             assertEquals(true to true, seen)
@@ -149,7 +150,7 @@ class AccountTeardownTest {
     @Test
     fun `a marker with nothing left to remove is finished and every step is idempotent`() = runTest {
         harness().use { h ->
-            h.settings.setTeardownPending(true)
+            h.marker.kind = TeardownKind.LOGOUT
             assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
             assertEquals(PendingTeardownResult.NONE_PENDING, h.restartedTeardown().completePendingTeardown())
         }
@@ -166,7 +167,7 @@ class AccountTeardownTest {
             val confirmed = h.wipe.successes.size
 
             assertEquals(PendingTeardownResult.STILL_INCOMPLETE, h.restartedTeardown().completePendingTeardown())
-            assertTrue(h.settingsStore.settings.value.teardownPending)
+            assertTrue(h.marker.pending)
             assertNotNull(h.credentials.stored, "nothing was decided about the credentials")
             assertTrue("wipe-files" in h.log.events)
             assertEquals(confirmed, h.wipe.successes.size, "no confirmation without readable credentials")
@@ -185,6 +186,140 @@ class AccountTeardownTest {
             val report = h.teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true) { throw boom }
             assertTrue(report.complete)
             assertNull(h.credentials.stored)
+        }
+    }
+
+    // ---- the marker port (KO-06, KO-09, KO-10) ----
+
+    @Test
+    fun `KO-06 the marker is set first, completed last and the kind comes from the marker at the start`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            var markerAtWipe: TeardownKind? = null
+            h.wiper.onWipe = { markerAtWipe = h.marker.kind }
+            h.credentials.clearFailure = boom
+            assertFalse(h.teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true).complete)
+            assertEquals(TeardownKind.LOGOUT, markerAtWipe)
+            assertEquals(0, h.marker.completeCount, "the marker stays when the credentials could not be deleted")
+
+            h.credentials.clearFailure = null
+            assertEquals(TeardownKind.LOGOUT, h.marker.kind)
+            assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
+            assertNull(h.marker.kind)
+            assertEquals(1, h.marker.completeCount)
+            assertFalse(h.settingsStore.settings.value.wipeNoticePending, "a logout sets no wipe notice")
+        }
+    }
+
+    @Test
+    fun `KO-09 a remote wipe sets the notice after the marker and the start-up completion sets it again`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.wiper.failWith = boom
+            assertFalse(h.teardown.run(TeardownKind.REMOTE_WIPE, awaitSyncRun = false, wipeCredentials = h.credentials.stored).complete)
+            assertEquals(TeardownKind.REMOTE_WIPE, h.marker.kind)
+            assertTrue(h.settingsStore.settings.value.wipeNoticePending)
+
+            // the app died between the marker and the notice: only the marker survived
+            h.settings.setWipeNoticePending(false)
+            h.wiper.failWith = null
+            assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
+            assertTrue(h.settingsStore.settings.value.wipeNoticePending, "the completion sets the notice again")
+            assertEquals(1, h.wipe.successes.size, "the kind REMOTE_WIPE from the marker is confirmed")
+            assertNull(h.marker.kind)
+        }
+    }
+
+    @Test
+    fun `a marker that cannot be written does not stop the teardown and a failing completion keeps the marker`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.marker.markFailure = boom
+            h.marker.completeFailure = boom
+            val report = h.teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true)
+            assertFalse(report.complete)
+            assertNull(h.credentials.stored, "the steps before the marker completion ran")
+            assertEquals(0, h.marker.markCount)
+
+            h.marker.markFailure = null
+            h.marker.completeFailure = null
+            h.marker.kind = TeardownKind.LOGOUT
+            assertEquals(PendingTeardownResult.COMPLETED, h.restartedTeardown().completePendingTeardown())
+            assertNull(h.marker.kind)
+        }
+    }
+
+    @Test
+    fun `without a pending kind in the marker the start-up completion ignores stale device flags`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            h.settings.setWipeNoticePending(true)
+            assertEquals(PendingTeardownResult.NONE_PENDING, h.restartedTeardown().completePendingTeardown())
+            assertEquals(emptyList(), h.log.events)
+            assertNotNull(h.credentials.stored)
+        }
+    }
+
+    // ---- with the registry marker (KO-06, KO-10) ----
+
+    private fun registryOf(vararg keys: Int, active: Int) = InMemoryAccountRegistryStore(
+        AccountRegistryState(
+            accounts = keys.map {
+                RegisteredAccount(it, "https://example.org/n$it", "login$it", "user$it", null, authInvalid = false, lastActiveAt = Instant.ofEpochSecond(1_000L * it))
+            },
+            activeKey = active,
+            nextKey = keys.max() + 1,
+        ),
+    )
+
+    private fun AccountHarness.teardownFor(marker: TeardownMarker) =
+        AccountTeardown(control, scheduler, alarms, notifier, credentials, pendingLogins, closer, wiper, settings, marker, remote, ioDispatcher)
+
+    @Test
+    fun `KO-06 a logout of the active account switches the registry to the most recent other account and removes the entry`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            val store = registryOf(1, 2, 3, active = 1)
+            val teardown = h.teardownFor(RegistryTeardownMarker(store, 1))
+            assertTrue(teardown.run(TeardownKind.LOGOUT, awaitSyncRun = true).complete)
+            val state = store.state.value!!
+            assertEquals(listOf(2, 3), state.accounts.map { it.key })
+            assertEquals(3, state.activeKey, "the most recently used other account is active")
+            assertEquals(4, state.nextKey)
+        }
+    }
+
+    @Test
+    fun `KO-06 a crash in a teardown with the registry marker leaves the entry marked and the next start finishes it`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            val store = registryOf(1, 2, active = 1)
+            h.wiper.failWith = boom
+            assertFalse(h.teardownFor(RegistryTeardownMarker(store, 1)).run(TeardownKind.REMOTE_WIPE, awaitSyncRun = false, wipeCredentials = h.credentials.stored).complete)
+            var state = store.state.value!!
+            assertEquals(TeardownKind.REMOTE_WIPE, state.accounts.first { it.key == 1 }.teardown)
+            assertEquals(2, state.activeKey, "the app never starts in the account that is being removed")
+            assertTrue(h.settingsStore.settings.value.wipeNoticePending)
+
+            h.wiper.failWith = null
+            val restarted = h.teardownFor(RegistryTeardownMarker(store, 1))
+            assertEquals(PendingTeardownResult.COMPLETED, restarted.completePendingTeardown())
+            assertEquals(PendingTeardownResult.NONE_PENDING, restarted.completePendingTeardown())
+            state = store.state.value!!
+            assertEquals(listOf(2), state.accounts.map { it.key })
+            assertEquals(2, state.activeKey)
+        }
+    }
+
+    @Test
+    fun `KO-10 the teardown of an inactive account leaves the active account alone`() = runTest {
+        harness().use { h ->
+            h.existingAccount()
+            val store = registryOf(1, 2, active = 2)
+            assertTrue(h.teardownFor(RegistryTeardownMarker(store, 1)).run(TeardownKind.LOGOUT, awaitSyncRun = true).complete)
+            val state = store.state.value!!
+            assertEquals(listOf(2), state.accounts.map { it.key })
+            assertEquals(2, state.activeKey)
         }
     }
 }

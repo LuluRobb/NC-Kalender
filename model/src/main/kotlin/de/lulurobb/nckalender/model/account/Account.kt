@@ -36,7 +36,37 @@ enum class SetupError {
 
     /** The server did not accept the new login (401 or 403 right after it was granted); the user logs in again (KO-02). */
     LOGIN_NOT_ACCEPTED,
+
+    /** The user of the new login is already set up on this device under another account slot; the new login is revoked and not stored (KO-08). */
+    ACCOUNT_EXISTS,
 }
+
+/**
+ * One row of the account list under Einstellungen > Konten (KO-07). [key] is the stable slot key of the account (never
+ * reused), [active] marks the account the app currently shows (KO-01), [authInvalid] is the cached state "login rejected"
+ * (KO-04, noticed only for the active account, KO-09). [serverUrl], [loginName] and [displayName] are private and stay
+ * out of [toString] (SE-02).
+ */
+data class AccountListItem(
+    val key: Int,
+    val serverUrl: String,
+    val loginName: String,
+    val displayName: String?,
+    val active: Boolean,
+    val authInvalid: Boolean,
+) {
+    override fun toString(): String = "AccountListItem(key=$key, active=$active, authInvalid=$authInvalid)"
+}
+
+/**
+ * What happened to a request to switch, add or log out an account (KO-07, KO-08, KO-10).
+ *
+ * - [RESTARTING]: done, the app process restarts now (switch, add, cancel of an add, logout of the active account).
+ * - [DONE]: done without a restart (logout of an inactive account).
+ * - [BUSY]: refused, another account operation or a sync-critical step is running; nothing changed.
+ * - [FAILED]: stopped, nothing changed (or the change was undone); the user may try again.
+ */
+enum class AccountActionResult { RESTARTING, DONE, BUSY, FAILED }
 
 /** Where the setup or re-login flow is. */
 sealed interface SetupView {

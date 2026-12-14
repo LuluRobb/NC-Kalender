@@ -39,13 +39,16 @@ enum class PendingTeardownResult {
 }
 
 /**
- * The steps that logout (7.11, KO-06) and remote wipe (7.2) have in common: stop everything that works in the
- * background, then remove everything local. Device settings stay (7.11 step 6).
+ * The steps that logout (7.11, KO-06, KO-10) and remote wipe (7.2) have in common: stop everything that works in the
+ * background, then remove everything local of ONE account. Device settings stay (7.11 step 6). With several accounts
+ * (KO-01) there is one object per account slot, built over the stores and ports of that slot.
  *
  * Order (crash consistent, every step idempotent, the whole teardown can be run again):
  *
- * 1. Persist the marker `teardownPending` in the device settings (for a remote wipe in the same write as
- *    `wipeNoticePending`, so the notice is never lost). The settings store must write it durably.
+ * 1. Persist the [TeardownMarker] of the account (the teardown entry in the account registry, which also makes another
+ *    account active when this one was, KO-06). For a remote wipe then set `wipeNoticePending` in the device settings
+ *    (KO-09); the start-up completion sets it again, so the notice is not lost when the app dies between the two
+ *    writes. Both must be written durably.
  * 2. Block the sync and, for a logout, stop a running run (inside a timeout); cancel the background work.
  *    A hook of the caller runs here (logout: the revoke of the app password).
  * 3. Cancel the alarm and the notifications.
@@ -54,7 +57,8 @@ enum class PendingTeardownResult {
  * 5. Wipe the files ([LocalDataWiper]).
  * 6. Remote wipe only: tell the server that the data is gone (best effort, no retry once the credentials are gone).
  * 7. Delete the running login with its candidate credentials.
- * 8. Delete the credentials, LAST, and only when everything before succeeded; then remove the marker.
+ * 8. Delete the credentials, LAST, and only when everything before succeeded; then complete the marker (the account
+ *    leaves the registry).
  *
  * A failing step does not stop the others (except 6 and 8, which need success before), but leaves the marker and the
  * credentials, so that [completePendingTeardown] can finish the work. The whole run is shielded from cancellation of
@@ -64,6 +68,7 @@ enum class PendingTeardownResult {
  * Contract (B1): once the database is closed the app process must be restarted by the Android side. Nothing here or
  * after it reads the database again.
  *
+ * @param marker the durable teardown marker of this account; it also tells the kind of a teardown that must be finished.
  * @param ioDispatcher where the steps run (they do file and keystore work).
  * @param stopTimeout how long a logout waits for a running sync run to end.
  * @param confirmTimeout how long the confirmation of a remote wipe may take.
@@ -78,6 +83,7 @@ class AccountTeardown(
     private val databaseCloser: DatabaseCloser,
     private val wiper: LocalDataWiper,
     private val settings: SettingsService,
+    private val marker: TeardownMarker,
     private val remote: AccountRemote,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val stopTimeout: Duration = Duration.ofSeconds(10),
@@ -114,13 +120,13 @@ class AccountTeardown(
         }
 
     /**
-     * Entry point for the app start (D): finishes a teardown that was started and not completed, from the marker in the
-     * device settings, BEFORE any database is opened. It needs only ports, no database; the database closer is not
+     * Entry point for the app start (D): finishes a teardown that was started and not completed, from the [TeardownMarker]
+     * of this account, BEFORE any database is opened. It needs only ports, no database; the database closer is not
      * called. The Android side calls it first thing, and opens the database only for [PendingTeardownResult.NONE_PENDING]
      * and [PendingTeardownResult.COMPLETED].
      *
-     * The kind is read from the settings: with `wipeNoticePending` set it is a remote wipe, and the confirmation is sent
-     * (best effort) while the credentials still exist. For a logout that did not finish, the revoke of the app password
+     * The kind is read from the marker: for a remote wipe the notice flag is set again ([noteWipe]) and the confirmation
+     * is sent (best effort) while the credentials still exist. For a logout that did not finish, the revoke of the app password
      * may not have happened: if credentials are still stored the notice flag for the Nextcloud security settings is set.
      * Callable again after [PendingTeardownResult.STILL_INCOMPLETE]. When the credentials are temporarily unavailable
      * ([CredentialsUnavailableException]) the local data is erased, but the confirmation, the deletion of the credentials
@@ -129,9 +135,7 @@ class AccountTeardown(
     suspend fun completePendingTeardown(): PendingTeardownResult =
         withContext(NonCancellable + ioDispatcher) {
             mutex.withLock {
-                val current = settings.settings.value
-                if (!current.teardownPending) return@withLock PendingTeardownResult.NONE_PENDING
-                val kind = if (current.wipeNoticePending) TeardownKind.REMOTE_WIPE else TeardownKind.LOGOUT
+                val kind = marker.pendingKind() ?: return@withLock PendingTeardownResult.NONE_PENDING
                 var unavailable: CredentialsUnavailableException? = null
                 val stored = try {
                     credentials.load()
@@ -162,7 +166,7 @@ class AccountTeardown(
         var first: Throwable? = deferEnd
         var erased = deferEnd == null
 
-        fun attempt(erasing: Boolean, step: () -> Unit) {
+        suspend fun attempt(erasing: Boolean, step: suspend () -> Unit) {
             try {
                 step()
             } catch (e: Exception) {
@@ -172,10 +176,9 @@ class AccountTeardown(
             }
         }
 
-        // 1. marker (and, for a remote wipe, the notice in the same write)
-        attempt(erasing = false) {
-            settings.update { it.copy(teardownPending = true, wipeNoticePending = it.wipeNoticePending || kind == TeardownKind.REMOTE_WIPE) }
-        }
+        // 1. marker (idempotent, also when finishing at the start), then for a remote wipe the notice
+        attempt(erasing = false) { marker.mark(kind) }
+        attempt(erasing = false) { noteWipe(kind) }
 
         // 2. stop background work, then the hook of the caller
         stopBackgroundWork(awaitSyncRun)
@@ -205,12 +208,21 @@ class AccountTeardown(
         // 7. pending login with the candidate credentials
         attempt(erasing = true) { pendingLogins.clear() }
 
-        // 8. credentials last, then the marker
+        // 8. credentials last, then the marker (the account leaves the registry)
         if (erased) {
             attempt(erasing = true) { credentials.clear() }
-            if (erased) attempt(erasing = true) { settings.setTeardownPending(false) }
+            if (erased) attempt(erasing = true) { marker.complete() }
         }
         return TeardownReport(complete = erased && first == null, failure = first)
+    }
+
+    /**
+     * Hook for the wipe notice (KO-09): a remote wipe tells the user once that the data of an account was deleted on the
+     * server's order. Called after the marker was written, by a teardown run and again by the start-up completion
+     * ([completePendingTeardown]), so the notice survives a death between marker and notice. A logout sets nothing.
+     */
+    private fun noteWipe(kind: TeardownKind) {
+        if (kind == TeardownKind.REMOTE_WIPE) settings.setWipeNoticePending(true)
     }
 
     private suspend fun stopBackgroundWork(awaitRun: Boolean) {

@@ -26,6 +26,7 @@ fun SetupError.messageRes(relogin: Boolean): Int = when (this) {
     SetupError.LOCAL_STORAGE_FAILED -> R.string.setup_error_local_storage_failed
     SetupError.HOST_CHANGED -> if (relogin) R.string.setup_error_host_changed_relogin else R.string.setup_error_host_changed
     SetupError.LOGIN_NOT_ACCEPTED -> R.string.setup_error_login_not_accepted
+    SetupError.ACCOUNT_EXISTS -> R.string.setup_error_account_exists
 }
 
 /**

@@ -60,6 +60,11 @@ import java.time.Duration
  * flow ends with [SetupError.OTHER_ACCOUNT] without changing any data (the candidate is revoked, the working
  * credentials were never touched). These checks hold whenever an account exists.
  *
+ * Duplicate protection (KO-08): when the slot has no account yet, [isDuplicate] is asked with the base address and the user id
+ * the discovery found. For an account that is set up in another slot the candidate is not stored, it is revoked (best effort)
+ * and deleted, no account row is written, and the flow ends with [SetupError.ACCOUNT_EXISTS]. A re-login (the slot has an
+ * account) is never asked: it is the same account by the check above.
+ *
  * Failures of the stores (keystore, files, database) end in [SetupError.LOCAL_STORAGE_FAILED], never in a hanging view;
  * after an approved answer [deviceEntryMayRemain] says that a device entry may remain on the server. Credentials that
  * are only temporarily unreadable ([CredentialsUnavailableException]) end the same way and start no second login.
@@ -74,6 +79,8 @@ import java.time.Duration
  *
  * @param ticker monotonic nanoseconds for the 20 minute expiry (replaceable in tests).
  * @param pollInterval time between two polls (7.2 step 6).
+ * @param isDuplicate true when another account slot already holds this server and user id (KO-08); called inside the locked
+ *   promotion step, only for a slot without an account. The default knows no other account.
  */
 class SetupFlow(
     private val dispatcher: CoroutineDispatcher,
@@ -88,6 +95,7 @@ class SetupFlow(
     private val pollInterval: Duration = LoginFlow.POLL_INTERVAL,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val revokeTimeout: Duration = Duration.ofSeconds(5),
+    private val isDuplicate: suspend (serverUrl: String, userId: String) -> Boolean = { _, _ -> false },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val viewState = MutableStateFlow<SetupView>(SetupView.EnterServer("", null, false))
@@ -496,12 +504,15 @@ class SetupFlow(
     private suspend fun promote(pending: PendingLogin, candidate: Credentials, discovery: AccountDiscovery) {
         val base = pending.baseUrl
         var conflicting: AccountRecord? = null
+        var duplicate = false
         var reloginDone = false
         withContext(NonCancellable) {
             accounts.exclusively {
                 val existing = accounts.account()
                 if (existing != null && (existing.userId != discovery.userId || existing.serverUrl != base)) {
                     conflicting = existing
+                } else if (existing == null && isDuplicate(base, discovery.userId)) {
+                    duplicate = true
                 } else {
                     io { credentialStore.save(candidate) }
                     accounts.saveDiscovered(base, candidate.loginName, discovery, pending.serverVersion, time.now(), clearAuthProblem = existing != null)
@@ -511,6 +522,11 @@ class SetupFlow(
         }
         conflicting?.let {
             otherAccount(pending, it)
+            return
+        }
+        if (duplicate) {
+            discardPending(pending, revokeCandidate = true)
+            viewState.value = SetupView.EnterServer(base, SetupError.ACCOUNT_EXISTS, false)
             return
         }
         withContext(NonCancellable) { clearPendingQuietly() }
