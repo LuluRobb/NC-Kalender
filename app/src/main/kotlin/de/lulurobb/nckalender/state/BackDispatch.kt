@@ -14,6 +14,8 @@ data class BackState(
     val selectionActive: Boolean = false,
     /** The setup or re-login screen is shown and back cancels the login (waiting step, re-login). */
     val cancelsLogin: Boolean = false,
+    /** The server entry of the add mode is shown (KO-08): back cancels the add and goes back to the previous account. */
+    val cancelsAdd: Boolean = false,
     /** A screen is open above the main view. */
     val screenOpen: Boolean = false,
     /** The open form has unsaved changes. */
@@ -36,6 +38,9 @@ sealed interface BackAction {
     data object EndSelection : BackAction
     data object CancelLogin : BackAction
 
+    /** The add mode of the setup (KO-08): cancels the add, a short restart leads back into the previous account. */
+    data object CancelAdd : BackAction
+
     /** A form with changes is on top: ask "Änderungen verwerfen?" instead of leaving. */
     data object AskDiscardChanges : BackAction
     data object PopScreen : BackAction
@@ -54,7 +59,7 @@ sealed interface BackAction {
  * 3. the drawer is open: close it
  * 4. a selection or draft exists: end it
  * 5. a screen is open above the main view: remove it (a form with changes asks first); the login steps count
- *    as such a screen. A screen above a form (recurrence, map, TE-03) is simply removed: the question belongs to
+ *    as such a screen (on the server entry of the add mode back cancels the add, KO-08). A screen above a form (recurrence, map, TE-03) is simply removed: the question belongs to
  *    the form and is asked only when the form itself is on top
  * 6. the day view is shown: back to the month of that day, the day selected
  * 7. a settings sub page is shown: back to the settings root; when it was opened from the drawer head (account), back
@@ -68,6 +73,7 @@ fun backAction(state: BackState): BackAction = when {
     state.drawerOpen -> BackAction.CloseDrawer
     state.selectionActive -> BackAction.EndSelection
     state.cancelsLogin -> BackAction.CancelLogin
+    state.cancelsAdd -> BackAction.CancelAdd
     state.screenOpen && state.formOnTop && state.formDirty -> BackAction.AskDiscardChanges
     state.screenOpen -> BackAction.PopScreen
     state.dayViewDate != null && state.tab == MainTab.CALENDAR -> BackAction.LeaveDayView(state.dayViewDate)

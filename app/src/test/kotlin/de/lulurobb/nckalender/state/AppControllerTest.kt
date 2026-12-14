@@ -1,10 +1,13 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.event.ChangeRejection
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.event.UndoToken
+import de.lulurobb.nckalender.model.system.PermissionState
 import de.lulurobb.nckalender.ui.common.UiMessage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -607,4 +610,193 @@ class AppControllerTest {
         assertEquals(CalendarMode.Day(day), controller.state.value.calendarMode)
         assertEquals(AppRoute.Main(MainTab.SETTINGS, null), controller.route)
     }
+
+    // ---- Several accounts: add mode and the account notice (KO-08, KO-09) ----
+
+    private val firstItem = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false)
+
+    /** A controller for an account that is being added: no account yet, the platform names the one to return to. */
+    private fun withAddMode(block: suspend TestScope.(AppController, FakeAppPlatform) -> Unit) = withController(loggedIn = false) { controller, platform ->
+        platform.returnToAccount.value = firstItem
+        platform.setup.value = SetupView.EnterServer("", null, relogin = false)
+        block(controller, platform)
+    }
+
+    @Test
+    fun `without an account and a return target the setup is not in add mode`() = withController(loggedIn = false) { controller, _ ->
+        assertFalse(controller.state.value.addingAccount)
+        assertFalse(controller.state.value.backEnabled)
+    }
+
+    @Test
+    fun `an account being added shows the setup in add mode and back cancels the add (KO-08)`() = withAddMode { controller, platform ->
+        assertTrue(controller.state.value.addingAccount)
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), controller.route)
+        assertEquals(BackAction.CancelAdd, controller.state.value.back)
+        assertTrue(controller.state.value.backEnabled)
+
+        assertTrue(controller.onBack())
+
+        assertEquals(1, platform.cancelAddRequests)
+        // RESTARTING is no failure: no message, the process restarts.
+        assertNull(controller.messages.message.value)
+    }
+
+    @Test
+    fun `a controller that starts in add mode knows it at once`() = runTest(UnconfinedTestDispatcher()) {
+        val platform = FakeAppPlatform(testTime()).apply {
+            returnToAccount.value = firstItem
+            setup.value = SetupView.EnterServer("", null, relogin = false)
+        }
+        val controller = AppController(platform, backgroundScope, testTime())
+        assertTrue(controller.state.value.addingAccount)
+        assertEquals(BackAction.CancelAdd, controller.state.value.back)
+    }
+
+    @Test
+    fun `back twice on the add flow cancels the login first and the add second`() = withAddMode { controller, platform ->
+        platform.submitServer("https://nextcloud.example.org")
+        assertEquals(AppRoute.Setup(SetupStep.WAITING), controller.route)
+        assertEquals(BackAction.CancelLogin, controller.state.value.back)
+
+        assertTrue(controller.onBack())
+        assertEquals(1, platform.cancelLoginCalls)
+        assertEquals(0, platform.cancelAddRequests)
+        assertEquals(AppRoute.Setup(SetupStep.SERVER_ENTRY), controller.route)
+
+        assertTrue(controller.onBack())
+        assertEquals(1, platform.cancelAddRequests)
+    }
+
+    @Test
+    fun `a refused or failed cancel of the add says so and back can try again`() = withAddMode { controller, platform ->
+        platform.cancelAddResult = AccountActionResult.BUSY
+        controller.onBack()
+        assertEquals(UiMessage.AccountBusy, controller.messages.message.value)
+        platform.cancelAddResult = AccountActionResult.FAILED
+        controller.onBack()
+        assertEquals(UiMessage.AccountFailed, controller.messages.message.value)
+        assertEquals(2, platform.cancelAddRequests)
+        assertTrue(controller.state.value.addingAccount)
+    }
+
+    @Test
+    fun `a second back while the cancel restarts does not start another one`() = withAddMode { controller, platform ->
+        controller.onBack()
+        controller.onBack()
+        assertEquals(1, platform.cancelAddRequests)
+    }
+
+    @Test
+    fun `an account that exists is never in add mode, also while the return target is still set`() = withController { controller, platform ->
+        platform.returnToAccount.value = firstItem
+        assertFalse(controller.state.value.addingAccount)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
+    fun `an added account whose permissions are all allowed goes straight to the main view (KO-08)`() = withAddMode { controller, platform ->
+        platform.permissions.value = PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true)
+        platform.submitServer("https://nextcloud.example.org")
+        platform.completeLogin(TEST_ACCOUNT)
+        platform.returnToAccount.value = null
+        assertFalse(controller.state.value.firstRunPermissionsOpen)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.state.value.addingAccount)
+    }
+
+    @Test
+    fun `an added account shows the permission step only when a permission is missing (KO-08)`() = withAddMode { controller, platform ->
+        platform.permissions.value = PermissionState(notificationsAllowed = true, exactAlarmsAllowed = false)
+        platform.submitServer("https://nextcloud.example.org")
+        platform.completeLogin(TEST_ACCOUNT)
+        assertEquals(AppRoute.Setup(SetupStep.PERMISSIONS), controller.route)
+        controller.finishPermissions()
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
+    fun `the return target cleared before the account arrives does not bring the permission step back`() = withAddMode { controller, platform ->
+        platform.permissions.value = PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true)
+        platform.submitServer("https://nextcloud.example.org")
+        platform.returnToAccount.value = null
+        platform.completeLogin(TEST_ACCOUNT)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+    }
+
+    @Test
+    fun `the first account always gets the permission step, also when everything is allowed`() = withController(loggedIn = false) { controller, platform ->
+        platform.permissions.value = PermissionState(notificationsAllowed = true, exactAlarmsAllowed = true)
+        platform.submitServer("https://nextcloud.example.org")
+        platform.completeLogin(TEST_ACCOUNT)
+        assertEquals(AppRoute.Setup(SetupStep.PERMISSIONS), controller.route)
+    }
+
+    @Test
+    fun `no notice dialog without a pending notice`() = withController { controller, _ ->
+        assertNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `a remote wipe notice shows a dialog once while an account exists (KO-09)`() = withController { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        val dialog = controller.state.value.dialog
+        assertNotNull(dialog)
+        // Another settings change does not open it a second time.
+        platform.updateSettings { it.copy(showWeekNumbers = !it.showWeekNumbers) }
+        assertTrue(controller.state.value.dialog === dialog)
+    }
+
+    @Test
+    fun `a revoke notice shows the dialog too`() = withController { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(revokeFailedNoticePending = true)
+        assertNotNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `no notice dialog without an account, the setup screen shows the hint then`() = withController(loggedIn = false) { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        assertNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `a pending notice shows the dialog when the account is up`() = withController(loggedIn = false) { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        platform.account.value = TEST_ACCOUNT
+        assertNotNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `closing the notice with back keeps the flag and the dialog does not come back until a new notice`() = withController { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        controller.cancelDialog()
+        assertNull(controller.state.value.dialog)
+        assertTrue(platform.settings.value.wipeNoticePending)
+        platform.updateSettings { it.copy(showWeekNumbers = !it.showWeekNumbers) }
+        assertNull(controller.state.value.dialog)
+        // The flag is cleared (the dialog was confirmed at another time) and a later notice shows again.
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = false)
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        assertNotNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `a confirmed notice does not come back while its flags are cleared`() = withController { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        // What "OK" does: closes the dialog without its cancel effect and clears the flags.
+        controller.closeDialog()
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = false)
+        assertNull(controller.state.value.dialog)
+        platform.updateSettings { it.copy(showWeekNumbers = !it.showWeekNumbers) }
+        assertNull(controller.state.value.dialog)
+    }
+
+    @Test
+    fun `the notice dialog does not replace itself when the account changes`() = withController { controller, platform ->
+        platform.settings.value = platform.settings.value.copy(wipeNoticePending = true)
+        val dialog = controller.state.value.dialog
+        platform.account.value = TEST_ACCOUNT.copy(displayName = "Anna")
+        assertTrue(controller.state.value.dialog === dialog)
+    }
+
 }

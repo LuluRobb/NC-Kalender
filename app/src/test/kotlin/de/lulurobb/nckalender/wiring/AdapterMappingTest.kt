@@ -171,4 +171,11 @@ class AdapterMappingTest {
             assertTrue(failed.value)
         }
     }
+
+    @Test
+    fun `an empty slot of an account being added starts the setup flow like a first setup (KO-08)`() {
+        // Add mode: the slot has no account row and no stored login, the entry is shown at once.
+        assertTrue(shouldStartSetupFlow(null, loginPending = false))
+    }
+
 }

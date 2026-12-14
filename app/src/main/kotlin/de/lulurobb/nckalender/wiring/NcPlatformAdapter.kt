@@ -9,6 +9,8 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.event.ChangeResult
@@ -374,6 +376,23 @@ class NcPlatformAdapter(
     override fun onSetupBackground() = launchWhenReady { nc.setupFlow.onBackground() }
 
     override suspend fun pendingChangesForLogout(): Int = service { nc.logoutService.pendingChangesForLogout().total }
+
+    // ---- several accounts (KO-07 to KO-10) ----
+
+    override val accounts: StateFlow<List<AccountListItem>> get() = nc.accountList
+
+    override val returnToAccount: StateFlow<AccountListItem?> get() = nc.returnToAccount
+
+    /** Switches the account (KO-07): `RESTARTING` means the process restarts now; this call does not come back in a running app then. */
+    override suspend fun switchAccount(key: Int): AccountActionResult = service { nc.switchAccount(key) }
+
+    override suspend fun addAccount(): AccountActionResult = service { nc.addAccount() }
+
+    override suspend fun cancelAddAccount(): AccountActionResult = service { nc.cancelAddAccount() }
+
+    override suspend fun pendingChangesForLogout(key: Int): Int = service { nc.pendingChangesOf(key) }
+
+    override suspend fun logoutAccount(key: Int): AccountActionResult = service { nc.logoutAccount(key) }
 
     /** Logs out and restarts the process (KO-06, 7.11): this call does not come back in a running app. */
     override suspend fun logout() {

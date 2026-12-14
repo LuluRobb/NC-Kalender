@@ -111,6 +111,18 @@ class SetupTextsTest {
     }
 
     @Test
+    fun `a duplicate account says so in the words of the design (KO-08, DESIGN 6-19)`() {
+        assertEquals("Konto bereits vorhanden.", text(SetupError.ACCOUNT_EXISTS.messageRes(relogin = false)))
+        assertEquals(SetupError.ACCOUNT_EXISTS.messageRes(false), SetupError.ACCOUNT_EXISTS.messageRes(true))
+    }
+
+    @Test
+    fun `the add mode has its back line and its browser hint in the words of the design (KO-08, DESIGN 6-19)`() {
+        assertEquals("Zurück zu %1\$s", text(R.string.setup_add_back))
+        assertEquals("Im Browser noch mit einem anderen Konto angemeldet? Dort zuerst abmelden.", text(R.string.setup_add_browser_hint))
+    }
+
+    @Test
     fun `the strings file has no unused texts`() {
         val used = names.filterValues { it in strings }.keys
         val sources = File(RepoFiles.root, "app/src").walkTopDown().filter { it.isFile && it.extension == "kt" }.joinToString("\n") { it.readText() }

@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.state
 
+import de.lulurobb.nckalender.model.account.AccountActionResult
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.model.importing.ImportResult
 import de.lulurobb.nckalender.model.sync.Notice
@@ -22,6 +23,16 @@ fun ChangeResult.toMessage(kind: ChangeKind, calendarHidden: Boolean = false): U
         ChangeKind.DELETED -> UiMessage.EventDeleted(undo)
         ChangeKind.UNDO -> UiMessage.UndoDone
     }
+}
+
+/**
+ * The message for the result of an account operation (KO-07, KO-08, KO-10): null when it needs none (the process restarts, or the work
+ * is done without a restart), a short snackbar text when it was refused ([AccountActionResult.BUSY]) or did not work (FAILED).
+ */
+fun AccountActionResult.toMessage(): UiMessage? = when (this) {
+    AccountActionResult.RESTARTING, AccountActionResult.DONE -> null
+    AccountActionResult.BUSY -> UiMessage.AccountBusy
+    AccountActionResult.FAILED -> UiMessage.AccountFailed
 }
 
 /** The message after an import (IM-02 to IM-04). */

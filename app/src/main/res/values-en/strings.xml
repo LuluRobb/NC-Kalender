@@ -65,9 +65,13 @@
     <string name="msg_notice_rejected">The server rejected \"%1$s\". The change was not uploaded.</string>
     <string name="msg_import_nothing">Nothing imported.</string>
     <string name="msg_undo_failed">Undoing did not work.</string>
+    <string name="msg_account_busy">Another operation is running. Please try again in a moment.</string>
+    <string name="msg_account_failed">That did not work. Please try again.</string>
     <string name="msg_synced">Synced</string>
     <string name="msg_server_unreachable">Server not reachable (home network or VPN?).</string>
 
+    <string name="dialog_account_notice_wiped">The data of an account was deleted from this device on the instruction of the server.</string>
+    <string name="dialog_account_notice_ok">OK</string>
     <string name="dialog_discard_title">Discard changes?</string>
     <string name="dialog_discard_text">The event has not been saved yet.</string>
     <string name="dialog_discard_keep">Keep editing</string>

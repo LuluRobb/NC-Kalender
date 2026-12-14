@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.settings
 
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -121,3 +122,6 @@ fun accountInitials(displayName: String?, loginName: String): String {
 
 /** The name the account card shows: the display name, else the login name. */
 fun AccountView.shownName(): String = displayName?.takeIf { it.isNotBlank() } ?: loginName
+
+/** The name a row of the account list shows (KO-07): the display name, else the login name. */
+fun AccountListItem.shownName(): String = displayName?.takeIf { it.isNotBlank() } ?: loginName

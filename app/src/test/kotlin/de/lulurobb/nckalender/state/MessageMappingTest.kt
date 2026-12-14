@@ -9,6 +9,7 @@ import de.lulurobb.nckalender.model.sync.NoticeKind
 import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.ui.common.undoToken
 import org.junit.jupiter.api.Test
+import de.lulurobb.nckalender.model.account.AccountActionResult
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -73,4 +74,13 @@ class MessageMappingTest {
         )
         assertEquals(UiMessage.SyncNotice(notice), notice.toMessage())
     }
+
+    @Test
+    fun `an account operation says something only when it was refused or failed (KO-07, KO-10)`() {
+        assertEquals(null, AccountActionResult.RESTARTING.toMessage())
+        assertEquals(null, AccountActionResult.DONE.toMessage())
+        assertEquals(UiMessage.AccountBusy, AccountActionResult.BUSY.toMessage())
+        assertEquals(UiMessage.AccountFailed, AccountActionResult.FAILED.toMessage())
+    }
+
 }

@@ -13,6 +13,8 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupError
@@ -131,6 +133,31 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     var importPreview: ImportPreview = ImportPreview(sessionId = 1, fileName = null, items = emptyList(), skippedTasks = 0, problem = null)
     var importResult: ImportResult = ImportResult(created = 0, updated = 0)
     var pendingForLogout: Int = 0
+
+    /** The accounts of the list under Einstellungen > Konten (KO-07); a test or a scenario fills it, [logoutAccount] removes from it. */
+    override val accounts = MutableStateFlow<List<AccountListItem>>(emptyList())
+
+    /** The account the add mode leads back to (KO-08); null = no account is being added. */
+    override val returnToAccount = MutableStateFlow<AccountListItem?>(null)
+
+    /** What [switchAccount], [addAccount] and [cancelAddAccount] return (nothing else changes: the real process would restart). */
+    var switchResult: AccountActionResult = AccountActionResult.RESTARTING
+    var addResult: AccountActionResult = AccountActionResult.RESTARTING
+    var cancelAddResult: AccountActionResult = AccountActionResult.RESTARTING
+
+    /** When set, [logoutAccount] returns it and changes nothing; null = behave like the platform (inactive account removed, active one logged out). */
+    var logoutAccountResult: AccountActionResult? = null
+
+    /** The pending changes [pendingChangesForLogout] reports per account key; an account missing here reports 0. */
+    var pendingByAccount: Map<Int, Int> = emptyMap()
+
+    /** Milliseconds the account calls wait before they return, so a test or scenario can look at the overlay of a running switch. */
+    var accountCallDelayMillis: Long = 0
+
+    val switchRequests = mutableListOf<Int>()
+    var addRequests = 0
+    var cancelAddRequests = 0
+    val accountLogoutRequests = mutableListOf<Int>()
 
     val syncRequests = mutableListOf<SyncTrigger>()
     val submittedServers = mutableListOf<String>()
@@ -878,6 +905,44 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
     }
 
     override suspend fun pendingChangesForLogout(): Int = pendingForLogout
+
+    private suspend fun accountCallPause() {
+        if (accountCallDelayMillis > 0) kotlinx.coroutines.delay(accountCallDelayMillis)
+    }
+
+    override suspend fun switchAccount(key: Int): AccountActionResult {
+        switchRequests += key
+        accountCallPause()
+        return if (accounts.value.firstOrNull { it.key == key }?.active == true) AccountActionResult.DONE else switchResult
+    }
+
+    override suspend fun addAccount(): AccountActionResult {
+        addRequests++
+        accountCallPause()
+        return addResult
+    }
+
+    override suspend fun cancelAddAccount(): AccountActionResult {
+        cancelAddRequests++
+        accountCallPause()
+        return cancelAddResult
+    }
+
+    override suspend fun pendingChangesForLogout(key: Int): Int = pendingByAccount[key] ?: 0
+
+    override suspend fun logoutAccount(key: Int): AccountActionResult {
+        accountLogoutRequests += key
+        accountCallPause()
+        logoutAccountResult?.let { return it }
+        val item = accounts.value.firstOrNull { it.key == key } ?: return AccountActionResult.FAILED
+        if (item.active) {
+            logout()
+            accounts.value = accounts.value.filter { it.key != key }
+            return AccountActionResult.RESTARTING
+        }
+        accounts.value = accounts.value.filter { it.key != key }
+        return AccountActionResult.DONE
+    }
 
     override suspend fun logout() {
         logoutCalls++

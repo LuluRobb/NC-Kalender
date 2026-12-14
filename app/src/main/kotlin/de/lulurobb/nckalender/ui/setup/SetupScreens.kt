@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.ui.setup
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,8 +51,10 @@ import de.lulurobb.nckalender.state.SetupStep
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.ncContentWidth
+import de.lulurobb.nckalender.ui.components.ncFocusRing
 import de.lulurobb.nckalender.ui.components.NcSpinner
 import de.lulurobb.nckalender.ui.components.NcTextField
+import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -125,7 +129,9 @@ internal fun SetupScreenContent(state: SetupUiState, model: SetupModel, onCancel
  * The server entry (KO-02, DESIGN 6.19): no bar, 56 below the status bar, 24 at the sides, left aligned: the app name,
  * the title, the field "Serveradresse" with its help text, the error, the button "Im Browser anmelden". The footer line
  * sits at the bottom. The keyboard action "Go" submits. At a re-login (KO-04) there is no field: the stored address is
- * shown as text and a second button "Später" leaves the screen.
+ * shown as text and a second button "Später" leaves the screen. In the add mode (KO-08, [SetupUiState.returnToName]) a line
+ * "Zurück zu <Name>" stands above the title and the hint about the browser session below the field; both the line and back
+ * call [onLater], which the app turns into the cancel of the add.
  */
 @Composable
 internal fun ServerEntryScreen(
@@ -143,7 +149,8 @@ internal fun ServerEntryScreen(
         focus.clearFocus()
         onSubmit()
     }
-    SetupFrame(modifier) {
+    val addName = state.returnToName?.takeUnless { entry.relogin }
+    SetupFrame(modifier, top = addName?.let { name -> { AddModeBack(name, onLater) } }) {
         SetupBrand()
         SetupTitle(stringResource(if (entry.relogin) R.string.setup_relogin_title else R.string.setup_title))
         Spacer(Modifier.height(32.dp))
@@ -169,6 +176,14 @@ internal fun ServerEntryScreen(
                 ),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
             )
+            if (addName != null) {
+                Text(
+                    stringResource(R.string.setup_add_browser_hint),
+                    style = NcTheme.type.bodySmall,
+                    color = NcTheme.colors.label2,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
         }
         if (entry.addressConfirmation && entry.error != null) {
             Spacer(Modifier.height(16.dp))
@@ -283,10 +298,10 @@ internal fun ProgressScreen(title: String, status: String, onCancel: (() -> Unit
 /**
  * The grid of the login screens (DESIGN 6.19): 56 below the status bar, 24 at the sides, the footer line "Inoffizielle App
  * für Nextcloud, GPLv3" at the bottom (12, `label-3`). The content scrolls and lifts above the keyboard, so the button
- * stays reachable on a small screen.
+ * stays reachable on a small screen. [top] is the way back line of the add mode (KO-08), 48 dp high.
  */
 @Composable
-internal fun SetupFrame(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun SetupFrame(modifier: Modifier = Modifier, top: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Box(
         modifier
             .fillMaxSize()
@@ -304,9 +319,30 @@ internal fun SetupFrame(modifier: Modifier = Modifier, content: @Composable Colu
                     .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(Modifier.padding(top = 56.dp, bottom = 24.dp), content = content)
+                // The add mode puts its 48 dp way back line above the content, so brand and title keep their place (8 + 48 = 56).
+                Column(Modifier.padding(top = if (top == null) 56.dp else 8.dp, bottom = 24.dp)) {
+                    top?.invoke(this)
+                    content()
+                }
             }
         }
+    }
+}
+
+/** The way back of the add mode (KO-08, DESIGN 6.19): the arrow and "Zurück zu <Name>" in 14 `accent-ink`, 48 dp high, one button for screen readers. */
+@Composable
+private fun AddModeBack(name: String, onClick: () -> Unit) {
+    val colors = NcTheme.colors
+    Row(
+        Modifier
+            .height(48.dp)
+            .ncFocusRing(NcShapes.field)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NcIcon(NcIcons.Back, contentDescription = null, tint = colors.accentInk, size = 20.dp)
+        Text(stringResource(R.string.setup_add_back, name), style = NcTheme.type.bodySmallMedium, color = colors.accentInk)
     }
 }
 

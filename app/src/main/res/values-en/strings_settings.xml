@@ -12,7 +12,7 @@
     <string name="settings_row_sync">Sync</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">About the app</string>
-    <string name="settings_page_account">Account</string>
+    <string name="settings_page_account">Accounts</string>
     <string name="settings_value_week_start">Week starts on %1$s</string>
     <string name="settings_value_permissions_ok">All allowed</string>
     <string name="settings_value_permissions_notifications">Notifications not allowed</string>
@@ -61,6 +61,14 @@
     <string name="account_relogin">Sign in again</string>
     <string name="account_logout_failed">Signing out did not fully work. Please try again.</string>
     <string name="account_logout_retry">Try again</string>
+    <string name="account_section_active">Active account</string>
+    <string name="account_section_others">Other accounts</string>
+    <string name="account_auth_expired">Sign-in expired</string>
+    <string name="account_switching">Switching to %1$s ...</string>
+    <string name="account_switch_action">Switch to %1$s</string>
+    <string name="account_more_cd">More options for %1$s</string>
+    <string name="account_add">Add account</string>
+    <string name="account_footnote">Reminders, notifications and widgets only apply to the active account.</string>
     <string name="logout_title">Sign out?</string>
     <plurals name="logout_pending_warning">
         <item quantity="one">Warning: %d change has not been uploaded yet and will be lost when you sign out.</item>

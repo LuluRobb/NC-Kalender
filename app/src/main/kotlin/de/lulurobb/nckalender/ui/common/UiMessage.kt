@@ -98,6 +98,12 @@ sealed interface UiMessage {
     /** The undo failed with an unexpected error (the platform threw). */
     data object UndoFailed : UiMessage
 
+    /** KO-07, KO-08, KO-10: an account operation was refused because another one is running; nothing changed. */
+    data object AccountBusy : UiMessage
+
+    /** KO-07, KO-08, KO-10: an account operation did not work (the platform said FAILED or threw); nothing changed. */
+    data object AccountFailed : UiMessage
+
     /** A change made by a gesture failed with an unexpected error (the platform threw); the change is dropped. */
     data object ChangeFailed : UiMessage
 
@@ -165,6 +171,8 @@ fun UiMessage.text(): String = when (this) {
     UiMessage.Synced -> stringResource(R.string.msg_synced)
     UiMessage.ServerUnreachable -> stringResource(R.string.msg_server_unreachable)
     UiMessage.UndoFailed -> stringResource(R.string.msg_undo_failed)
+    UiMessage.AccountBusy -> stringResource(R.string.msg_account_busy)
+    UiMessage.AccountFailed -> stringResource(R.string.msg_account_failed)
     UiMessage.ChangeFailed -> stringResource(R.string.calendar_change_failed)
     UiMessage.RejectedActionFailed -> stringResource(R.string.msg_rejected_action_failed)
     UiMessage.CalendarCreated -> stringResource(R.string.msg_calendar_created)

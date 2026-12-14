@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -51,6 +52,7 @@ import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.ncContentWidth
 import de.lulurobb.nckalender.ui.components.BarSurface
+import de.lulurobb.nckalender.ui.components.DISABLED_ALPHA
 import de.lulurobb.nckalender.ui.components.NcGroup
 import de.lulurobb.nckalender.ui.components.NcKeyValueRow
 import de.lulurobb.nckalender.ui.components.NcLargeTitle
@@ -144,6 +146,7 @@ internal fun SettingsScrollPage(
 /**
  * A settings row (DESIGN 6.13): at least 72 high, the [icon] in a circle of 40 dp (`accent-soft`, icon in the accent),
  * the title (16), the current [value] (14, `label-2`, or [valueColor] for a warning) and a chevron. The whole row is one button for screen readers.
+ * A row that is not [enabled] is dimmed and takes no taps.
  */
 @Composable
 internal fun NcSettingsRow(
@@ -153,13 +156,15 @@ internal fun NcSettingsRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     valueColor: Color = NcTheme.colors.label2,
+    enabled: Boolean = true,
 ) {
     val colors = NcTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .ncFocusRing(NcShapes.field)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = NcTheme.dimens.listRowTwoLine)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -209,8 +214,8 @@ internal fun NcAccountCard(
 
 /** A group of key and value rows (DESIGN 6.13); each row is one element for screen readers. */
 @Composable
-internal fun KeyValueGroup(rows: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    NcGroup(modifier.padding(top = 16.dp)) {
+internal fun KeyValueGroup(rows: List<Pair<String, String>>, modifier: Modifier = Modifier, topPadding: Dp = 16.dp) {
+    NcGroup(modifier.padding(top = topPadding)) {
         rows.forEachIndexed { index, (key, value) ->
             if (index > 0) NcRowDivider(startInset = 16.dp)
             NcKeyValueRow(key, value, Modifier.semantics(mergeDescendants = true) {})

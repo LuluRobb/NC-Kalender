@@ -1,20 +1,24 @@
 package de.lulurobb.nckalender.state
 
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountActionResult
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.event.ChangeResult
 import de.lulurobb.nckalender.ui.common.UiMessage
 import de.lulurobb.nckalender.ui.common.undoToken
+import de.lulurobb.nckalender.ui.components.accountNoticeDialog
 import de.lulurobb.nckalender.ui.components.discardChangesDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.YearMonth
 
 /**
@@ -46,10 +50,15 @@ data class AppUiState(
     /** The controller of a call from another app: its screens show over a running re-login (see [computeRoute]). */
     val screensOverRelogin: Boolean = false,
     /**
-     * The settings page "Konto" was opened from the drawer head (KA-07): back then returns straight to the calendar
+     * The settings page "Konten" was opened from the drawer head (KA-07): back then returns straight to the calendar
      * instead of the settings root. Cleared by every other navigation inside the settings tab.
      */
     val accountFromDrawer: Boolean = false,
+    /**
+     * An account is being added (KO-08): there is no account yet and the platform names the one to return to. The setup screen is in its
+     * add mode, back on its server entry cancels the add ([BackAction.CancelAdd]).
+     */
+    val addingAccount: Boolean = false,
 ) {
     /** The screen to show now. */
     val route: AppRoute
@@ -68,7 +77,8 @@ data class AppUiState(
         if (current is AppRoute.Setup) {
             val cancels = current.step == SetupStep.WAITING ||
                 (current.step == SetupStep.SERVER_ENTRY && account != null)
-            return BackState(dialogOpen = dialog != null, sheetOpen = sheet != null, cancelsLogin = cancels)
+            val cancelsAdd = current.step == SetupStep.SERVER_ENTRY && addingAccount && account == null
+            return BackState(dialogOpen = dialog != null, sheetOpen = sheet != null, cancelsLogin = cancels, cancelsAdd = cancelsAdd)
         }
         return BackState(
             dialogOpen = dialog != null,
@@ -97,7 +107,13 @@ data class AppUiState(
  *   screens and back end it first (9.2). A handler that is no longer active, or whose view is gone, is dropped
  *   by the next back press instead of consuming it.
  * - First run: when a first-time setup finishes ([SetupView.Done] after a flow that was not a re-login), the
- *   permission page opens ([AppUiState.firstRunPermissionsOpen]) until [finishPermissions].
+ *   permission page opens ([AppUiState.firstRunPermissionsOpen]) until [finishPermissions]. After an added account (KO-08) it opens
+ *   only when a permission is missing.
+ * - Add mode (KO-08): while the platform names a [AppPlatform.returnToAccount] and there is no account yet,
+ *   [AppUiState.addingAccount] is true and back on the server entry cancels the add ([AppPlatform.cancelAddAccount], a short restart
+ *   back into the previous account); a refused or failed cancel posts a message.
+ * - Account notice (KO-09, DESIGN 8): while an account exists and the settings flag `wipeNoticePending` or `revokeFailedNoticePending`
+ *   is set, a dialog with "OK" shows once; "OK" clears the flags, back only closes it (it comes again at the next start).
  * - Re-login: back on the server entry or the waiting step of a re-login calls `AppPlatform.cancelLogin()` and
  *   returns to the main view; the account stays invalid and the sync hint stays visible. [startRelogin] (the tap on
  *   the hint) starts it again.
@@ -123,6 +139,7 @@ class AppController(
             screensOverRelogin = screensOverRelogin,
             account = platform.account.value,
             setup = platform.setup.value,
+            addingAccount = platform.account.value == null && platform.returnToAccount.value != null,
             tab = restored?.tab ?: MainTab.CALENDAR,
             calendarMode = restored?.calendarMode ?: initialMode(),
         ),
@@ -134,10 +151,27 @@ class AppController(
     private var selection: SelectionHandler? = null
     private var reloginFlow: Boolean = relogin(platform.setup.value) ?: false
 
+    /** The running or just finished setup is an added account (KO-08): kept until its first setup finished, so the permission step can be skipped. */
+    private var addFlow: Boolean = platform.account.value == null && platform.returnToAccount.value != null
+
+    /** A cancel of the add is on its way; a second back press must not start another. */
+    private var cancellingAdd = false
+
+    /** The account notice dialog this controller showed last (see [onNoticeFlags]); it counts as open while it is still the dialog of [state]. */
+    private var noticeDialog: AppDialog? = null
+
+    /** The notice was confirmed or closed with back: it is not shown again until its flags were cleared and set anew. */
+    private var noticeSuppressed = false
+
     init {
         scope.launch {
-            combine(platform.account, platform.setup) { account, setup -> account to setup }
-                .collect { (account, setup) -> onPlatform(account, setup) }
+            combine(platform.account, platform.setup, platform.returnToAccount) { account, setup, returnTo -> Triple(account, setup, returnTo) }
+                .collect { (account, setup, returnTo) -> onPlatform(account, setup, returnTo != null) }
+        }
+        scope.launch {
+            combine(platform.account, platform.settings) { account, settings ->
+                if (account == null) null else settings.wipeNoticePending to settings.revokeFailedNoticePending
+            }.collect { pending -> onNoticeFlags(pending) }
         }
     }
 
@@ -166,20 +200,26 @@ class AppController(
         }
     }
 
-    private fun onPlatform(account: AccountView?, setup: SetupView) {
+    private fun onPlatform(account: AccountView?, setup: SetupView, hasReturnTarget: Boolean) {
         relogin(setup)?.let { reloginFlow = it }
         val loggedOut = account == null && mutableState.value.account != null
         if (loggedOut) {
             selection = null
             reloginFlow = false
         }
+        val adding = account == null && hasReturnTarget
+        if (adding) addFlow = true
         val keepDismissed = setup is SetupView.EnterServer && setup.relogin
         mutate {
             val firstRunFinished = account != null && setup == SetupView.Done && this.setup != SetupView.Done && !reloginFlow
+            // An added account (KO-08) shows the permission step only when something is missing; the first account always shows it.
+            val permissionStep = firstRunFinished && (!addFlow || permissionMissing())
+            if (firstRunFinished) addFlow = false
             val updated = copy(
                 account = account,
                 setup = setup,
-                firstRunPermissionsOpen = firstRunPermissionsOpen || firstRunFinished,
+                addingAccount = adding,
+                firstRunPermissionsOpen = firstRunPermissionsOpen || permissionStep,
                 reloginDismissed = reloginDismissed && keepDismissed,
             )
             if (firstRunFinished) {
@@ -207,6 +247,41 @@ class AppController(
         }
     }
 
+    private fun permissionMissing(): Boolean {
+        val permissions = platform.permissions.value
+        return !permissions.notificationsAllowed || !permissions.exactAlarmsAllowed
+    }
+
+    /**
+     * The settings flags of the account notice (KO-09) changed ([pending] null without an account, else wipe and revoke flag). A dialog
+     * opens when one is set and none is open or suppressed; no flag set lifts the suppression, so a notice that comes later shows again.
+     */
+    private fun onNoticeFlags(pending: Pair<Boolean, Boolean>?) {
+        val (wiped, revokeFailed) = pending ?: (false to false)
+        if (!wiped && !revokeFailed) {
+            noticeSuppressed = false
+            return
+        }
+        val open = noticeDialog?.let { it === mutableState.value.dialog } == true
+        if (open || noticeSuppressed) return
+        val dialog = accountNoticeDialog(
+            wiped = wiped,
+            revokeFailed = revokeFailed,
+            onConfirm = {
+                noticeSuppressed = true
+                platform.updateSettings {
+                    it.copy(
+                        wipeNoticePending = it.wipeNoticePending && !wiped,
+                        revokeFailedNoticePending = it.revokeFailedNoticePending && !revokeFailed,
+                    )
+                }
+            },
+            onCancel = { noticeSuppressed = true },
+        )
+        noticeDialog = dialog
+        showDialog(dialog)
+    }
+
     // ---- Navigation from the screens ----
 
     /** A tab of the navigation bar (AN-16). A tap always goes to the tab's root. */
@@ -223,8 +298,8 @@ class AppController(
 
     /**
      * The tap on the account head of the drawer (KA-07): ends a selection, closes the drawer and opens "Einstellungen >
-     * Konto" in one update. Back then returns directly to the calendar ([AppUiState.accountFromDrawer]). There is no
-     * account switch (KO-01).
+     * Konten" in one update. Back then returns directly to the calendar ([AppUiState.accountFromDrawer]). The drawer shows the
+     * active account only; switching is done on that page (KO-07).
      */
     fun openAccountSettings() {
         endSelection()
@@ -445,6 +520,7 @@ class AppController(
             BackAction.CloseDrawer -> { closeDrawer(); true }
             BackAction.EndSelection -> { endSelection(); true }
             BackAction.CancelLogin -> { leaveLogin(); true }
+            BackAction.CancelAdd -> { cancelAdd(); true }
             BackAction.AskDiscardChanges -> { showDialog(discardChangesDialog(onDiscard = ::popScreen)); true }
             BackAction.PopScreen -> { popScreen(); true }
             is BackAction.LeaveDayView -> {
@@ -454,6 +530,27 @@ class AppController(
             BackAction.SettingsToRoot -> { mutate { copy(settingsPage = null, accountFromDrawer = false) }; true }
             BackAction.TabToCalendar -> { mutate { copy(tab = MainTab.CALENDAR, settingsPage = null, accountFromDrawer = false) }; true }
             BackAction.None -> false
+        }
+    }
+
+    /**
+     * Cancels the add of an account (KO-08, back or "Zurück zu <Name>" on the server entry): the platform restarts the process into the previous
+     * account, which needs no message. A refused ([AccountActionResult.BUSY]) or failed cancel posts a message and the add mode stays.
+     */
+    fun cancelAdd() {
+        if (cancellingAdd || !mutableState.value.addingAccount) return
+        cancellingAdd = true
+        scope.launch {
+            val result = try {
+                withContext(NonCancellable) { platform.cancelAddAccount() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AccountActionResult.FAILED
+            }
+            // After RESTARTING the process ends; the flag stays set so a second press does nothing meanwhile.
+            if (result != AccountActionResult.RESTARTING) cancellingAdd = false
+            result.toMessage()?.let { messages.post(it) }
         }
     }
 

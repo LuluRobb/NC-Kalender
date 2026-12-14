@@ -8,6 +8,8 @@ import de.lulurobb.nckalender.model.EventTime
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
+import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.model.event.AttendeeSearchResult
@@ -44,6 +46,8 @@ import java.time.LocalDateTime
 private val ALWAYS_LOADED: StateFlow<Boolean> = MutableStateFlow(true)
 private val NEVER_FAILED: StateFlow<Boolean> = MutableStateFlow(false)
 private val ALWAYS_ONLINE: StateFlow<Boolean> = MutableStateFlow(true)
+private val NO_ACCOUNTS: StateFlow<List<AccountListItem>> = MutableStateFlow(emptyList())
+private val NO_RETURN_ACCOUNT: StateFlow<AccountListItem?> = MutableStateFlow(null)
 
 /**
  * The interface between the UI and the logic layers (9.1). It uses only types of `:model` and Kotlin/Java
@@ -318,6 +322,43 @@ interface AppPlatform {
 
     /** Number of changes that were not uploaded yet, for the warning of the log out dialog (KO-06). */
     suspend fun pendingChangesForLogout(): Int
+
+    // ---- Several accounts (KO-07 to KO-10). Additive: the defaults describe a platform with one account and no switching. ----
+
+    /**
+     * The accounts of the device for the list under Einstellungen > Konten (KO-07), the one in use marked [AccountListItem.active]. While an
+     * account is being added (see [returnToAccount]) none is marked. Maps to `NcPlatform.accountList`. Default: empty (the page then shows
+     * [account] alone).
+     */
+    val accounts: StateFlow<List<AccountListItem>> get() = NO_ACCOUNTS
+
+    /**
+     * While an account is being added (KO-08): the account "Zurück zu <Name>" leads back to, else null. The setup screen is then in its add
+     * mode and back cancels the add ([cancelAddAccount]). Maps to `NcPlatform.returnToAccount`. Default: null.
+     */
+    val returnToAccount: StateFlow<AccountListItem?> get() = NO_RETURN_ACCOUNT
+
+    /**
+     * Makes the account [key] the active one (KO-07). [AccountActionResult.RESTARTING]: the app process restarts now, the UI keeps its
+     * "Wechsle zu ..." overlay; `DONE` (it is the active account already), `BUSY` (another account operation runs) and `FAILED` (nothing
+     * changed) leave the app as it is. Maps to `NcPlatform.switchAccount`. Default: `FAILED`.
+     */
+    suspend fun switchAccount(key: Int): AccountActionResult = AccountActionResult.FAILED
+
+    /** Starts adding an account (KO-08): a restart into the setup in add mode. Results as [switchAccount]. Maps to `NcPlatform.addAccount`. Default: `FAILED`. */
+    suspend fun addAccount(): AccountActionResult = AccountActionResult.FAILED
+
+    /** Cancels the add that is running (KO-08): a restart back into the account [returnToAccount]. Results as [switchAccount]. Maps to `NcPlatform.cancelAddAccount`. Default: `FAILED`. */
+    suspend fun cancelAddAccount(): AccountActionResult = AccountActionResult.FAILED
+
+    /** The number of changes of the account [key] that were not uploaded yet, for the warning before its logout (KO-06, KO-10). Maps to `NcPlatform.pendingChangesOf`. Default: 0. */
+    suspend fun pendingChangesForLogout(key: Int): Int = 0
+
+    /**
+     * Logs out the account [key] (KO-10) and deletes its data. The active account goes the way of [logout] (`RESTARTING`), any other one is
+     * removed without a restart (`DONE`). `BUSY` and `FAILED` change nothing. Maps to `NcPlatform.logoutAccount`. Default: `FAILED`.
+     */
+    suspend fun logoutAccount(key: Int): AccountActionResult = AccountActionResult.FAILED
 
     /**
      * Logs out (KO-06): deletes the account and all local data. [account] becomes null and [setup] becomes

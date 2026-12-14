@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.ui.settings
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -53,12 +54,16 @@ class SettingsModels(
 ) {
     val settings = SettingsModel(platform, scope)
     val logout = LogoutModel(platform, scope)
+    val accounts = AccountsModel(platform, scope, messages)
     val sync = SyncDetailsModel(platform, scope, time, messages)
     val update = UpdateModel(platform, scope, savedState)
     val licenses = LicensesModel(licenseSource, appName)
 
     /** The log out dialog this model asked the controller for, so a recreated screen does not replace (and cancel) it. */
     internal var logoutDialog: AppDialog? = null
+
+    /** The same for the log out dialog of another account (KO-10). */
+    internal var otherLogoutDialog: AppDialog? = null
 }
 
 /** Keeps the [SettingsModels] across configuration changes, on the scope of the view model. */
@@ -111,8 +116,9 @@ private tailrec fun Context.findViewModelStoreOwner(): ViewModelStoreOwner? = wh
  * its height, so the content scrolls above it. Back from a page goes through `AppController.onBack` (AN-18: settings
  * page, then tab).
  *
- * - Konto: "Abmelden" counts the changes that would be lost, then the controller shows the log out dialog (KO-06);
- *   "Erneut anmelden" starts the re-login (KO-04).
+ * - Konten: "Abmelden" counts the changes that would be lost, then the controller shows the log out dialog (KO-06);
+ *   "Erneut anmelden" starts the re-login (KO-04). A tap on another account switches to it (KO-07, overlay while the app restarts),
+ *   its menu "Abmelden" asks the same way (KO-10), "Konto hinzufügen" starts the setup of one more account (KO-08).
  * - Berechtigungen and the root summary: the activity reads the permissions at every `onResume` (`AppScreens.onResumed`,
  *   ER-07, 8.6), which covers the return from the system settings; the page itself only re-reads after its own
  *   action (`rememberPermissionActions` onChanged). The hint on Erinnerungen opens the permissions page.
@@ -228,22 +234,37 @@ private fun rememberAboutInfo(models: SettingsModels): AboutInfo = remember(mode
 private fun AccountRoute(models: SettingsModels, controller: AppController, onBack: () -> Unit, bottomBarHeight: Dp, modifier: Modifier) {
     val settings by models.settings.state.collectAsState()
     val logout by models.logout.state.collectAsState()
-    // The dialog belongs to the controller (it is the one place for dialogs and back, AN-18); the model only asks for it.
+    val accounts by models.accounts.state.collectAsState()
+    // The dialogs belong to the controller (it is the one place for dialogs and back, AN-18); the models only ask for them.
     // After a rotation the dialog is still open: it is not shown a second time.
     LaunchedEffect(logout) { showLogoutDialogIfDue(models, controller) }
+    LaunchedEffect(accounts.logout) { showOtherLogoutDialogIfDue(models, controller) }
     // Leaving the page while the changes are still being counted ends the flow, so no dialog appears later.
-    DisposableEffect(models) { onDispose { if (models.logout.state.value == LogoutState.Counting) models.logout.cancel() } }
+    DisposableEffect(models) {
+        onDispose {
+            if (models.logout.state.value == LogoutState.Counting) models.logout.cancel()
+            models.accounts.cancelLogout()
+        }
+    }
     // The account is gone while the log out runs; the controller then switches to the setup.
     val account = settings.account ?: return
+    // While the app switches to another account (the process restarts) back does nothing, like the overlay that covers the page.
+    BackHandler(enabled = accounts.switching != null) {}
     AccountScreen(
         account = account,
+        others = accounts.others,
         working = logout == LogoutState.LoggingOut,
         // After a failure only "Erneut versuchen" is offered, which goes straight to the confirmation (7.11).
-        enabled = logout == LogoutState.Idle,
+        enabled = logout == LogoutState.Idle && !accounts.busy,
+        rowsEnabled = logout == LogoutState.Idle && !accounts.busy,
         failed = logout == LogoutState.Failed,
+        switching = accounts.switching,
         onLogout = models.logout::request,
         onRetryLogout = models.logout::confirm,
         onRelogin = controller::startRelogin,
+        onSwitch = models.accounts::switchTo,
+        onLogoutOther = models.accounts::requestLogout,
+        onAdd = models.accounts::addAccount,
         onBack = onBack,
         bottomBarHeight = bottomBarHeight,
         modifier = modifier,
@@ -261,6 +282,19 @@ internal fun showLogoutDialogIfDue(models: SettingsModels, controller: AppContro
     if (open != null && open === models.logoutDialog) return
     val dialog = logoutDialog(confirming.pendingChanges, onConfirm = models.logout::confirm, onCancel = models.logout::cancel)
     models.logoutDialog = dialog
+    controller.showDialog(dialog)
+}
+
+/**
+ * Shows the log out dialog of another account (KO-10) while its model waits for the confirmation; the same dialog and the same rules as
+ * [showLogoutDialogIfDue], with the model of the account list as the one that counts, confirms and cancels.
+ */
+internal fun showOtherLogoutDialogIfDue(models: SettingsModels, controller: AppController) {
+    val confirming = models.accounts.state.value.logout as? OtherLogoutState.Confirming ?: return
+    val open = controller.state.value.dialog
+    if (open != null && open === models.otherLogoutDialog) return
+    val dialog = logoutDialog(confirming.pendingChanges, onConfirm = models.accounts::confirmLogout, onCancel = models.accounts::cancelLogout)
+    models.otherLogoutDialog = dialog
     controller.showDialog(dialog)
 }
 

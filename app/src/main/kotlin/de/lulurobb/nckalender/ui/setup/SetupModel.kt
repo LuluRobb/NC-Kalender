@@ -3,6 +3,7 @@ package de.lulurobb.nckalender.ui.setup
 import de.lulurobb.nckalender.model.account.SetupError
 import de.lulurobb.nckalender.model.account.SetupView
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.ui.settings.shownName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +47,9 @@ val SetupScreen.blocksBack: Boolean get() = this is SetupScreen.Discovering
 
 /**
  * Everything the setup screens draw. [pendingBrowserUrl] is a login address that waits to be opened in the browser
- * (taken with [SetupModel.takeBrowserUrl]). [browserFailed] says that the last try to open it found no browser.
+ * (taken with [SetupModel.takeBrowserUrl]). [browserFailed] says that the last try to open it found no browser. [returnToName] is
+ * the name of the account the add mode leads back to (KO-08): set while an account is being added, then the server entry shows
+ * "Zurück zu <Name>" and the hint about the browser session; it is a name and stays out of [toString] (SE-02).
  */
 data class SetupUiState(
     val screen: SetupScreen,
@@ -57,6 +60,7 @@ data class SetupUiState(
     internal val view: SetupView,
     internal val typedAddress: String,
     internal val relogin: Boolean,
+    val returnToName: String? = null,
     /** The address the shown error was raised for; the error disappears while the field text differs from it. */
     internal val errorAddress: String? = null,
 ) {
@@ -76,6 +80,8 @@ data class SetupUiState(
  *   across a rotation, and while the app is not visible);
  * - the lifecycle calls that start and stop the polling (7.2 step 6).
  *
+ * In the add mode (KO-08, [AppPlatform.returnToAccount] set) the screen shows the way back; the notices wait for the dialog of the app.
+ *
  * A re-login (KO-04) always uses the stored address: [submit] passes the prefill of the platform and the screen does not
  * offer an input. Leaving the flow (back, "Abbrechen") is [de.lulurobb.nckalender.state.AppController.onBack], because
  * the app controller also has to return a re-login to the main view (9.2). The scope must outlive the screen.
@@ -90,6 +96,7 @@ class SetupModel(private val platform: AppPlatform, scope: CoroutineScope) {
         scope.launch { platform.setup.collect { view -> mutableState.update { it.withView(view) } } }
         scope.launch { platform.deviceEntryMayRemain.collect { flag -> mutableState.update { it.copy(deviceEntryMayRemain = flag) } } }
         scope.launch { platform.openBrowser.collect { url -> mutableState.update { it.copy(pendingBrowserUrl = url, browserFailed = false) } } }
+        scope.launch { platform.returnToAccount.collect { item -> mutableState.update { it.copy(returnToName = item?.shownName()) } } }
         scope.launch {
             platform.settings.collect { settings ->
                 mutableState.update { it.withNotices(settings.wipeNoticePending, settings.revokeFailedNoticePending) }
@@ -109,6 +116,7 @@ class SetupModel(private val platform: AppPlatform, scope: CoroutineScope) {
             view = SetupView.Done,
             typedAddress = "",
             relogin = false,
+            returnToName = platform.returnToAccount.value?.shownName(),
         )
         return base.withView(view).withNotices(settings.wipeNoticePending, settings.revokeFailedNoticePending)
     }
@@ -223,6 +231,8 @@ private fun SetupUiState.withView(next: SetupView): SetupUiState {
 
 /** Latches a hint when its settings flag is set; a flag that is cleared does not remove it (it stays while the screen is open). */
 private fun SetupUiState.withNotices(wipePending: Boolean, revokeFailedPending: Boolean): SetupUiState {
+    // While an account is added (KO-08) there are other accounts: the notices come as the dialog of the app once an account is up (DESIGN 8).
+    if (returnToName != null) return this
     var list = notices
     if (wipePending && SetupNotice.REMOTE_WIPE !in list) list = list + SetupNotice.REMOTE_WIPE
     if (revokeFailedPending && SetupNotice.REVOKE_FAILED !in list) list = list + SetupNotice.REVOKE_FAILED

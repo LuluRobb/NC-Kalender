@@ -101,4 +101,13 @@ class BackDispatchTest {
     fun `the day view only counts on the calendar tab`() {
         assertEquals(BackAction.TabToCalendar, backAction(BackState(tab = MainTab.SETTINGS, dayViewDate = day)))
     }
+
+    @Test
+    fun `the server entry of the add mode cancels the add before anything else but dialogs (KO-08)`() {
+        assertEquals(BackAction.CancelAdd, backAction(BackState(cancelsAdd = true)))
+        assertEquals(BackAction.CloseDialog, backAction(BackState(cancelsAdd = true, dialogOpen = true)))
+        // The waiting step of the same flow cancels the login first (cancelsLogin), the add on the next back.
+        assertEquals(BackAction.CancelLogin, backAction(BackState(cancelsLogin = true)))
+    }
+
 }

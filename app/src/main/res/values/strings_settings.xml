@@ -13,7 +13,7 @@
     <string name="settings_row_sync">Synchronisation</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">Über die App</string>
-    <string name="settings_page_account">Konto</string>
+    <string name="settings_page_account">Konten</string>
     <string name="settings_value_week_start">Woche beginnt %1$s</string>
     <string name="settings_value_permissions_ok">Alles erlaubt</string>
     <string name="settings_value_permissions_notifications">Benachrichtigungen nicht erlaubt</string>
@@ -66,6 +66,14 @@
     <string name="account_relogin">Erneut anmelden</string>
     <string name="account_logout_failed">Das Abmelden hat nicht vollständig geklappt. Bitte versuche es noch einmal.</string>
     <string name="account_logout_retry">Erneut versuchen</string>
+    <string name="account_section_active">Aktives Konto</string>
+    <string name="account_section_others">Weitere Konten</string>
+    <string name="account_auth_expired">Anmeldung abgelaufen</string>
+    <string name="account_switching">Wechsle zu %1$s ...</string>
+    <string name="account_switch_action">Zu %1$s wechseln</string>
+    <string name="account_more_cd">Weitere Optionen für %1$s</string>
+    <string name="account_add">Konto hinzufügen</string>
+    <string name="account_footnote">Erinnerungen, Benachrichtigungen und Widgets gelten nur für das aktive Konto.</string>
     <string name="logout_title">Abmelden?</string>
     <plurals name="logout_pending_warning">
         <item quantity="one">Achtung: %d Änderung wurde noch nicht hochgeladen und geht beim Abmelden verloren.</item>

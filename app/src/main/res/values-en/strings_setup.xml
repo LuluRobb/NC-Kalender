@@ -7,6 +7,10 @@
     <string name="setup_field_placeholder">cloud.example.org</string>
     <string name="setup_button_login">Sign in with browser</string>
 
+    <!-- Add mode (KO-08): another account is added to the device -->
+    <string name="setup_add_back">Back to %1$s</string>
+    <string name="setup_add_browser_hint">Still signed in to the browser with another account? Sign out there first.</string>
+
     <string name="setup_relogin_title">Sign in again</string>
     <string name="setup_relogin_text">Nextcloud rejected the sign-in of this device. Your events and changes that have not been uploaded yet are kept.</string>
     <string name="setup_relogin_server">Server</string>
@@ -36,7 +40,7 @@
     <string name="setup_error_unexpected_response">The server gave an unexpected response. Check the address and try again.</string>
     <string name="setup_error_expired">The sign-in has expired. Please sign in again.</string>
     <string name="setup_error_other_account">Different account than before. Sign out in the settings and set up the app again.</string>
-    <string name="setup_error_account_exists">This account is already set up. Switch to it under Accounts in the settings.</string>
+    <string name="setup_error_account_exists">Account already exists.</string>
     <string name="setup_error_login_answer_lost">The response from the server was lost. Please sign in again.</string>
     <string name="setup_error_local_storage_failed">The credentials could not be saved on the device. Please sign in again.</string>
     <string name="setup_error_host_changed">The server redirects to another address. If it is correct, sign in again.</string>

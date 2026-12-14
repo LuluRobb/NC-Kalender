@@ -70,10 +70,14 @@
     <string name="msg_notice_rejected">Der Server hat \"%1$s\" abgelehnt. Die Änderung wurde nicht hochgeladen.</string>
     <string name="msg_import_nothing">Nichts importiert.</string>
     <string name="msg_undo_failed">Das Zurücknehmen hat nicht geklappt.</string>
+    <string name="msg_account_busy">Gerade läuft ein anderer Vorgang. Bitte versuche es gleich noch einmal.</string>
+    <string name="msg_account_failed">Das hat nicht geklappt. Bitte versuche es noch einmal.</string>
     <string name="msg_synced">Synchronisiert</string>
     <string name="msg_server_unreachable">Server nicht erreichbar (Heimnetz oder VPN?).</string>
 
     <!-- Dialog "Änderungen verwerfen?" (AN-18) -->
+    <string name="dialog_account_notice_wiped">Die Daten eines Kontos wurden auf Anweisung des Servers vom Gerät gelöscht.</string>
+    <string name="dialog_account_notice_ok">OK</string>
     <string name="dialog_discard_title">Änderungen verwerfen?</string>
     <string name="dialog_discard_text">Der Termin wurde noch nicht gespeichert.</string>
     <string name="dialog_discard_keep">Weiter bearbeiten</string>

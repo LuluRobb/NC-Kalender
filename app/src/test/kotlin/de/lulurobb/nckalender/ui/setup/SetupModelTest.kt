@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.setup
 
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.SetupError
 import de.lulurobb.nckalender.model.account.SetupView
@@ -364,4 +365,51 @@ class SetupModelTest {
         platform.setup.value = SetupView.WaitingForBrowser("https://nextcloud.example.org/login/v2/flow/token123", Instant.EPOCH, relogin = false)
         assertFalse("token123" in model.state.value.toString())
     }
+
+    // ---- Add mode (KO-08) ----
+
+    private val firstAccount = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false)
+
+    @Test
+    fun `without an account being added there is no way back`() = withModel { model, _ ->
+        assertNull(model.state.value.returnToName)
+    }
+
+    @Test
+    fun `an account being added names the account to go back to`() = withModel(configure = { returnToAccount.value = firstAccount }) { model, platform ->
+        assertEquals("Anna Muster", model.state.value.returnToName)
+        // Without a display name the login name is shown.
+        platform.returnToAccount.value = firstAccount.copy(displayName = null)
+        assertEquals("anna", model.state.value.returnToName)
+        platform.returnToAccount.value = null
+        assertNull(model.state.value.returnToName)
+    }
+
+    @Test
+    fun `the name of the account to go back to stays out of the state text (SE-02)`() =
+        withModel(configure = { returnToAccount.value = firstAccount }) { model, _ ->
+            assertFalse("Anna" in model.state.value.toString())
+        }
+
+    @Test
+    fun `the add mode keeps the entry a first setup and a duplicate is a plain error (KO-08)`() =
+        withModel(configure = { returnToAccount.value = firstAccount }) { model, platform ->
+            assertEquals(SetupScreen.Entry("", relogin = false, error = null), model.screen)
+            platform.setup.value = SetupView.EnterServer(server, SetupError.ACCOUNT_EXISTS, relogin = false)
+            assertEquals(SetupError.ACCOUNT_EXISTS, model.entry.error)
+            assertFalse(model.entry.addressConfirmation)
+        }
+
+    @Test
+    fun `the one-time hints wait for the dialog of the app while an account is added`() = withModel(configure = {
+        returnToAccount.value = firstAccount
+        settings.value = AppSettings(wipeNoticePending = true, revokeFailedNoticePending = true)
+    }) { model, platform ->
+        assertTrue(model.state.value.notices.isEmpty())
+        model.noticesShown()
+        // Nothing was cleared: the app shows them as a dialog once an account is up.
+        assertTrue(platform.settings.value.wipeNoticePending)
+        assertTrue(platform.settings.value.revokeFailedNoticePending)
+    }
+
 }

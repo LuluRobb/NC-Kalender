@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.CalendarRights
 import de.lulurobb.nckalender.model.ComponentType
 import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.viewlogic.color.CalendarPalette
@@ -23,6 +24,13 @@ internal object FakeData {
         loginName = "anna",
         displayName = "Anna Muster",
         state = AccountState.ACTIVE,
+    )
+
+    /** The accounts of the list under Einstellungen > Konten: [account] active, two more (one with an expired login). */
+    val accountItems: List<AccountListItem> = listOf(
+        AccountListItem(1, "https://$SERVER_HOST", "anna", "Anna Muster", active = true, authInvalid = false),
+        AccountListItem(2, "https://work.example.org", "ben", "Ben Beispiel", active = false, authInvalid = false),
+        AccountListItem(3, "https://club.example.org", "carla", null, active = false, authInvalid = true),
     )
 
     /** A calendar of the gallery: name, palette index, note ("nur lesen") and group heading. */

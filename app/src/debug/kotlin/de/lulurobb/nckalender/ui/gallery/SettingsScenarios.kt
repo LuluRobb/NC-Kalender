@@ -136,11 +136,40 @@ internal object SettingsScenarios {
                 setup = { permissions.value = PermissionState(notificationsAllowed = false, exactAlarmsAllowed = true) },
             )
         },
-        Scenario("settings-account", "Konto und Abmelden", "Konto: Server, Benutzer, Abmelden") {
-            SettingsHarness(Start.Page(SettingsPage.ACCOUNT))
+        Scenario("settings-account", "Konto und Abmelden", "Konten: ein Konto (Server, Benutzer, Abmelden, Konto hinzufügen)") {
+            SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { accounts.value = FakeData.accountItems.take(1) })
         },
-        Scenario("settings-account-rejected", "Konto und Abmelden", "Konto: Anmeldung abgelehnt (Erneut anmelden)") {
-            SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { account.value = account.value?.copy(state = AccountState.AUTH_INVALID) })
+        Scenario("settings-account-rejected", "Konto und Abmelden", "Konten: Anmeldung abgelehnt (Erneut anmelden)") {
+            SettingsHarness(
+                Start.Page(SettingsPage.ACCOUNT),
+                setup = {
+                    account.value = account.value?.copy(state = AccountState.AUTH_INVALID)
+                    accounts.value = FakeData.accountItems.take(1).map { it.copy(authInvalid = true) }
+                },
+            )
+        },
+        Scenario("settings-accounts-three", "Konto und Abmelden", "Konten: drei Konten, eines mit abgelaufener Anmeldung") {
+            SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { accounts.value = FakeData.accountItems })
+        },
+        Scenario("settings-accounts-switching", "Konto und Abmelden", "Konten: Wechsel läuft (Overlay Wechsle zu ...)") {
+            SettingsHarness(
+                Start.Page(SettingsPage.ACCOUNT),
+                setup = {
+                    accounts.value = FakeData.accountItems
+                    accountCallDelayMillis = 3_600_000
+                },
+                autostart = { models, _ -> models.accounts.switchTo(2) },
+            )
+        },
+        Scenario("settings-accounts-logout-other", "Konto und Abmelden", "Konten: Abmelden eines weiteren Kontos mit 3 nicht hochgeladenen Änderungen") {
+            SettingsHarness(
+                Start.Page(SettingsPage.ACCOUNT),
+                setup = {
+                    accounts.value = FakeData.accountItems
+                    pendingByAccount = mapOf(2 to 3)
+                },
+                autostart = { models, _ -> models.accounts.requestLogout(2) },
+            )
         },
         Scenario("logout-dialog", "Konto und Abmelden", "Abmelden-Dialog ohne wartende Änderungen") {
             SettingsHarness(Start.Page(SettingsPage.ACCOUNT), autostart = { models, _ -> models.logout.request() })
@@ -387,6 +416,8 @@ private object FakeSettingsData {
         upToDate(this)
         syncOverview.value = syncOverview.value.copy(pendingCount = 2, oldestPendingAt = NOW.minus(Duration.ofSeconds(30)))
         pendingForLogout = 2
+        accounts.value = FakeData.accountItems
+        pendingByAccount = mapOf(2 to 1)
         notices.value = listOf(Notice(1, NoticeKind.CALENDAR_GONE, "Verein", null, 2, NOW.minus(Duration.ofHours(5)), snackbarShown = true, acknowledged = false))
         rejectedList.value = listOf(RejectedEvent(rejected(21, "Kundentermin", LocalDateTime.of(2026, 12, 14, 14, 0), calendar = 2), knownToServer = true))
         update.value = UpdateState.Available("0.2.0", 6_400_000)

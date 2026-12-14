@@ -76,6 +76,14 @@ internal object SetupScenarios {
         add(Scenario("setup-relogin-error-other-account", GROUP, "Erneut anmelden: anderes Konto") {
             StateScenario(SetupView.EnterServer(SERVER, SetupError.OTHER_ACCOUNT, relogin = true), rejectedAccount)
         })
+        add(Scenario("setup-add-mode", GROUP, "Konto hinzufügen: Zurück zu <Name> und Browser-Hinweis") {
+            StateScenario(SetupView.EnterServer("", null, relogin = false)) { returnToAccount.value = FakeData.accountItems.first() }
+        })
+        add(Scenario("setup-add-mode-exists", GROUP, "Konto hinzufügen: Konto bereits vorhanden") {
+            StateScenario(SetupView.EnterServer(SERVER_INPUT, SetupError.ACCOUNT_EXISTS, relogin = false)) {
+                returnToAccount.value = FakeData.accountItems.first()
+            }
+        })
         add(Scenario("setup-checking", GROUP, "Server wird geprüft") { StateScenario(SetupView.CheckingServer) })
         add(Scenario("setup-waiting", GROUP, "Warten auf den Browser") { StateScenario(waiting(unreachable = false)) })
         add(Scenario("setup-waiting-unreachable", GROUP, "Warten: Server nicht erreichbar") { StateScenario(waiting(unreachable = true)) })
@@ -102,6 +110,9 @@ internal object SetupScenarios {
             PermissionsScenario(PermissionsUiState(notificationsAllowed = true, exactAlarmsAllowed = true, userName = FakeData.account.displayName))
         })
         add(Scenario("setup-flow", GROUP, "Ablauf mit AppRoot: Eingabe, Warten, Berechtigungen, Hauptansicht") { FlowScenario(relogin = false) })
+        add(Scenario("setup-flow-add", GROUP, "Ablauf eines weiteren Kontos mit AppRoot (Zurück: bricht ab, Berechtigungen nur wenn nötig)") {
+            FlowScenario(relogin = false, add = true)
+        })
         add(Scenario("setup-flow-relogin", GROUP, "Ablauf einer erneuten Anmeldung mit AppRoot (Zurück: Hauptansicht)") { FlowScenario(relogin = true) })
     }
 
@@ -139,13 +150,17 @@ internal object SetupScenarios {
      * starts the re-login. The strip on top stands in for the browser and the server.
      */
     @Composable
-    private fun FlowScenario(relogin: Boolean) {
+    private fun FlowScenario(relogin: Boolean, add: Boolean = false) {
         val scope = rememberCoroutineScope()
         val parts = remember {
             val platform = FakeAppPlatform().apply {
                 if (relogin) {
                     account.value = rejectedAccount
                     startRelogin()
+                } else if (add) {
+                    accounts.value = FakeData.accountItems
+                    returnToAccount.value = FakeData.accountItems.first()
+                    setup.value = SetupView.EnterServer("", null, relogin = false)
                 } else {
                     setup.value = SetupView.EnterServer("", null, relogin = false)
                 }
@@ -179,7 +194,9 @@ internal object SetupScenarios {
                     "Demo: Anmeldung bestätigen",
                     {
                         val view = if (relogin) rejectedAccount.copy(state = AccountState.ACTIVE) else FakeData.account
-                        platform.permissions.value = platform.permissions.value.copy(notificationsAllowed = false)
+                        // A second account skips the permission step when nothing is missing (KO-08); the first one shows it.
+                        platform.permissions.value = platform.permissions.value.copy(notificationsAllowed = add)
+                        platform.returnToAccount.value = null
                         platform.completeLogin(view)
                     },
                     style = NcButtonStyle.Outlined,
