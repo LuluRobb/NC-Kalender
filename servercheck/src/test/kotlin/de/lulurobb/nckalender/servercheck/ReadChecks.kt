@@ -4,8 +4,10 @@ import de.lulurobb.nckalender.ical.event.EventReader
 import de.lulurobb.nckalender.ical.text.IcsParser
 import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
+import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.dav.CalendarListing
 import de.lulurobb.nckalender.remote.dav.MultigetEntry
+import de.lulurobb.nckalender.remote.http.RemoteCredentials
 import de.lulurobb.nckalender.remote.login.StatusApi
 import de.lulurobb.nckalender.servercheck.Xml.all
 import de.lulurobb.nckalender.servercheck.Xml.first
@@ -61,6 +63,19 @@ class ReadChecks {
 
     @Test
     @Order(3)
+    fun `a2b capabilities theming color`() = step("a2b", "Capabilities (OCS), Themenfarbe") {
+        Env.requireConfig()
+        val s = Env.session1
+        // The app's own client and parser; read only. Only presence and validity are printed, never the value or other theming fields.
+        val api = RemoteApiFactory("NC Kalender/0.1.0 (servercheck)")
+            .serverThemingApi(s.config.server, RemoteCredentials(s.account.login, s.account.password))
+        val result = runBlocking { api.theming() }
+        expect(ThemeSummary.reachable(result), ThemeSummary.describe(result))
+        add("ERGEBNIS Akzentfarbe a2b: " + ThemeSummary.describe(result))
+    }
+
+    @Test
+    @Order(4)
     fun `a3 principal und calendar home`() = step("a3", "current-user-principal und calendar-home-set") {
         Env.requireConfig()
         for (s in listOf(Env.session1, Env.session2)) {
@@ -75,7 +90,7 @@ class ReadChecks {
     }
 
     @Test
-    @Order(4)
+    @Order(5)
     fun `a4 calendar list`() = step("a4", "Kalenderliste (PROPFIND, Parser der App)") {
         Env.requireConfig()
         val s = Env.session1.prepare()
@@ -127,7 +142,7 @@ class ReadChecks {
     }
 
     @Test
-    @Order(5)
+    @Order(6)
     fun `a5 sync collection initial`() = step("a5", "sync-collection Erstabgleich je Kalender (nur Anzahl)") {
         Env.requireConfig()
         val s = Env.session1.prepare()
@@ -154,7 +169,7 @@ class ReadChecks {
     }
 
     @Test
-    @Order(6)
+    @Order(7)
     fun `a6 multiget parses with EventReader`() = step("a6", "calendar-multiget und EventReader (nur Anzahl)") {
         Env.requireConfig()
         val s = Env.session1.prepare()

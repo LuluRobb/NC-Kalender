@@ -38,7 +38,7 @@ subscriptionUrl=https://example.org/kalender.ics
 NCK_PACKAGE=S2-0 bash tools/gradle-locked.sh :servercheck:serverCheck --console=plain
 ```
 
-`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei (24 Tests). Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo). Der Sanitizer maskiert auch base64- und prozentkodierte Formen von Login, Host und Abo-Adresse, entfernt den Capabilities-Block "theming" und die link-Felder und schreibt einen Text mit verbliebenem Treffer gar nicht; die Aufzeichnungen des ersten Laufs sind durchgesehen und frei von Host, Konten, Abo-Adresse, Theming-Name und Instanz-ID.
+`gradlew test` startet die Suite nie (die Live-Prüfungen tragen das JUnit-Tag `live` und sind dort ausgeschlossen); dort laufen nur Offline-Tests zu Konfiguration, Maskierung und Überspringen ohne Datei, Auswertung der Themenfarbe a2b; 31 Tests, Stand 14.12.2026). Jede Prüfung druckt eine Ergebniszeile `[a1] OK - ...`, `FEHLER` oder `UEBERSPRUNGEN`. Rohantworten (bereinigt) landen in `servercheck/recorded/` (git-ignoriert, erst nach Durchsicht ins Repo). Der Sanitizer maskiert auch base64- und prozentkodierte Formen von Login, Host und Abo-Adresse, entfernt den Capabilities-Block "theming" und die link-Felder und schreibt einen Text mit verbliebenem Treffer gar nicht; die Aufzeichnungen des ersten Laufs sind durchgesehen und frei von Host, Konten, Abo-Adresse, Theming-Name und Instanz-ID.
 
 ## 3. Was die Suite automatisch prüft
 
@@ -48,7 +48,7 @@ Lesen (immer, ändert nichts, gibt keinen Termininhalt aus):
 
 - [x] a1 `status.php`: Version, Wartungsmodus
 - [x] a2 Capabilities (OCS): dav, activity, Teilen vorhanden
-- [ ] a2b Capabilities (OCS), Themenfarbe (Akzentfarbe aus Nextcloud, DA-01, DA-07; neu, noch nicht gelaufen): liest nur `theming.color` mit dem Parser der App und gibt nur eine Zeile `ERGEBNIS Akzentfarbe a2b` mit "Farbe vorhanden/gültig" bzw. "keine verwendbare Farbe" aus, nie den Farbwert, nie Name, Slogan oder Adressen des Themenblocks. Läuft mit dem Anmeldedaten-Konto wie a2, ändert nichts
+- [ ] a2b Capabilities (OCS), Themenfarbe (Akzentfarbe aus Nextcloud, DA-01, DA-07; gebaut und übersetzt, Auswertung offline getestet mit `ThemeSummaryTest`, der Lauf gegen den echten Server steht aus und braucht die Freigabe des Projektinhabers): liest nur `theming.color` mit dem Client und Parser der App (`RemoteApiFactory.serverThemingApi`, `GET /ocs/v2.php/cloud/capabilities`) und gibt nur eine Zeile `ERGEBNIS Akzentfarbe a2b` mit "Farbe vorhanden/gueltig", "keine verwendbare Farbe" oder "kein Themenblock" aus, nie den Farbwert, nie Name, Slogan oder Adressen des Themenblocks. Läuft mit dem Anmeldedaten-Konto wie a2, ändert nichts
 - [x] a3 current-user-principal und calendar-home-set beider Konten, Mailadressen, Standardkalender
 - [x] a4 Kalenderliste mit dem Parser der App: Namen, Farben, Rechte, Arten (eigen, geteilt, Abo, Papierkorb, Posteingang)
   - [x] Farbe: Anzahl eigener Kalender ohne Schreibrechte und ob sie `write-properties` haben (eine Zeile `ERGEBNIS Farbe a4`, ohne Namen)
