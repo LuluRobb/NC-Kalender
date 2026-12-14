@@ -43,6 +43,8 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.platform.NcPlatform
+import de.lulurobb.nckalender.ui.theme.AccentSourceResolver
 import de.lulurobb.nckalender.ui.theme.SystemAccent
 
 /*
@@ -102,8 +104,14 @@ internal class WidgetColors(private val light: WidgetPalette, private val dark: 
     val onAccent get() = pair { it.onAccent }
 
     companion object {
+        /** The colours for the accent source of the setting "Akzentfarbe" (DA-07), the same resolver as the app. */
         fun of(context: Context): WidgetColors {
-            val tones = SystemAccent.read(context)
+            val platform = NcPlatform.get(context)
+            val tones = AccentSourceResolver.resolve(
+                platform.settingsStore.settings.value.accentSource,
+                platform.serverAccentColor.value,
+                SystemAccent.read(context),
+            )
             return WidgetColors(WidgetPalette.of(dark = false, tones = tones), WidgetPalette.of(dark = true, tones = tones))
         }
     }

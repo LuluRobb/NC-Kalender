@@ -11,6 +11,8 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import de.lulurobb.nckalender.platform.NcPlatform
 import de.lulurobb.nckalender.platform.startup.StartupState
+import de.lulurobb.nckalender.ui.theme.AccentSourceResolver
+import de.lulurobb.nckalender.ui.theme.SystemAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +111,7 @@ internal object MidnightAlarm {
  * Keeps the widgets up to date while the process runs (WI-03), but only while at least one widget is placed
  * ([evaluate], called at the start of the process and by the enable/disable callbacks of the receivers). Then it redraws
  * after each finished sync run, after every change of the visible occurrences (own changes, sync, hiding a calendar,
- * deletes), when an account appears or goes, when the start-up state changes (the observation starts again after a
+ * deletes), when the resolved accent changes (setting "Akzentfarbe" or the cached server colour, DA-07), when an account appears or goes, when the start-up state changes (the observation starts again after a
  * logout or re-login), when an activity of the app stops (colours and settings change there), at midnight, and once at the
  * start. Redraws are throttled ([THROTTLE_MILLIS]).
  *
@@ -163,6 +165,7 @@ internal class WidgetRefresher private constructor(private val context: Context)
         val platform = NcPlatform.get(context)
         merge(
             manual,
+            accentChanges(platform),
             platform.startupState.flatMapLatest { state ->
                 if (state != StartupState.Running) {
                     flowOf(Unit)
@@ -175,6 +178,17 @@ internal class WidgetRefresher private constructor(private val context: Context)
             },
         ).throttled(THROTTLE_MILLIS).collect { redraw() }
     }
+
+    /**
+     * A change of the resolved accent (the setting "Akzentfarbe" or the cached server colour, DA-07) redraws the widgets; the first
+     * value is the current one and is skipped, the start already draws once.
+     */
+    private fun accentChanges(platform: NcPlatform): Flow<Unit> =
+        AccentSourceResolver.flow(
+            platform.settingsStore.settings.map { it.accentSource },
+            platform.serverAccentColor,
+            SystemAccent.read(context),
+        ).drop(1).map { }
 
     /** Every change of the occurrence tables around today (no list is read), restarted each day so the window follows the date. */
     @OptIn(ExperimentalCoroutinesApi::class)

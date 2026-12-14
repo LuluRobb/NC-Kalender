@@ -56,6 +56,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.ui.theme.SystemAccent
 import de.lulurobb.nckalender.ui.theme.ThemeBootstrap
 import de.lulurobb.nckalender.ui.theme.isDarkTheme
+import de.lulurobb.nckalender.ui.theme.rememberAccentTones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,7 +159,7 @@ class ExternalEventActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(if (dark) AccentPalette.BG_DARK else AccentPalette.BG_LIGHT))
         val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-        val accent = SystemAccent.read(this)
+        val wallpaper = SystemAccent.read(this)
 
         val request = ExternalIntents.parse(intentData(intent))
         val app = application as? NcApplication
@@ -172,6 +173,8 @@ class ExternalEventActivity : ComponentActivity() {
 
         setContent {
             val currentDark = isDarkTheme(mode, isSystemInDarkTheme())
+            val nc = NcPlatform.get(this)
+            val accent by rememberAccentTones(nc.settingsStore.settings, nc.serverAccentColor, wallpaper)
             ApplyWindowTheme(currentDark)
             NcTheme(dark = currentDark, accentTones = accent, barMaterial = rememberBarMaterial()) {
                 if (host == null || app == null) {

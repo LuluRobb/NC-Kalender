@@ -29,6 +29,10 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
+    <string name="settings_label_accent">Akzentfarbe</string>
+    <string name="settings_accent_nextcloud">Nextcloud</string>
+    <string name="settings_accent_wallpaper">Hintergrundbild</string>
+    <string name="settings_accent_default">Standard (Blau)</string>
     <string name="settings_row_language">Sprache</string>
 
     <!-- Calendar (ES-02 to ES-04) -->

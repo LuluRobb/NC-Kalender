@@ -20,6 +20,7 @@ import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.event.EventDetail
 import de.lulurobb.nckalender.model.event.RecurrenceInfo
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
 import de.lulurobb.nckalender.model.settings.ThemeMode
@@ -94,10 +95,25 @@ internal object SettingsScenarios {
         Scenario("settings-root-update", "Einstellungen", "Wurzel: Update verfügbar in der Zeile Updates") {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this); update.value = UpdateState.Available("0.2.0", 6_400_000) })
         },
-        Scenario("settings-appearance", "Einstellungen", "Darstellung: Auswahlzeile Design (Wert passend zur Anzeige) und Sprache") {
+        Scenario("settings-appearance", "Einstellungen", "Darstellung: Auswahlzeilen Design (Wert passend zur Anzeige) und Akzentfarbe, Sprache") {
             // The chosen value matches the theme the gallery renders (light or dark), so the screen is consistent.
             val mode = if (NcTheme.colors.isDark) ThemeMode.DARK else ThemeMode.LIGHT
             SettingsHarness(Start.Page(SettingsPage.APPEARANCE), setup = { settings.value = settings.value.copy(themeMode = mode) })
+        },
+        Scenario("settings-appearance-accent-menu", "Einstellungen", "Darstellung: Menü der Akzentfarbe geöffnet (Nextcloud, Hintergrundbild, Standard)") {
+            val mode = if (NcTheme.colors.isDark) ThemeMode.DARK else ThemeMode.LIGHT
+            SettingsHarness(
+                Start.Page(SettingsPage.APPEARANCE),
+                setup = { settings.value = settings.value.copy(themeMode = mode, accentSource = AccentSource.NEXTCLOUD) },
+                openSelect = R.string.settings_label_accent,
+            )
+        },
+        Scenario("settings-appearance-accent-wallpaper", "Einstellungen", "Darstellung: Akzentfarbe Hintergrundbild gewählt") {
+            val mode = if (NcTheme.colors.isDark) ThemeMode.DARK else ThemeMode.LIGHT
+            SettingsHarness(
+                Start.Page(SettingsPage.APPEARANCE),
+                setup = { settings.value = settings.value.copy(themeMode = mode, accentSource = AccentSource.WALLPAPER) },
+            )
         },
         Scenario("settings-calendar", "Einstellungen", "Kalender: eine Gruppe mit Wochenbeginn, Kalenderwochen, Standarddauer") {
             SettingsHarness(

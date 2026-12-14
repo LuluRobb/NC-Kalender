@@ -2,6 +2,7 @@ package de.lulurobb.nckalender.ui.settings
 
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.AppSettings
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
@@ -40,6 +41,9 @@ val WEEK_START_OPTIONS: List<WeekStart> = listOf(WeekStart.MONDAY, WeekStart.SAT
 /** The choices of DA-02. */
 val THEME_OPTIONS: List<ThemeMode> = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
 
+/** The choices of DA-07, in the order of the menu: the colour of the Nextcloud server (default), the system accent of the wallpaper, the standard blue. */
+val ACCENT_SOURCE_OPTIONS: List<AccentSource> = listOf(AccentSource.NEXTCLOUD, AccentSource.WALLPAPER, AccentSource.DEFAULT)
+
 /** The choices of ES-05 (none, at start, 5, 10, 15, 30 minutes, 1 hour, 1 day before). */
 val TIMED_REMINDER_OPTIONS: List<DefaultTimedReminder> = DefaultTimedReminder.entries
 
@@ -59,7 +63,7 @@ fun permissionSummary(permissions: PermissionState): PermissionSummary = when {
 
 /**
  * State holder of the settings root and the device settings pages Darstellung, Kalender and Erinnerungen (9.1, ES-01
- * to ES-06, DA-02, ER-07). It reads everything from the platform; every change goes through
+ * to ES-06, DA-02, DA-07, ER-07). It reads everything from the platform; every change goes through
  * [AppPlatform.updateSettings] with one `copy`, so the stored value is the only truth (DA-02 is app-local: the
  * platform persists the theme where `MainActivity` reads it before the first frame, 9.5). The sync interval belongs to
  * [SyncDetailsModel]. The scope must outlive the screen; the model stops collecting when it is cancelled.
@@ -87,6 +91,9 @@ class SettingsModel(private val platform: AppPlatform, scope: CoroutineScope) {
 
     /** DA-02. */
     fun setThemeMode(mode: ThemeMode) = platform.updateSettings { it.copy(themeMode = mode) }
+
+    /** DA-07: the accent colour source; the theme of the app and the widgets follow the stored value at once. */
+    fun setAccentSource(source: AccentSource) = platform.updateSettings { it.copy(accentSource = source) }
 
     /** ES-02. */
     fun setWeekStart(start: WeekStart) = platform.updateSettings { it.copy(weekStart = start) }

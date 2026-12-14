@@ -7,6 +7,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
 import de.lulurobb.nckalender.model.settings.ThemeMode
@@ -132,7 +133,7 @@ private fun updateSummary(state: SettingsState): String = when (val update = sta
     else -> stringResource(R.string.settings_value_installed_version, state.versionName)
 }
 
-/** Darstellung (DA-02): the select row for System, Hell or Dunkel, and the language row that opens the system language screen (DA-04, DESIGN 6.13). */
+/** Darstellung (DA-02, DA-07): the select rows for System, Hell or Dunkel and for the accent colour source, and the language row that opens the system language screen (DA-04, DESIGN 6.13). */
 @Composable
 fun AppearanceScreen(
     themeMode: ThemeMode,
@@ -141,6 +142,8 @@ fun AppearanceScreen(
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
     onOpenLanguage: () -> Unit = {},
+    accentSource: AccentSource = AccentSource.NEXTCLOUD,
+    onAccentSource: (AccentSource) -> Unit = {},
 ) {
     SettingsScrollPage(settingsPageTitle(SettingsPage.APPEARANCE), onBack, bottomBarHeight, modifier) {
         NcGroup {
@@ -150,6 +153,14 @@ fun AppearanceScreen(
                 selected = themeMode,
                 optionText = { themeText(it) },
                 onSelect = onThemeMode,
+            )
+            NcRowDivider(startInset = 16.dp)
+            NcSelectRow(
+                title = stringResource(R.string.settings_label_accent),
+                options = ACCENT_SOURCE_OPTIONS,
+                selected = accentSource,
+                optionText = { accentSourceText(it) },
+                onSelect = onAccentSource,
             )
             NcRowDivider(startInset = 16.dp)
             NcListRow(

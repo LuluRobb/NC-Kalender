@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
 import de.lulurobb.nckalender.model.settings.SyncInterval
@@ -37,6 +38,15 @@ internal fun themeText(mode: ThemeMode): String = stringResource(
         ThemeMode.SYSTEM -> R.string.settings_theme_system
         ThemeMode.LIGHT -> R.string.settings_theme_light
         ThemeMode.DARK -> R.string.settings_theme_dark
+    },
+)
+
+@Composable
+internal fun accentSourceText(source: AccentSource): String = stringResource(
+    when (source) {
+        AccentSource.NEXTCLOUD -> R.string.settings_accent_nextcloud
+        AccentSource.WALLPAPER -> R.string.settings_accent_wallpaper
+        AccentSource.DEFAULT -> R.string.settings_accent_default
     },
 )
 

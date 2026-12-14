@@ -52,6 +52,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.ui.theme.SystemAccent
 import de.lulurobb.nckalender.ui.theme.ThemeBootstrap
 import de.lulurobb.nckalender.ui.theme.isDarkTheme
+import de.lulurobb.nckalender.ui.theme.rememberAccentTones
 import de.lulurobb.nckalender.wiring.AppContent
 import de.lulurobb.nckalender.wiring.StartupScreen
 import de.lulurobb.nckalender.wiring.startupScreen
@@ -66,7 +67,8 @@ import kotlinx.coroutines.launch
  * - **Theme.** Window background and system bar symbols follow the theme setting before `setContent`, so nothing flashes
  *   in the wrong colour in the first frame, and stay in step with the setting and the system mode ([ApplyWindowTheme],
  *   DA-02, 9.5). The setting is read from the shared preferences (`ThemeBootstrap`) and followed through a preference
- *   listener; the settings screen writes the same file.
+ *   listener; the settings screen writes the same file. The accent follows the setting "Akzentfarbe" and the cached server colour
+ *   (DA-01, DA-07, [rememberAccentTones]); both are read synchronously for the first frame, a change recolours at once.
  * - **Start-up (7.11).** Until the database is open only the window background shows; a logout or wipe that could not be
  *   finished shows "Erneut versuchen" ([NcPlatform.retryTeardown]); a start-up that threw (the local data could not be
  *   opened) shows an error with "Erneut versuchen" ([NcApplication.startPlatform]); while the process restarts nothing is
@@ -120,11 +122,13 @@ class MainActivity : ComponentActivity() {
         // After a rotation the intent is the same one: its detail is open already.
         if (savedInstanceState == null) handleIntent(intent)
 
-        val accent = SystemAccent.read(this)
+        // The wallpaper tones are read once; the setting and the cached server colour are followed in the composition (DA-07).
+        val wallpaper = SystemAccent.read(this)
         val loginBrowser = LoginBrowser { url -> platform.customTabs.open(this, url) != CustomTabsLauncher.Outcome.NOT_OPENED }
         setContent {
             val mode by themeMode.collectAsState()
             val currentDark = isDarkTheme(mode, isSystemInDarkTheme())
+            val accent by rememberAccentTones(platform.settingsStore.settings, platform.serverAccentColor, wallpaper)
             ApplyWindowTheme(currentDark)
             NcTheme(
                 dark = currentDark,

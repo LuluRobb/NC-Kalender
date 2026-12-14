@@ -1,7 +1,9 @@
 package de.lulurobb.nckalender.ui.theme
 
 import androidx.compose.ui.graphics.toArgb
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
+import de.lulurobb.nckalender.viewlogic.color.ServerAccent
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -145,5 +147,82 @@ class AccentPaletteTest {
         assertEquals(AccentPalette.BG_DARK, dark.bg.toArgb())
         assertEquals(AccentPalette.GROUP_DARK, dark.group.toArgb())
         assertEquals(AccentPalette.GLASS_DARK, dark.glassSolid.toArgb())
+    }
+
+    /**
+     * Server colours through [ServerAccent.tones] into [AccentPalette.derive] (cross-check of the lightness clamp and the derivation,
+     * DA-01): 4.5:1 on every relevant surface in both themes, also for colours the clamp has to move far.
+     */
+    private val serverColors = listOf(
+        "nextcloud blue" to 0xFF00679E.toInt(),
+        "yellow" to 0xFFF5C400.toInt(),
+        "pale yellow" to 0xFFFFF59D.toInt(),
+        "navy" to 0xFF0A1F5C.toInt(),
+        "dark blue" to 0xFF000080.toInt(),
+        "red" to 0xFFD0021B.toInt(),
+        "bright red" to 0xFFFF0000.toInt(),
+        "green" to 0xFF2E7D32.toInt(),
+        "lime" to 0xFFCCFF00.toInt(),
+        "cyan" to 0xFF00FFFF.toInt(),
+        "orange" to 0xFFFF8C00.toInt(),
+        "purple" to 0xFF6A1B9A.toInt(),
+        "magenta" to 0xFFFF00FF.toInt(),
+        "pink" to 0xFFFFC0CB.toInt(),
+        "weak tint" to 0xFF6F7FA0.toInt(),
+    )
+
+    @Test
+    fun `server colours reach 4_5 to 1 on all relevant surfaces through tones and derive`() {
+        for ((name, argb) in serverColors) {
+            val tones = AccentSourceResolver.resolve(AccentSource.NEXTCLOUD, argb, null)
+            assertTrue(tones != null, "$name must give tones")
+            for (dark in listOf(false, true)) {
+                val colors = AccentPalette.derive(dark, tones)
+                val bg = bg(dark)
+                val group = if (dark) AccentPalette.GROUP_DARK else AccentPalette.GROUP_LIGHT
+                val glass = if (dark) AccentPalette.GLASS_DARK else AccentPalette.GLASS_LIGHT
+                val alpha = if (dark) 0.22 else 0.14
+                assertTrue(ratio(colors.accent, bg) >= AccentPalette.MIN_CONTRAST, "$name dark=$dark accent on bg")
+                assertTrue(ratio(0xFFFFFFFF.toInt(), colors.accentFill) >= AccentPalette.MIN_CONTRAST, "$name dark=$dark white on fill")
+                val circle = AccentPalette.over(colors.dayCircle, bg)
+                assertTrue(ratio(colors.dayInk, circle) >= AccentPalette.MIN_CONTRAST, "$name dark=$dark day ink on circle")
+                val surfaces = mapOf(
+                    "bg" to bg,
+                    "group" to group,
+                    "glass" to glass,
+                    "soft over bg" to softOver(colors.accent, alpha, bg),
+                    "soft over group" to softOver(colors.accent, alpha, group),
+                )
+                for ((surface, color) in surfaces) {
+                    val contrast = ratio(colors.accentInk, color)
+                    assertTrue(contrast >= AccentPalette.MIN_CONTRAST, "$name dark=$dark ink on $surface $contrast")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a server colour in range keeps its light tone as accent fill when it already has contrast`() {
+        val tones = AccentSourceResolver.resolve(AccentSource.NEXTCLOUD, 0xFF00679E.toInt(), null)!!
+        val light = AccentPalette.derive(dark = false, tones = tones)
+        assertEquals(tones.tone40, light.accentFill)
+        assertTrue(ratio(light.accent, AccentPalette.BG_LIGHT) >= AccentPalette.MIN_CONTRAST)
+    }
+
+    @Test
+    fun `the surfaces and the tokens that must not follow the accent stay neutral`() {
+        val tones = AccentSourceResolver.resolve(AccentSource.NEXTCLOUD, 0xFFD0021B.toInt(), null)
+        val withServer = NcColors.light(AccentPalette.derive(false, tones))
+        val blue = NcColors.light(AccentPalette.derive(false, null))
+        assertEquals(blue.bg, withServer.bg)
+        assertEquals(blue.group, withServer.group)
+        assertEquals(blue.label, withServer.label)
+        assertEquals(blue.now, withServer.now)
+        assertEquals(blue.danger, withServer.danger)
+        val darkServer = NcColors.dark(AccentPalette.derive(true, tones))
+        val darkBlue = NcColors.dark(AccentPalette.derive(true, null))
+        assertEquals(darkBlue.bg, darkServer.bg)
+        assertEquals(darkBlue.now, darkServer.now)
+        assertEquals(darkBlue.danger, darkServer.danger)
     }
 }

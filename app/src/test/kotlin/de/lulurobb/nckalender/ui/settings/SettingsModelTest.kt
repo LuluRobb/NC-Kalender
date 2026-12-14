@@ -1,6 +1,7 @@
 package de.lulurobb.nckalender.ui.settings
 
 import de.lulurobb.nckalender.model.account.AccountState
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
 import de.lulurobb.nckalender.model.settings.DefaultTimedReminder
 import de.lulurobb.nckalender.model.settings.ThemeMode
@@ -38,6 +39,7 @@ class SettingsModelTest {
         assertEquals(DefaultTimedReminder.MINUTES_15, state.settings.defaultTimedReminder)
         assertEquals(DefaultAllDayReminder.DAY_BEFORE_18, state.settings.defaultAllDayReminder)
         assertEquals(ThemeMode.SYSTEM, state.settings.themeMode)
+        assertEquals(AccentSource.NEXTCLOUD, state.settings.accentSource)
         assertEquals(TEST_ACCOUNT, state.account)
         assertEquals("0.1.0", state.versionName)
     }
@@ -45,6 +47,7 @@ class SettingsModelTest {
     @Test
     fun `every setter writes through updateSettings and the state follows`() = withModel { model, platform ->
         model.setThemeMode(ThemeMode.DARK)
+        model.setAccentSource(AccentSource.WALLPAPER)
         model.setWeekStart(WeekStart.SUNDAY)
         model.setShowWeekNumbers(false)
         model.setDefaultDuration(90)
@@ -52,6 +55,7 @@ class SettingsModelTest {
         model.setDefaultAllDayReminder(DefaultAllDayReminder.SAME_DAY_9)
         val stored = platform.settings.value
         assertEquals(ThemeMode.DARK, stored.themeMode)
+        assertEquals(AccentSource.WALLPAPER, stored.accentSource)
         assertEquals(WeekStart.SUNDAY, stored.weekStart)
         assertEquals(false, stored.showWeekNumbers)
         assertEquals(90, stored.defaultDurationMinutes)
@@ -85,6 +89,7 @@ class SettingsModelTest {
     fun `the option lists hold the choices of the requirements in order`() {
         assertEquals(listOf(WeekStart.MONDAY, WeekStart.SATURDAY, WeekStart.SUNDAY), WEEK_START_OPTIONS)
         assertEquals(listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK), THEME_OPTIONS)
+        assertEquals(listOf(AccentSource.NEXTCLOUD, AccentSource.WALLPAPER, AccentSource.DEFAULT), ACCENT_SOURCE_OPTIONS)
         assertEquals(8, TIMED_REMINDER_OPTIONS.size)
         assertEquals(DefaultTimedReminder.NONE, TIMED_REMINDER_OPTIONS.first())
         assertEquals(DefaultTimedReminder.DAY_1, TIMED_REMINDER_OPTIONS.last())

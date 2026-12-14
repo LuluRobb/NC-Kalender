@@ -34,7 +34,9 @@ import androidx.core.view.WindowCompat
 import de.lulurobb.nckalender.ui.components.LocalHazeState
 import de.lulurobb.nckalender.ui.components.NcSegmentedSwitch
 import de.lulurobb.nckalender.ui.components.NcSwitch
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.ui.theme.AccentPalette
+import de.lulurobb.nckalender.ui.theme.AccentSourceResolver
 import de.lulurobb.nckalender.ui.theme.BarMaterial
 import de.lulurobb.nckalender.ui.theme.NcTheme
 import de.lulurobb.nckalender.ui.theme.SystemAccent
@@ -46,7 +48,8 @@ import dev.chrisbanes.haze.rememberHazeState
  * - `scenario`: id from [Scenarios] or `list` (the default, the overview)
  * - `theme`: `light`, `dark` or `system` (default)
  * - `glass`: `off` switches to the opaque fallback ("Transparenz reduzieren")
- * - `accent`: `default` (blue), `teal`, `violet`, `gold` (the wall palettes of the gallery) or `system`
+ * - `accent`: `default` (blue), `teal`, `violet`, `gold` (the wall palettes of the gallery), `system`, or a sample server colour
+ *   run through the real resolver of the setting "Akzentfarbe" (DA-07): `nextcloud` (#00679E), `yellow`, `navy`, `red`, `grey` (neutral, falls back to blue)
  *
  * Not secure (no FLAG_SECURE), so screenshots work. Back from a scenario returns to the overview.
  */
@@ -112,7 +115,18 @@ class GalleryActivity : ComponentActivity() {
         "violet" -> SystemAccentTones(0xFF6750A4.toInt(), 0xFFD0BCFF.toInt())
         "gold" -> SystemAccentTones(0xFF765B00.toInt(), 0xFFE9C349.toInt())
         "system" -> system
-        else -> null
+        else -> SERVER_SAMPLES[name]?.let { AccentSourceResolver.resolve(AccentSource.NEXTCLOUD, it, null) }
+    }
+
+    private companion object {
+        /** Sample server colours of the accent scenarios (DA-01): the Nextcloud default, a yellow, a navy, a red and a neutral grey. */
+        val SERVER_SAMPLES: Map<String, Int> = mapOf(
+            "nextcloud" to 0xFF00679E.toInt(),
+            "yellow" to 0xFFF5C400.toInt(),
+            "navy" to 0xFF0A1F5C.toInt(),
+            "red" to 0xFFD0021B.toInt(),
+            "grey" to 0xFF808080.toInt(),
+        )
     }
 }
 

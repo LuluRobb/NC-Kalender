@@ -163,6 +163,8 @@ private fun SettingsPageContent(
             AppearanceScreen(
                 state.settings.themeMode, models.settings::setThemeMode, onBack, bottomBarHeight, modifier,
                 onOpenLanguage = systemSettings::openLanguageSettings,
+                accentSource = state.settings.accentSource,
+                onAccentSource = models.settings::setAccentSource,
             )
         }
         SettingsPage.CALENDAR -> {
