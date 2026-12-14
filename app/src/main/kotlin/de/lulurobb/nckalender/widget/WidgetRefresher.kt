@@ -9,10 +9,12 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
+import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.platform.NcPlatform
 import de.lulurobb.nckalender.platform.startup.StartupState
 import de.lulurobb.nckalender.ui.theme.AccentSourceResolver
 import de.lulurobb.nckalender.ui.theme.SystemAccent
+import de.lulurobb.nckalender.ui.theme.SystemAccentTones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,13 @@ internal fun nextMidnightAlarmMillis(now: ZonedDateTime): Long =
     now.toInstant().toEpochMilli() + millisToMidnight(now) + MIDNIGHT_SLACK_MILLIS
 
 private const val MIDNIGHT_SLACK_MILLIS = 60_000L
+
+/**
+ * The redraw trigger for a change of the resolved accent (DA-07): emits when the setting or the cached server colour changes the
+ * resolved tones, never for the current value (the start already draws once) and never when the resolved tones stay the same.
+ */
+internal fun accentRedraws(source: Flow<AccentSource>, serverColor: Flow<Int?>, wallpaper: SystemAccentTones?): Flow<Unit> =
+    AccentSourceResolver.flow(source, serverColor, wallpaper).drop(1).map { }
 
 /**
  * Runs [body] only while switched on (WI-03): [set] starts it once and stops it again, both idempotent. The refresher
@@ -184,11 +193,11 @@ internal class WidgetRefresher private constructor(private val context: Context)
      * value is the current one and is skipped, the start already draws once.
      */
     private fun accentChanges(platform: NcPlatform): Flow<Unit> =
-        AccentSourceResolver.flow(
+        accentRedraws(
             platform.settingsStore.settings.map { it.accentSource },
             platform.serverAccentColor,
             SystemAccent.read(context),
-        ).drop(1).map { }
+        )
 
     /** Every change of the occurrence tables around today (no list is read), restarted each day so the window follows the date. */
     @OptIn(ExperimentalCoroutinesApi::class)
