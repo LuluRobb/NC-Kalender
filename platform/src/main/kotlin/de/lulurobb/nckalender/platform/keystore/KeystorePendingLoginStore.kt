@@ -26,10 +26,10 @@ class KeystorePendingLoginStore internal constructor(
     private val storage: EncryptedFile,
 ) : PendingLoginStore {
 
-    /** The store of the app: `pending_login.bin` in `noBackupFilesDir`, key `nck_pending_login`. */
+    /** The store of the single-account version: `pending_login.bin` in `noBackupFilesDir`, key `nck_pending_login`. Only the one-time cleanup of the old data (KO-11) still uses it; the slots use the constructor with names. */
     constructor(context: Context) : this(context, FILE_NAME, KeySpecs.PENDING_LOGIN_ALIAS)
 
-    /** A store with other file and key names, for device tests that must not touch the real pending login. */
+    /** A store with other file and key names: the store of an account slot (`SlotPorts`, 16.2) and device tests. */
     internal constructor(context: Context, fileName: String, keyAlias: String) : this(
         EncryptedFile(
             file = File(context.noBackupFilesDir, fileName),

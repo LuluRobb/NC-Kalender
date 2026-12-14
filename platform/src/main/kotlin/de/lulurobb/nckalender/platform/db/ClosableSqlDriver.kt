@@ -90,11 +90,22 @@ internal class ClosableSqlDriver(private val open: () -> SqlDriver) : SqlDriver 
 }
 
 /**
- * The guard in front of the database open path (KO-06, 7.11): while a logout or wipe is pending (the marker
- * `teardownPending` of the device settings) the files may be half deleted, so the database must not be opened at all.
+ * Why the database of the slot of this process must not be opened (KO-06, 7.11, architektur 16.5).
+ *
+ * - [REGISTRY_MISSING]: the account registry does not exist yet (fresh start or old single-account data); the one-time
+ *   cleanup of the start-up runs first (KO-11).
+ * - [TEARDOWN_PENDING]: a logout or wipe of this slot is pending, its files may be half deleted.
+ * - [LEAVING]: the process is leaving this slot for a switch of the account (16.6); no new database work.
  */
-internal fun requireNoPendingTeardown(teardownPending: Boolean) {
-    check(!teardownPending) {
-        "teardown pending: finish the pending logout or wipe (AccountTeardown.completePendingTeardown) before the database is opened"
-    }
+internal enum class SlotRefusal(val message: String) {
+    REGISTRY_MISSING("account registry missing: the start-up must create it and clean up old data before the database is opened"),
+    TEARDOWN_PENDING(
+        "teardown pending: finish the pending logout or wipe (AccountTeardown.completePendingTeardown) before the database is opened",
+    ),
+    LEAVING("slot is being left: the database must not be used any more"),
+}
+
+/** The guard in front of the database open path: throws while [refusal] is set (the database must not be opened then). */
+internal fun requireSlotAvailable(refusal: SlotRefusal?) {
+    check(refusal == null) { refusal?.message.orEmpty() }
 }

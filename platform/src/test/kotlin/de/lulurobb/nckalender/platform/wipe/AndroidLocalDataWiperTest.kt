@@ -138,4 +138,119 @@ class AndroidLocalDataWiperTest {
         assertTrue(cache.isDirectory)
         assertEquals(emptyList(), cache.list()!!.toList())
     }
+
+    private fun slotContext(databases: File, noBackup: File, deletedPreferences: MutableList<String>, deleteResult: Boolean = true): Context =
+        object : ContextWrapper(null) {
+            override fun getDatabasePath(name: String): File = File(databases, name)
+
+            override fun getNoBackupFilesDir(): File = noBackup
+
+            override fun deleteSharedPreferences(name: String): Boolean {
+                deletedPreferences += name
+                return deleteResult
+            }
+        }
+
+    @Test
+    fun `KO-01 the wiper of a slot deletes its database, objects, sync state and marker and the shared caches`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val noBackup = File(dir, "nobackup").apply { mkdirs() }
+        val files = File(dir, "files").apply { mkdirs() }
+        val cacheDir = File(dir, "cache").apply { mkdirs() }
+        val deleted = mutableListOf<String>()
+        val context = slotContext(databases, noBackup, deleted)
+        val names = de.lulurobb.nckalender.platform.account.AccountSlotNames.of(2)
+        val own = listOf(names.databaseName, names.databaseName + "-wal").map { File(databases, it).apply { writeText("x") } }
+        val marker = File(noBackup, names.backfillMarkerName).apply { writeText("done") }
+        val objects = File(noBackup, names.objectsDirectoryName).apply { mkdirs() }
+        File(objects, "x.ics").writeText("x")
+        val otherSlot = listOf(File(databases, "nckalender_a1.db"), File(noBackup, "a1_event_color_backfill.done"), File(noBackup, "a1_objects")).onEach { if (it.name.endsWith("objects")) it.mkdirs() else it.writeText("x") }
+        File(cacheDir, "updates.apk").writeText("x")
+        val map = File(files, "mbgl-offline.db").apply { writeText("x") }
+
+        AndroidLocalDataWiper(
+            context, names.databaseName, objects, cacheDir, files,
+            syncStatePreferences = names.syncStateFileName,
+            markerFile = marker,
+        ).wipeFiles()
+
+        assertTrue(own.none { it.exists() })
+        assertFalse(marker.exists())
+        assertFalse(objects.exists())
+        assertEquals(listOf(names.syncStateFileName), deleted)
+        assertFalse(map.exists())
+        assertEquals(emptyList(), cacheDir.list()!!.toList())
+        assertTrue(otherSlot.all { it.exists() }, "the data of another slot was touched")
+    }
+
+    @Test
+    fun `a wiper for a slot that is not in use leaves the shared caches alone`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val noBackup = File(dir, "nobackup").apply { mkdirs() }
+        val files = File(dir, "files").apply { mkdirs() }
+        val cacheDir = File(dir, "cache").apply { mkdirs() }
+        val context = slotContext(databases, noBackup, mutableListOf())
+        val names = de.lulurobb.nckalender.platform.account.AccountSlotNames.of(3)
+        File(databases, names.databaseName).writeText("x")
+        val cache = File(cacheDir, "updates.apk").apply { writeText("x") }
+        val map = File(files, "mbgl-offline.db").apply { writeText("x") }
+
+        AndroidLocalDataWiper(
+            context, names.databaseName, File(noBackup, names.objectsDirectoryName), cacheDir, files,
+            syncStatePreferences = names.syncStateFileName,
+            markerFile = File(noBackup, names.backfillMarkerName),
+            wipeSharedCaches = false,
+        ).wipeFiles()
+
+        assertFalse(File(databases, names.databaseName).exists())
+        assertTrue(cache.exists())
+        assertTrue(map.exists())
+    }
+
+    @Test
+    fun `a sync state file that could not be deleted is reported and the other steps still ran`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val noBackup = File(dir, "nobackup").apply { mkdirs() }
+        val context = slotContext(databases, noBackup, mutableListOf(), deleteResult = false)
+        val names = de.lulurobb.nckalender.platform.account.AccountSlotNames.of(4)
+        val db = File(databases, names.databaseName).apply { writeText("x") }
+
+        assertFailsWith<IOException> {
+            AndroidLocalDataWiper(context, names.databaseName, File(noBackup, "o"), File(dir, "c"), File(dir, "f"), syncStatePreferences = names.syncStateFileName).wipeFiles()
+        }
+
+        assertFalse(db.exists())
+    }
+
+    @Test
+    fun `forSlot builds the wiper of the slot over its names`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val noBackup = File(dir, "nobackup").apply { mkdirs() }
+        val deleted = mutableListOf<String>()
+        val base = slotContext(databases, noBackup, deleted)
+        val context = object : ContextWrapper(base) {
+            override fun getDatabasePath(name: String): File = File(databases, name)
+
+            override fun getNoBackupFilesDir(): File = noBackup
+
+            override fun getCacheDir(): File = File(dir, "cache").apply { mkdirs() }
+
+            override fun getFilesDir(): File = File(dir, "files").apply { mkdirs() }
+
+            override fun deleteSharedPreferences(name: String): Boolean = base.deleteSharedPreferences(name)
+        }
+        val names = de.lulurobb.nckalender.platform.account.AccountSlotNames.of(5)
+        val db = File(databases, names.databaseName).apply { writeText("x") }
+        val objects = File(noBackup, names.objectsDirectoryName).apply { mkdirs() }
+        val marker = File(noBackup, names.backfillMarkerName).apply { writeText("done") }
+        val cache = File(context.cacheDir, "keep.tmp").apply { writeText("x") }
+
+        AndroidLocalDataWiper.forSlot(context, names, wipeSharedCaches = false).wipeFiles()
+
+        assertFalse(db.exists())
+        assertFalse(objects.exists())
+        assertFalse(marker.exists())
+        assertEquals(listOf(names.syncStateFileName), deleted)
+        assertTrue(cache.exists())
+    }
 }

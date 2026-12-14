@@ -1,8 +1,12 @@
 package de.lulurobb.nckalender.platform
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import de.lulurobb.nckalender.core.account.AccountKey
+import de.lulurobb.nckalender.core.account.AccountRegistryRules
+import de.lulurobb.nckalender.core.account.AccountRegistryStore
 import de.lulurobb.nckalender.core.account.AccountRemote
 import de.lulurobb.nckalender.core.account.AccountRepository
 import de.lulurobb.nckalender.core.account.AccountService
@@ -57,31 +61,36 @@ import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.sync.SyncTrigger
+import de.lulurobb.nckalender.platform.account.AccountSlotNames
+import de.lulurobb.nckalender.platform.account.AndroidSlotInventory
+import de.lulurobb.nckalender.platform.account.LegacyDataCleanup
+import de.lulurobb.nckalender.platform.account.PrefsAccountRegistryStore
+import de.lulurobb.nckalender.platform.account.RegistryMirror
+import de.lulurobb.nckalender.platform.account.SlotGuard
+import de.lulurobb.nckalender.platform.account.SlotHousekeeping
+import de.lulurobb.nckalender.platform.account.SlotNames
+import de.lulurobb.nckalender.platform.account.SlotPorts
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
 import de.lulurobb.nckalender.platform.db.ClosableSqlDriver
-import de.lulurobb.nckalender.platform.db.requireNoPendingTeardown
+import de.lulurobb.nckalender.platform.db.requireSlotAvailable
 import de.lulurobb.nckalender.platform.hooks.CorePlatformHooks
 import de.lulurobb.nckalender.platform.hooks.PlatformHooks
 import de.lulurobb.nckalender.platform.install.GitHubApkDownloader
 import de.lulurobb.nckalender.platform.install.PackageInstallerApkInstaller
 import de.lulurobb.nckalender.platform.install.UpdateCache
-import de.lulurobb.nckalender.platform.keystore.KeystoreCredentialStore
-import de.lulurobb.nckalender.platform.keystore.KeystorePendingLoginStore
 import de.lulurobb.nckalender.platform.notify.AndroidChangeNotifier
 import de.lulurobb.nckalender.platform.notify.AndroidReminderNotifier
 import de.lulurobb.nckalender.platform.notify.NotificationContract
 import de.lulurobb.nckalender.platform.place.DeviceLocation
 import de.lulurobb.nckalender.platform.place.MapSupport
 import de.lulurobb.nckalender.platform.settings.PrefsSettingsStore
-import de.lulurobb.nckalender.platform.settings.SettingsTeardownMarker
 import de.lulurobb.nckalender.platform.startup.ForegroundSync
 import de.lulurobb.nckalender.platform.startup.StartController
 import de.lulurobb.nckalender.platform.startup.StartupSequence
 import de.lulurobb.nckalender.platform.startup.StartupState
 import de.lulurobb.nckalender.platform.sync.CoordinatedSyncScheduler
 import de.lulurobb.nckalender.platform.sync.LazySyncControl
-import de.lulurobb.nckalender.platform.sync.PrefsSyncVersionStore
 import de.lulurobb.nckalender.platform.sync.RestartingAuthHandler
 import de.lulurobb.nckalender.platform.system.AndroidConnectivityMonitor
 import de.lulurobb.nckalender.platform.system.AndroidPermissionReader
@@ -92,7 +101,6 @@ import de.lulurobb.nckalender.platform.system.PlatformUserAgent
 import de.lulurobb.nckalender.platform.system.ProcessRestart
 import de.lulurobb.nckalender.platform.system.SystemAccent
 import de.lulurobb.nckalender.platform.system.SystemAccentColors
-import de.lulurobb.nckalender.platform.wipe.AndroidLocalDataWiper
 import de.lulurobb.nckalender.platform.work.WorkManagerSyncScheduler
 import de.lulurobb.nckalender.remote.RemoteApiFactory
 import de.lulurobb.nckalender.remote.place.PlaceApi
@@ -114,7 +122,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 import android.os.SystemClock
 
@@ -125,8 +132,15 @@ import android.os.SystemClock
  * dependency order, with one application wide [CoroutineScope] (`SupervisorJob`, `Default`).
  *
  * Nothing here opens the database or touches the network at construction; everything that needs the database is lazy and
- * is first used by [start] on an IO thread. The database open path refuses (throws) while `AppSettings.teardownPending` is
- * set, so a half finished logout or wipe can never be run over by the app.
+ * is first used by [start] on an IO thread. The database open path refuses (throws) while the account registry is missing,
+ * a logout or wipe of the slot is pending in the registry, or the process is leaving the slot (`SlotGuard`), so a half
+ * finished logout or wipe can never be run over by the app.
+ *
+ * **One slot per process (KO-01, architektur 16.5).** The account data of the device lives in slots (`AccountSlotNames`).
+ * At construction the facade reads the account registry (`nck_accounts`) with a pure read and binds to one slot, `activeKey`
+ * or else `nextKey`, and to slot 1 while the registry is missing. Everything per account (credentials, pending login, database
+ * driver, wiper, objects folder, sync version store, backfill marker, teardown marker) is built for that slot and never changes
+ * in this process. Another account is reached by a restart of the process.
  *
  * **Cycles.** The sync coordinator, the account service and the teardown refer to each other (the coordinator runs the
  * engine, the engine calls the account service, the teardown stops the coordinator); the materializer, the planner and the
@@ -134,11 +148,16 @@ import android.os.SystemClock
  * with lazy references that are asked only when a method is called, never while objects are built.
  *
  * START-UP ORDER, run by [start] (the unit is `StartupSequence`, tested with fakes):
+ * 0. While the account registry is missing: the one-time cleanup of the old single-account data (`LegacyDataCleanup`, KO-11),
+ *    which ends by creating the registry. A failure: [startupState] becomes `TeardownIncomplete` (database closed, "try again").
+ *    Afterwards the old app password is revoked in the background (best effort, 5 seconds).
  * 1. [cleanUpUpdateCache] (leftover update APKs; no database).
- * 2. `accountTeardown.completePendingTeardown()`, before the database is opened. `STILL_INCOMPLETE`: [startupState] becomes
- *    `TeardownIncomplete`, nothing else runs and the database stays closed; the app shows "try again" and calls
- *    [retryTeardown], which runs the sequence again from step 1.
- * 3. Open the database (on an IO thread); [startupState] becomes `Running`: the services may be used now.
+ * 2. `SlotHousekeeping.completePendingTeardowns()`: the pending logouts and wipes of all accounts, each with the ports of its
+ *    own slot, before the database is opened. `STILL_INCOMPLETE`: [startupState] becomes `TeardownIncomplete`, nothing else
+ *    runs and the database stays closed; the app shows "try again" and calls [retryTeardown], which runs the sequence again
+ *    from step 0. Then `SlotHousekeeping.sweepOrphans()` quietly deletes slot data that belongs to nobody.
+ * 3. Open the database (on an IO thread) and start the `RegistryMirror`; [startupState] becomes `Running`: the services may
+ *    be used now.
  * 4. `reminderService.refreshAndSchedule()`, `settingsService.applySyncInterval()`, and `accountService.recheckRemoteWipe()`
  *    (does something only while the account is invalid). After `WIPED` or `WIPE_INCOMPLETE` the process is restarted
  *    ([restartProcess]) and the state is `Restarting`.
@@ -155,8 +174,8 @@ import android.os.SystemClock
  * activity and kills the old process; in the background the process is killed. No library, no alarm, no background
  * activity start.
  *
- * **Workers and receivers** (alarm, boot and zone events, WorkManager) call [hooks], which does nothing while a teardown is
- * pending or the database is closed, and otherwise calls the core services (`runUntilIdle`, `deliverDueAndSchedule`,
+ * **Workers and receivers** (alarm, boot and zone events, WorkManager) call [hooks], which does nothing while the registry is
+ * missing, a teardown of the slot is pending, the slot is being left or the database is closed, and otherwise calls the core services (`runUntilIdle`, `deliverDueAndSchedule`,
  * `refreshAndSchedule`, and for a zone change `materializer.onTimeZoneChanged()` then `rebuildAfterZoneChange()`).
  *
  * @param updateRepo `owner/repo` of the update check (`BuildConfig.UPDATE_REPO` of the app), null or blank = not configured.
@@ -174,14 +193,29 @@ class NcPlatform private constructor(
 
     // ---- ports implemented in :platform ----
 
-    /** Device settings (ES-01 to ES-06, teardown marker). */
+    /** Device settings (ES-01 to ES-06); they are global, not per account (16.13). */
     val settingsStore: SettingsStore = PrefsSettingsStore(appContext)
 
-    /** The app password, encrypted with a Keystore key (KO-03). */
-    val credentialStore: CredentialStore = KeystoreCredentialStore(appContext)
+    // ---- account registry and the bound slot (16.3, 16.5) ----
+
+    /** Which accounts exist, which one is active, which teardowns are pending (`nck_accounts`). Missing until the first start-up. */
+    internal val accountRegistry: AccountRegistryStore = PrefsAccountRegistryStore(appContext)
+
+    /** The slot this process works on, decided once by a pure read of the registry: active key, else next key, 1 while it is missing. */
+    internal val slotKey: AccountKey = AccountRegistryRules.boundKey(accountRegistry.state.value)
+
+    private val slot: SlotNames = AccountSlotNames.of(slotKey)
+
+    private val slotPorts = SlotPorts(appContext, accountRegistry)
+
+    /** Refuses database and hooks while the registry is missing, a teardown of the slot is pending or the slot is being left (16.5). */
+    internal val slotGuard = SlotGuard(accountRegistry, slotKey)
+
+    /** The app password of the slot, encrypted with a Keystore key (KO-03). */
+    val credentialStore: CredentialStore = slotPorts.credentials(slotKey)
 
     /** The running browser login with its candidate credentials, encrypted with its own Keystore key (7.2 step 4). */
-    val pendingLoginStore: PendingLoginStore = KeystorePendingLoginStore(appContext)
+    val pendingLoginStore: PendingLoginStore = slotPorts.pendingLogin(slotKey)
 
     /** Network state (SY-05, SY-09). Created on first use. */
     val connectivity: ConnectivityMonitor by lazy { AndroidConnectivityMonitor(appContext) }
@@ -227,9 +261,10 @@ class NcPlatform private constructor(
     // ---- database and wiping ----
 
     private val driver = ClosableSqlDriver {
-        // The open path refuses while a logout or wipe is pending: its files may be half deleted.
-        requireNoPendingTeardown(settingsStore.settings.value.teardownPending)
-        AndroidDatabase.openDriver(appContext)
+        // The open path refuses while the registry is missing, a logout or wipe of the slot is pending (its files may be half
+        // deleted) or the process is leaving the slot.
+        requireSlotAvailable(slotGuard.refusal())
+        AndroidDatabase.openDriver(appContext, slot.databaseName)
     }
 
     private val database: NcDatabase by lazy { createDatabase(driver) }
@@ -243,8 +278,8 @@ class NcPlatform private constructor(
     /** True once the database was closed by a logout or wipe of this process. */
     fun isDatabaseClosed(): Boolean = driver.isClosed || accountTeardown.databaseClosed
 
-    /** Deletes database files, objects and caches (KO-06, 7.11 step 5). Credentials, pending login and settings are not touched. */
-    val localDataWiper: LocalDataWiper = AndroidLocalDataWiper(appContext)
+    /** Deletes the database files, objects, sync state and marker of the slot, and the caches (KO-06, 7.11 step 5). Credentials, pending login and settings are not touched. */
+    val localDataWiper: LocalDataWiper = slotPorts.wiper(slotKey)
 
     // ---- time zones, reading and the local store ----
 
@@ -261,7 +296,7 @@ class NcPlatform private constructor(
     val store: LocalStore by lazy {
         LocalStore(
             database = database,
-            objectsDirectory = File(appContext.noBackupFilesDir, AndroidLocalDataWiper.OBJECTS_DIRECTORY),
+            objectsDirectory = slotPorts.objectsDirectory(slotKey),
             time = time,
             // Occurrences and reminder rows are committed with the text of the object (SY-03).
             listener = chainListeners(materializer, planner),
@@ -300,7 +335,7 @@ class NcPlatform private constructor(
             time = time,
             uploads = QueueUploader(store, time, reader),
             appVersion = PlatformUserAgent.installedVersion(appContext),
-            versionStore = PrefsSyncVersionStore(appContext),
+            versionStore = slotPorts.syncVersionStore(slotKey),
             changeNotifier = changeNotifier,
         )
     }
@@ -333,7 +368,7 @@ class NcPlatform private constructor(
             databaseCloser = databaseCloser,
             wiper = localDataWiper,
             settings = settingsService,
-            marker = SettingsTeardownMarker(settingsService),
+            marker = slotPorts.marker(slotKey),
             remote = accountRemote,
         )
     }
@@ -360,6 +395,10 @@ class NcPlatform private constructor(
             syncControl = syncControl,
             time = time,
             ticker = { SystemClock.elapsedRealtimeNanos() },
+            // KO-08: asked only for a slot without an account; compares with all other accounts of the registry.
+            isDuplicate = { serverUrl, userId ->
+                accountRegistry.state.value?.let { AccountRegistryRules.isDuplicate(it, slotKey, serverUrl, userId) } ?: false
+            },
         )
     }
 
@@ -525,7 +564,7 @@ class NcPlatform private constructor(
 
     /** The seam of workers and receivers to the core services (see the class comment). */
     internal val hooks: PlatformHooks = CorePlatformHooks(
-        available = { !isDatabaseClosed() && !settingsStore.settings.value.teardownPending },
+        available = { !isDatabaseClosed() && slotGuard.available() },
         sync = { trigger -> coordinator.runUntilIdle(trigger) },
         deliver = { reminderService.deliverDueAndSchedule() },
         refresh = { reminderService.refreshAndSchedule() },
@@ -542,15 +581,61 @@ class NcPlatform private constructor(
     /** Where the start-up is. The app shows data for `Running`, a "try again" screen for `TeardownIncomplete`. */
     val startupState: StateFlow<StartupState> = state.asStateFlow()
 
+    /** The housekeeping of the slots at every start: pending teardowns of all accounts and the orphan sweep (16.9, 16.10). */
+    private val housekeeping: SlotHousekeeping by lazy {
+        SlotHousekeeping(
+            registry = accountRegistry,
+            boundKey = slotKey,
+            inventory = AndroidSlotInventory(appContext),
+            teardownOf = { key -> slotPorts.inertTeardown(key, settingsService, accountRemote) },
+            erase = slotPorts::erase,
+            cancelNotifications = { appContext.getSystemService(NotificationManager::class.java)?.cancelAll() },
+        )
+    }
+
+    /** The one-time removal of the data of the single-account version, run while the registry is missing (KO-11, 16.11). */
+    private val legacyCleanup: LegacyDataCleanup by lazy {
+        LegacyDataCleanup.forApp(
+            context = appContext,
+            registry = accountRegistry,
+            settings = settingsService,
+            alarms = alarmScheduler,
+            work = syncScheduler,
+            // No registry: the keys of all slots on the device are not trustworthy, every slot goes (16.12).
+            sweepSlots = { housekeeping.sweepOrphans(includeBound = true) },
+        )
+    }
+
+    /** Copies the account row of the slot into the registry (16.3). Started by the start-up once the database is open. */
+    private val mirror: RegistryMirror by lazy {
+        RegistryMirror(key = slotKey, registry = accountRegistry, changes = accounts.observe(), readRecord = { accounts.account() })
+    }
+
+    /** Step 0 of the start-up: creates the registry, cleaning up old data first (see [legacyCleanup]); throws when a step failed. */
+    private suspend fun prepareStorage() {
+        if (!legacyCleanup.needed()) return
+        val result = withContext(Dispatchers.IO) { legacyCleanup.run() }
+        val old = result.oldCredentials ?: return
+        // The old app password is revoked in the background with the credentials read before they were deleted; a failure
+        // is told once at the setup screen (revokeFailedNoticePending).
+        appScope.launch {
+            val revoked = LegacyDataCleanup.revokeOldPassword(old, LegacyDataCleanup.revokerOf(accountRemote))
+            if (!revoked) settingsService.setRevokeFailedNoticePending(true)
+        }
+    }
+
     private val sequence = StartupSequence(
+        prepareStorage = { prepareStorage() },
         cleanUpUpdateCache = { cleanUpUpdateCache() },
-        completePendingTeardown = { accountTeardown.completePendingTeardown() },
+        completePendingTeardowns = { housekeeping.completePendingTeardowns() },
+        sweepOrphans = { withContext(Dispatchers.IO) { housekeeping.sweepOrphans() } },
         openDatabase = { withContext(Dispatchers.IO) { store.database } },
+        startMirror = { mirror.start(appScope) },
         refreshReminders = {
             withContext(Dispatchers.IO) {
                 // S2-1 TE-05: rows written before schema version 2 get their event colour in one full pass; a marker file ends it for good.
                 try {
-                    val marker = java.io.File(appContext.noBackupFilesDir, "event_color_backfill.done")
+                    val marker = slotPorts.backfillMarker(slotKey)
                     if (!marker.exists()) {
                         materializer.backfillEventColors()
                         marker.writeText("done")

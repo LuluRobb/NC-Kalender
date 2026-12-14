@@ -16,7 +16,8 @@ sealed interface StartupState {
     data object Running : StartupState
 
     /**
-     * A logout or wipe that was started earlier could not be finished. The database stays closed and must not be used.
+     * A logout or wipe that was started earlier could not be finished, or the one-time cleanup of the old data of the
+     * single-account version could not be finished (KO-11). The database stays closed and must not be used.
      * The app shows a "try again" screen and calls `NcPlatform.retryTeardown()`.
      */
     data object TeardownIncomplete : StartupState
@@ -26,13 +27,20 @@ sealed interface StartupState {
 }
 
 /**
- * The start-up order as one testable unit (KO-06, 7.2, 7.9, 8.5, 10.3). The steps are passed in, so the order and the
- * branches run on the JVM with fakes; `NcPlatform` passes the real ones.
+ * The start-up order as one testable unit (KO-06, KO-11, 7.2, 7.9, 8.5, 10.3, architektur 16). The steps are passed in, so
+ * the order and the branches run on the JVM with fakes; `NcPlatform` passes the real ones.
  *
+ * 0. [prepareStorage]: makes sure the account registry exists. While it is missing, the data of the single-account version
+ *    (or of a damaged registry) is removed once and the registry is created (`LegacyDataCleanup`, KO-11). A failing step
+ *    ends the sequence with [StartupState.TeardownIncomplete] ("try again"); the registry stays missing and the cleanup
+ *    runs again. A repeated run with an existing registry does nothing.
  * 1. [cleanUpUpdateCache]: leftover update APKs (no database).
- * 2. [completePendingTeardown], before any database is opened. `STILL_INCOMPLETE` ends the sequence with
- *    [StartupState.TeardownIncomplete]: nothing else runs, the database is never opened.
- * 3. [openDatabase]; then [onReady] gets [StartupState.Running], so the app can show data at once.
+ * 2. [completePendingTeardowns]: every account with a logout or wipe that was started and not finished is finished with the
+ *    ports of its own slot, before any database is opened. `STILL_INCOMPLETE` ends the sequence with
+ *    [StartupState.TeardownIncomplete]: nothing else runs, the database is never opened. Then [sweepOrphans] quietly deletes
+ *    the slot data that belongs to nobody (a failure does not matter, the next start tries again).
+ * 3. [openDatabase]; [startMirror] starts the copy of the account row into the registry; then [onReady] gets
+ *    [StartupState.Running], so the app can show data at once.
  * 4. [refreshReminders] (`ReminderService.refreshAndSchedule`), [applySyncInterval] (only when an account exists, the
  *    wiring decides), [recheckRemoteWipe] while the account
  *    is invalid: after `WIPED` or `WIPE_INCOMPLETE` the process is restarted ([restart]) and the sequence ends with
@@ -42,12 +50,15 @@ sealed interface StartupState {
  *    `NcPlatform.onAppForeground()` from `MainActivity.onStart`.
  *
  * A failing step of 4 and 5 does not stop the following ones (the first three of them are repaired by the next start or
- * trigger); cancellation passes through. A failing step 2 or 3 is thrown: the app cannot run without them.
+ * trigger); cancellation passes through. A failing step 2 (teardowns) or 3 is thrown: the app cannot run without them.
  */
 internal class StartupSequence(
+    private val prepareStorage: suspend () -> Unit,
     private val cleanUpUpdateCache: () -> Unit,
-    private val completePendingTeardown: suspend () -> PendingTeardownResult,
+    private val completePendingTeardowns: suspend () -> PendingTeardownResult,
+    private val sweepOrphans: suspend () -> Unit,
     private val openDatabase: suspend () -> Unit,
+    private val startMirror: () -> Unit,
     private val refreshReminders: suspend () -> Unit,
     private val applySyncInterval: suspend () -> Unit,
     private val recheckRemoteWipe: suspend () -> AuthRejectionOutcome,
@@ -56,12 +67,22 @@ internal class StartupSequence(
 ) {
     /** Runs the sequence; [onReady] is called with the first state the app can act on. Returns the final state. */
     suspend fun run(onReady: (StartupState) -> Unit): StartupState {
-        quietly { cleanUpUpdateCache() }
-        if (completePendingTeardown() == PendingTeardownResult.STILL_INCOMPLETE) {
+        try {
+            prepareStorage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             onReady(StartupState.TeardownIncomplete)
             return StartupState.TeardownIncomplete
         }
+        quietly { cleanUpUpdateCache() }
+        if (completePendingTeardowns() == PendingTeardownResult.STILL_INCOMPLETE) {
+            onReady(StartupState.TeardownIncomplete)
+            return StartupState.TeardownIncomplete
+        }
+        quietly { sweepOrphans() }
         openDatabase()
+        quietly { startMirror() }
         onReady(StartupState.Running)
         quietly { refreshReminders() }
         quietly { applySyncInterval() }

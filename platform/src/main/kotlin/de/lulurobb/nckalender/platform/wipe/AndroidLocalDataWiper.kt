@@ -2,17 +2,23 @@ package de.lulurobb.nckalender.platform.wipe
 
 import android.content.Context
 import de.lulurobb.nckalender.core.account.LocalDataWiper
+import de.lulurobb.nckalender.platform.account.SlotNames
 import de.lulurobb.nckalender.store.DATABASE_NAME
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
 /**
- * [LocalDataWiper] (KO-06, 7.11 step 5): deletes the database files (`nckalender.db` with `-wal`, `-shm` and
- * `-journal`), the `objects/` folder, and the caches of the app (`cacheDir`, which holds the downloaded update in
- * `updates/`), and the map cache (`filesDir/mbgl-offline.db` with `-journal`, `-wal`, `-shm`, TE-03), which holds the tiles and
- * styles the map library fetched. It does NOT touch the credentials, the pending login or the device settings: the teardown clears the
- * secrets itself as its last step, and the settings stay (7.11 step 6).
+ * [LocalDataWiper] (KO-06, 7.11 step 5): deletes the database files (with `-wal`, `-shm` and `-journal`), the objects
+ * folder, and the caches of the app (`cacheDir`, which holds the downloaded update in `updates/`), and the map cache
+ * (`filesDir/mbgl-offline.db` with `-journal`, `-wal`, `-shm`, TE-03), which holds the tiles and styles the map library
+ * fetched. For an account slot (architektur 16.2, [forSlot]) it also deletes the sync state preferences and the marker file
+ * of the event colour backfill of that slot. The default names are those of the single-account version (KO-11). It does NOT
+ * touch the credentials, the pending login or the device settings: the teardown clears the secrets itself as its last step,
+ * and the settings stay (7.11 step 6).
+ *
+ * The caches are shared by all accounts: a wiper for an account that is not the one in use (orphan sweep, logout of an
+ * inactive account) is built with `wipeSharedCaches = false` and leaves them alone.
  *
  * It runs after the database was closed and never opens it again. Idempotent: files that do not exist are fine. Every
  * deletion is verified; every step is tried even if an earlier one failed, and the first failure is thrown at the end
@@ -23,8 +29,10 @@ class AndroidLocalDataWiper internal constructor(
 ) : LocalDataWiper {
 
     /**
-     * The wiper of the app. The parameters only differ from the defaults in device tests, which must not delete the real
-     * database.
+     * The wiper of one database. With the defaults it is the wiper of the single-account version (old names, no sync state,
+     * no marker); [forSlot] builds the one of an account slot. [syncStatePreferences] is the name of the preferences file of
+     * the sync state and [markerFile] the marker of the event colour backfill; both are deleted when given.
+     * [wipeSharedCaches] false leaves the update cache and the map cache alone.
      */
     constructor(
         context: Context,
@@ -32,13 +40,20 @@ class AndroidLocalDataWiper internal constructor(
         objectsDirectory: File = File(context.noBackupFilesDir, OBJECTS_DIRECTORY),
         cacheDirectory: File = context.cacheDir,
         filesDirectory: File = context.filesDir,
+        syncStatePreferences: String? = null,
+        markerFile: File? = null,
+        wipeSharedCaches: Boolean = true,
     ) : this(
-        steps = listOf(
-            { deleteFiles(databaseFiles(context.getDatabasePath(databaseName))) },
-            { deleteTree(objectsDirectory) },
-            { clearDirectory(cacheDirectory) },
-            { deleteFiles(databaseFiles(File(filesDirectory, MAP_CACHE_FILE))) },
-        ),
+        steps = buildList {
+            add { deleteFiles(databaseFiles(context.getDatabasePath(databaseName))) }
+            add { deleteTree(objectsDirectory) }
+            if (syncStatePreferences != null) add { deletePreferences(context, syncStatePreferences) }
+            if (markerFile != null) add { deleteFiles(listOf(markerFile)) }
+            if (wipeSharedCaches) {
+                add { clearDirectory(cacheDirectory) }
+                add { deleteFiles(databaseFiles(File(filesDirectory, MAP_CACHE_FILE))) }
+            }
+        },
     )
 
     override fun wipeFiles() {
@@ -54,7 +69,23 @@ class AndroidLocalDataWiper internal constructor(
     }
 
     internal companion object {
-        /** Folder of large objects in `noBackupFilesDir` (5.2). */
+        /** The wiper of the account slot [names] (architektur 16.2): its database, objects, sync state and marker, and optionally the shared caches. */
+        fun forSlot(context: Context, names: SlotNames, wipeSharedCaches: Boolean = true): AndroidLocalDataWiper =
+            AndroidLocalDataWiper(
+                context = context,
+                databaseName = names.databaseName,
+                objectsDirectory = File(context.noBackupFilesDir, names.objectsDirectoryName),
+                syncStatePreferences = names.syncStateFileName,
+                markerFile = File(context.noBackupFilesDir, names.backfillMarkerName),
+                wipeSharedCaches = wipeSharedCaches,
+            )
+
+        /** Deletes the preferences file [name] (also the copy in memory) and fails when it is still there. */
+        fun deletePreferences(context: Context, name: String) {
+            if (!context.deleteSharedPreferences(name)) throw IOException("Preferences $name were not deleted")
+        }
+
+        /** Folder of large objects in `noBackupFilesDir` (5.2); the name of the single-account version. */
         const val OBJECTS_DIRECTORY = "objects"
 
         /** The ambient cache of the map library in `filesDir` (TE-03); its side files are named like those of a database. */

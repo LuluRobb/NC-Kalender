@@ -105,7 +105,7 @@ class ClosableSqlDriverTest {
     fun `an open that refuses is not remembered and is asked again`() {
         var allowed = false
         val driver = ClosableSqlDriver {
-            requireNoPendingTeardown(!allowed)
+            requireSlotAvailable(if (allowed) null else SlotRefusal.TEARDOWN_PENDING)
             newDriver()
         }
 
@@ -120,9 +120,18 @@ class ClosableSqlDriverTest {
 
     @Test
     fun `KO-06 the database must not be opened while a teardown is pending`() {
-        val thrown = assertFailsWith<IllegalStateException> { requireNoPendingTeardown(true) }
+        val thrown = assertFailsWith<IllegalStateException> { requireSlotAvailable(SlotRefusal.TEARDOWN_PENDING) }
 
         assertTrue(thrown.message!!.contains("teardown pending"))
-        requireNoPendingTeardown(false)
+        requireSlotAvailable(null)
+    }
+
+    @Test
+    fun `KO-01 the database is also refused while the registry is missing and while the slot is being left`() {
+        val missing = assertFailsWith<IllegalStateException> { requireSlotAvailable(SlotRefusal.REGISTRY_MISSING) }
+        val leaving = assertFailsWith<IllegalStateException> { requireSlotAvailable(SlotRefusal.LEAVING) }
+
+        assertTrue(missing.message!!.contains("registry missing"))
+        assertTrue(leaving.message!!.contains("being left"))
     }
 }

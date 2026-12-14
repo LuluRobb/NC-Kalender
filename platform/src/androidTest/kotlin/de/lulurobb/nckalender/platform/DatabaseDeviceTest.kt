@@ -6,7 +6,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
+import de.lulurobb.nckalender.platform.account.AccountSlotNames
 import de.lulurobb.nckalender.platform.db.ClosableSqlDriver
+import de.lulurobb.nckalender.platform.sync.PrefsSyncVersionStore
 import de.lulurobb.nckalender.platform.wipe.AndroidLocalDataWiper
 import de.lulurobb.nckalender.store.createDatabase
 import org.junit.After
@@ -34,6 +36,12 @@ class DatabaseDeviceTest {
     fun cleanUp() {
         drivers.forEach { it.close() }
         context.deleteDatabase(name)
+        for (key in listOf(61, 62)) {
+            context.deleteDatabase(AccountSlotNames.of(key).databaseName)
+            context.deleteSharedPreferences(AccountSlotNames.of(key).syncStateFileName)
+            File(context.noBackupFilesDir, AccountSlotNames.of(key).objectsDirectoryName).deleteRecursively()
+            File(context.noBackupFilesDir, AccountSlotNames.of(key).backfillMarkerName).delete()
+        }
     }
 
     private fun driver(): SqlDriver = AndroidDatabase.openDriver(context, name).also { drivers += it }
@@ -104,5 +112,43 @@ class DatabaseDeviceTest {
 
         assertNull(context.databaseList().firstOrNull { it == name })
         cache.delete()
+    }
+
+    @Test
+    fun aSlotDatabaseOpensUnderItsOwnNameAndTheSlotWiperDeletesOnlyThatSlot() {
+        val first = AccountSlotNames.of(61)
+        val second = AccountSlotNames.of(62)
+        val closableFirst = ClosableSqlDriver { AndroidDatabase.openDriver(context, first.databaseName) }
+        val closableSecond = ClosableSqlDriver { AndroidDatabase.openDriver(context, second.databaseName) }
+        drivers += closableFirst
+        drivers += closableSecond
+        createDatabase(closableFirst).calendarQueries.selectAllCalendars().executeAsList()
+        createDatabase(closableSecond).calendarQueries.selectAllCalendars().executeAsList()
+        val objects = File(context.noBackupFilesDir, first.objectsDirectoryName).apply { mkdirs() }
+        File(objects, "x.ics").writeText("x")
+        val otherObjects = File(context.noBackupFilesDir, second.objectsDirectoryName).apply { mkdirs() }
+        val marker = File(context.noBackupFilesDir, first.backfillMarkerName).apply { writeText("done") }
+        val syncState = PrefsSyncVersionStore(context, first.syncStateFileName)
+        syncState.remember("1.0")
+        assertTrue(File(context.applicationInfo.dataDir, "shared_prefs/${first.syncStateFileName}.xml").exists())
+        val cache = File(context.cacheDir, "nck_test_cache_slot").apply { mkdirs() }
+
+        closableFirst.close()
+        AndroidLocalDataWiper.forSlot(context, first, wipeSharedCaches = false).wipeFiles()
+
+        assertFalse(context.getDatabasePath(first.databaseName).exists())
+        assertFalse(File(context.getDatabasePath(first.databaseName).path + "-wal").exists())
+        assertFalse(objects.exists())
+        assertFalse(marker.exists())
+        assertFalse(File(context.applicationInfo.dataDir, "shared_prefs/${first.syncStateFileName}.xml").exists())
+        // The other slot and the shared caches are untouched.
+        assertTrue(context.getDatabasePath(second.databaseName).exists())
+        assertTrue(otherObjects.exists())
+        assertTrue(cache.exists())
+
+        closableSecond.close()
+        AndroidLocalDataWiper.forSlot(context, second, wipeSharedCaches = false).wipeFiles()
+        cache.delete()
+        assertFalse(context.getDatabasePath(second.databaseName).exists())
     }
 }

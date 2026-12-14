@@ -13,16 +13,22 @@ class StartupSequenceTest {
     private val calls = mutableListOf<String>()
 
     private fun sequence(
+        prepare: suspend () -> Unit = { calls += "prepare" },
         teardown: PendingTeardownResult = PendingTeardownResult.NONE_PENDING,
+        sweep: suspend () -> Unit = { calls += "sweep" },
         recheck: suspend () -> AuthRejectionOutcome = { AuthRejectionOutcome.NOT_INVALID },
         open: suspend () -> Unit = { calls += "open" },
+        mirror: () -> Unit = { calls += "mirror" },
         refresh: suspend () -> Unit = { calls += "refresh" },
         interval: () -> Unit = { calls += "interval" },
         update: suspend () -> Unit = { calls += "update" },
     ) = StartupSequence(
+        prepareStorage = prepare,
         cleanUpUpdateCache = { calls += "cleanup" },
-        completePendingTeardown = { calls += "teardown"; teardown },
+        completePendingTeardowns = { calls += "teardowns"; teardown },
+        sweepOrphans = sweep,
         openDatabase = open,
+        startMirror = mirror,
         refreshReminders = refresh,
         applySyncInterval = { interval() },
         recheckRemoteWipe = { calls += "recheck"; recheck() },
@@ -31,33 +37,68 @@ class StartupSequenceTest {
     )
 
     @Test
-    fun `the documented order - cleanup, teardown, open, ready, reminders, interval, recheck, update`() = runTest {
+    fun `the documented order - prepare, cleanup, teardowns, sweep, open, mirror, ready, reminders, interval, recheck, update`() = runTest {
         val ready = mutableListOf<StartupState>()
 
         val end = sequence().run { calls += "ready"; ready += it }
 
-        assertEquals(listOf("cleanup", "teardown", "open", "ready", "refresh", "interval", "recheck", "update"), calls)
+        assertEquals(
+            listOf("prepare", "cleanup", "teardowns", "sweep", "open", "mirror", "ready", "refresh", "interval", "recheck", "update"),
+            calls,
+        )
         assertEquals(listOf<StartupState>(StartupState.Running), ready)
         assertEquals(StartupState.Running, end)
     }
 
     @Test
-    fun `KO-06 a teardown that is still incomplete stops the sequence before the database is opened`() = runTest {
+    fun `KO-11 a failing storage preparation ends in teardown incomplete and nothing else runs`() = runTest {
         val ready = mutableListOf<StartupState>()
 
-        val end = sequence(teardown = PendingTeardownResult.STILL_INCOMPLETE).run { ready += it }
+        val end = sequence(prepare = { calls += "prepare"; throw java.io.IOException("cleanup") }).run { ready += it }
 
-        assertEquals(listOf("cleanup", "teardown"), calls)
+        assertEquals(listOf("prepare"), calls)
         assertEquals(listOf<StartupState>(StartupState.TeardownIncomplete), ready)
         assertEquals(StartupState.TeardownIncomplete, end)
     }
 
     @Test
-    fun `a completed pending teardown goes on to open the database`() = runTest {
+    fun `cancellation passes through the storage preparation`() = runTest {
+        assertFailsWith<CancellationException> { sequence(prepare = { throw CancellationException("stop") }).run { } }
+    }
+
+    @Test
+    fun `KO-06 a teardown that is still incomplete stops the sequence before the sweep and before the database is opened`() = runTest {
+        val ready = mutableListOf<StartupState>()
+
+        val end = sequence(teardown = PendingTeardownResult.STILL_INCOMPLETE).run { ready += it }
+
+        assertEquals(listOf("prepare", "cleanup", "teardowns"), calls)
+        assertEquals(listOf<StartupState>(StartupState.TeardownIncomplete), ready)
+        assertEquals(StartupState.TeardownIncomplete, end)
+    }
+
+    @Test
+    fun `a completed pending teardown goes on to sweep and open the database`() = runTest {
         val end = sequence(teardown = PendingTeardownResult.COMPLETED).run { }
 
         assertEquals(StartupState.Running, end)
+        assertEquals(listOf("sweep", "open", "mirror"), calls.filter { it in setOf("sweep", "open", "mirror") })
+    }
+
+    @Test
+    fun `16-10 a failing orphan sweep is quiet and the database is opened`() = runTest {
+        val end = sequence(sweep = { throw java.io.IOException("sweep") }).run { }
+
+        assertEquals(StartupState.Running, end)
         assertEquals(true, "open" in calls)
+    }
+
+    @Test
+    fun `a failing mirror start is quiet`() = runTest {
+        val end = sequence(mirror = { throw IllegalStateException("mirror") }).run { }
+
+        assertEquals(StartupState.Running, end)
+        assertEquals("update", calls.last())
     }
 
     @Test
@@ -68,7 +109,10 @@ class StartupSequenceTest {
             val end = sequence(recheck = { outcome }).run { }
 
             assertEquals(StartupState.Restarting, end)
-            assertEquals(listOf("cleanup", "teardown", "open", "refresh", "interval", "recheck", "restart"), calls)
+            assertEquals(
+                listOf("prepare", "cleanup", "teardowns", "sweep", "open", "mirror", "refresh", "interval", "recheck", "restart"),
+                calls,
+            )
         }
     }
 
@@ -93,7 +137,7 @@ class StartupSequenceTest {
         ).run { }
 
         assertEquals(StartupState.Running, end)
-        assertEquals(listOf("cleanup", "teardown", "open", "recheck"), calls)
+        assertEquals(listOf("prepare", "cleanup", "teardowns", "sweep", "open", "mirror", "recheck"), calls)
     }
 
     @Test
@@ -103,7 +147,7 @@ class StartupSequenceTest {
         assertFailsWith<IllegalStateException> { sequence(open = { throw IllegalStateException("open") }).run { ready += it } }
 
         assertEquals(emptyList(), ready)
-        assertEquals(listOf("cleanup", "teardown"), calls)
+        assertEquals(listOf("prepare", "cleanup", "teardowns", "sweep"), calls)
     }
 
     @Test
