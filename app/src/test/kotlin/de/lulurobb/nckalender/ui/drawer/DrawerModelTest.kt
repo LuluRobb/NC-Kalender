@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import de.lulurobb.nckalender.ui.settings.accountInitials
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -114,6 +115,15 @@ class DrawerModelTest {
     fun `the account head shows initials, name and the host`() = withModel { model, platform ->
         platform.account.value = AccountView("https://nextcloud.example.org/", "anna", "Anna Muster", AccountState.ACTIVE)
         assertEquals(DrawerAccount("AM", "Anna Muster", "nextcloud.example.org"), model.state.value.account)
+    }
+
+    @Test
+    fun `the head uses the same initials as the top bar and the sheet`() = withModel { model, platform ->
+        platform.account.value = AccountView("https://nextcloud.example.org/", "anna", "Anna Maria Beispiel", AccountState.ACTIVE)
+        assertEquals("AM", model.state.value.account?.initials)
+        assertEquals(accountInitials("Anna Maria Beispiel", "anna"), model.state.value.account?.initials)
+        platform.account.value = AccountView("https://nextcloud.example.org/", "demo-nutzer", null, AccountState.ACTIVE)
+        assertEquals("DN", model.state.value.account?.initials)
     }
 
     @Test

@@ -7,6 +7,7 @@ import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.ui.settings.accountInitials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -95,7 +96,7 @@ private fun CalendarInfo.toRow() = DrawerCalendar(
 private fun AccountView.toHead(active: AccountListItem?, avatars: Map<Int, AccountAvatar>): DrawerAccount {
     val name = displayName?.takeIf { it.isNotBlank() } ?: loginName
     val seed = displayName?.takeIf { it.isNotBlank() } ?: active?.userId?.takeIf { it.isNotBlank() } ?: name
-    return DrawerAccount(initialsOf(name), name, serverWithoutScheme(server), active?.key, active?.key?.let(avatars::get), seed)
+    return DrawerAccount(accountInitials(displayName, loginName), name, serverWithoutScheme(server), active?.key, active?.key?.let(avatars::get), seed)
 }
 
 /** Up to two capital letters: first letters of the first and the last word; "?" for an empty name. */
