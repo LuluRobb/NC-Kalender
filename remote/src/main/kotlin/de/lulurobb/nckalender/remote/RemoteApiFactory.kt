@@ -1,5 +1,7 @@
 package de.lulurobb.nckalender.remote
 
+import de.lulurobb.nckalender.remote.avatar.AvatarApi
+import de.lulurobb.nckalender.remote.avatar.AvatarClient
 import de.lulurobb.nckalender.remote.dav.DavClient
 import de.lulurobb.nckalender.remote.dav.OkHttpDavClient
 import de.lulurobb.nckalender.remote.dav.ContactSearch
@@ -141,6 +143,21 @@ class RemoteApiFactory @JvmOverloads internal constructor(
     ): ServerThemingApi {
         val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
         return ServerThemingClient(http.nextcloud(base, credentials, timeouts), base)
+    }
+
+    /**
+     * Reads the profile picture of the account at [baseUrl] (KO-12), read only, Basic authentication for that server only,
+     * https only, no redirects. Default time limits [HttpTimeouts.THEMING] (background work, nobody waits).
+     *
+     * @throws IllegalArgumentException when [baseUrl] is not an https address.
+     */
+    fun avatarApi(
+        baseUrl: String,
+        credentials: RemoteCredentials,
+        timeouts: HttpTimeouts = HttpTimeouts.THEMING,
+    ): AvatarApi {
+        val base = requireNotNull(parseHttpsBase(baseUrl)) { "Base address must be https" }
+        return AvatarClient(http.nextcloud(base, credentials, timeouts), base)
     }
 
     /** Update check at GitHub; redirects only to the hosts of [GitHubHostPolicy]. */
