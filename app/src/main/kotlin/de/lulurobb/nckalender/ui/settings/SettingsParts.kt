@@ -46,8 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.ui.components.NavAction
-import de.lulurobb.nckalender.ui.components.NcAvatar
+import de.lulurobb.nckalender.ui.components.NcAccountAvatar
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.ncContentWidth
@@ -183,7 +184,7 @@ internal fun NcSettingsRow(
     }
 }
 
-/** The account card of the root (DESIGN 6.13): avatar 48, name 18/600, server 14, chevron; opens the account page. */
+/** The account card of the root (DESIGN 6.13): avatar 48 (profile picture or initials on the palette colour of [seed]), name 18/600, server 14, chevron; opens the account page. */
 @Composable
 internal fun NcAccountCard(
     initials: String,
@@ -191,6 +192,8 @@ internal fun NcAccountCard(
     server: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    avatar: AccountAvatar? = null,
+    seed: String = name,
 ) {
     val colors = NcTheme.colors
     Row(
@@ -203,7 +206,7 @@ internal fun NcAccountCard(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NcAvatar(initials, size = 48.dp)
+        NcAccountAvatar(initials, seed, avatar, size = 48.dp)
         Column(Modifier.weight(1f)) {
             Text(name, style = NcTheme.type.titleSmall, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(server, style = NcTheme.type.bodySmall, color = colors.label2, maxLines = 1, overflow = TextOverflow.Ellipsis)

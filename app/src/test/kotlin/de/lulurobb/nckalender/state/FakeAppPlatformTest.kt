@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.SetupError
 import de.lulurobb.nckalender.model.account.SetupView
@@ -299,5 +300,17 @@ class FakeAppPlatformTest {
         assertTrue(fake.calendars.value.isEmpty())
         assertTrue(fake.occurrenceList.value.isEmpty())
         assertEquals(FakeAppPlatform.IDLE_OVERVIEW, fake.syncOverview.value)
+    }
+
+    @Test
+    fun `KO-12 the fake starts without pictures, takes new ones and counts the refresh requests`() {
+        val fake = FakeAppPlatform()
+        assertTrue(fake.accountAvatars.value.isEmpty())
+        assertEquals(0, fake.avatarRefreshRequests)
+        fake.accountAvatars.value = mapOf(1 to AccountAvatar(1, "/data/a1_avatar.png", 1))
+        fake.refreshAccountAvatars()
+        fake.refreshAccountAvatars()
+        assertEquals(1, fake.accountAvatars.value.getValue(1).key)
+        assertEquals(2, fake.avatarRefreshRequests)
     }
 }

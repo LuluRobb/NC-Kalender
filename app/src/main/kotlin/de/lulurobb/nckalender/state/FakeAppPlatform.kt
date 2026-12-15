@@ -14,6 +14,7 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
@@ -139,6 +140,17 @@ class FakeAppPlatform(private val time: TimeSource = TimeSource()) : AppPlatform
 
     /** The account the add mode leads back to (KO-08); null = no account is being added. */
     override val returnToAccount = MutableStateFlow<AccountListItem?>(null)
+
+    /** The profile pictures by account key (KO-12); a test or a scenario sets it (the gallery writes sample PNGs first). */
+    override val accountAvatars = MutableStateFlow<Map<Int, AccountAvatar>>(emptyMap())
+
+    /** How often [refreshAccountAvatars] was called (the account sheet and the account list ask when they open). */
+    var avatarRefreshRequests = 0
+        private set
+
+    override fun refreshAccountAvatars() {
+        avatarRefreshRequests++
+    }
 
     /** What [switchAccount], [addAccount] and [cancelAddAccount] return (nothing else changes: the real process would restart). */
     var switchResult: AccountActionResult = AccountActionResult.RESTARTING

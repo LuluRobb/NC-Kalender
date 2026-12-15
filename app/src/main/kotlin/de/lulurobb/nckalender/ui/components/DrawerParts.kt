@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.ui.icons.NcIcon
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
@@ -25,7 +26,7 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
  * the calendar package; these are the account head, headings, hints and list entries around them.
  */
 
-/** The account head: 24 above, 28 at the sides, avatar 40, name 16/600 and server 14 `label-2`, 1 px `sep` below. */
+/** The account head: 24 above, 28 at the sides, avatar 40 (the profile picture of [avatar], else initials on the palette colour of [seed]; without a seed the plain initials), name 16/600 and server 14 `label-2`, 1 px `sep` below. */
 @Composable
 fun NcDrawerAccountHeader(
     initials: String,
@@ -33,6 +34,8 @@ fun NcDrawerAccountHeader(
     server: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    avatar: AccountAvatar? = null,
+    seed: String? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -43,7 +46,7 @@ fun NcDrawerAccountHeader(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NcAvatar(initials)
+            if (seed != null) NcAccountAvatar(initials, seed, avatar) else NcAvatar(initials)
             Column(Modifier.weight(1f)) {
                 Text(
                     name,

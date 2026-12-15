@@ -9,6 +9,7 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
@@ -48,6 +49,7 @@ private val NEVER_FAILED: StateFlow<Boolean> = MutableStateFlow(false)
 private val ALWAYS_ONLINE: StateFlow<Boolean> = MutableStateFlow(true)
 private val NO_ACCOUNTS: StateFlow<List<AccountListItem>> = MutableStateFlow(emptyList())
 private val NO_RETURN_ACCOUNT: StateFlow<AccountListItem?> = MutableStateFlow(null)
+private val NO_AVATARS: StateFlow<Map<Int, AccountAvatar>> = MutableStateFlow(emptyMap())
 
 /**
  * The interface between the UI and the logic layers (9.1). It uses only types of `:model` and Kotlin/Java
@@ -337,6 +339,20 @@ interface AppPlatform {
      * mode and back cancels the add ([cancelAddAccount]). Maps to `NcPlatform.returnToAccount`. Default: null.
      */
     val returnToAccount: StateFlow<AccountListItem?> get() = NO_RETURN_ACCOUNT
+
+    /**
+     * The normalized profile pictures (KO-12) of the accounts that have a custom one, by account key (see [AccountListItem.key]); the file is
+     * a square PNG that [AccountAvatar.version] identifies. Accounts without a custom picture are not in the map, the screens show their own
+     * initials. The first value is already the stored state, no empty first frame. Maps to `NcPlatform.accountAvatars`. Default: empty.
+     */
+    val accountAvatars: StateFlow<Map<Int, AccountAvatar>> get() = NO_AVATARS
+
+    /**
+     * Asks for a current profile picture of the active account (at most once an hour) and fetches the missing ones of the other accounts
+     * (KO-12); the account sheet and the account list call it when they open. Returns at once, the result arrives in [accountAvatars]. Maps to
+     * `NcPlatform.refreshAvatars`. Default: nothing.
+     */
+    fun refreshAccountAvatars() {}
 
     /**
      * Makes the account [key] the active one (KO-07). [AccountActionResult.RESTARTING]: the app process restarts now, the UI keeps its

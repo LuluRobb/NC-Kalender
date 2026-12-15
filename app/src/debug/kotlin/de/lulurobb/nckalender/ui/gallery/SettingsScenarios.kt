@@ -83,6 +83,16 @@ internal object SettingsScenarios {
         Scenario("settings-root", "Einstellungen", "Wurzel mit Konto-Karte und Werten") {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this) })
         },
+        Scenario("settings-root-avatar", "Einstellungen", "Wurzel: Konto-Karte mit Profilbild") {
+            val avatars = rememberSampleAvatars()
+            SettingsHarness(
+                Start.Page(null),
+                setup = { FakeSettingsData.upToDate(this); accounts.value = FakeData.accountItems; accountAvatars.value = avatars },
+            )
+        },
+        Scenario("settings-root-avatar-initials", "Einstellungen", "Wurzel: Konto-Karte ohne Profilbild (Initialen auf Palettenfarbe)") {
+            SettingsHarness(Start.Page(null), setup = { FakeSettingsData.upToDate(this); accounts.value = FakeData.accountItems })
+        },
         Scenario("settings-root-permission-missing", "Einstellungen", "Wurzel: Zeile Berechtigungen mit fehlender Berechtigung (rot)") {
             SettingsHarness(
                 Start.Page(null),
@@ -166,6 +176,13 @@ internal object SettingsScenarios {
         },
         Scenario("settings-accounts-three", "Konto und Abmelden", "Konten: drei Konten, eines mit abgelaufener Anmeldung") {
             SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { accounts.value = FakeData.accountItems })
+        },
+        Scenario("settings-accounts-avatars", "Konto und Abmelden", "Konten: weitere Konten mit Profilbild (Ben) und mit Initialen (Carla)") {
+            val avatars = rememberSampleAvatars()
+            SettingsHarness(
+                Start.Page(SettingsPage.ACCOUNT),
+                setup = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars },
+            )
         },
         Scenario("settings-accounts-switching", "Konto und Abmelden", "Konten: Wechsel läuft (Overlay Wechsle zu ...)") {
             SettingsHarness(

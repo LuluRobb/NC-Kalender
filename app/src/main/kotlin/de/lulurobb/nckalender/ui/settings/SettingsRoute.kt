@@ -237,6 +237,9 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
     val settings by models.settings.state.collectAsState()
     val logout by models.logout.state.collectAsState()
     val accounts by models.accounts.state.collectAsState()
+    val avatars by controller.platform.accountAvatars.collectAsState()
+    // The list shows the pictures of all accounts: ask for current ones (the platform limits this to once an hour, KO-12).
+    LaunchedEffect(Unit) { controller.platform.refreshAccountAvatars() }
     // The dialogs belong to the controller (it is the one place for dialogs and back, AN-18); the models only ask for them.
     // After a rotation the dialog is still open: it is not shown a second time.
     LaunchedEffect(logout) { showLogoutDialogIfDue(models, controller) }
@@ -261,6 +264,7 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
         rowsEnabled = logout == LogoutState.Idle && !accounts.busy,
         failed = logout == LogoutState.Failed,
         switching = accounts.switching,
+        avatars = avatars,
         onLogout = models.logout::request,
         onRetryLogout = models.logout::confirm,
         onRelogin = controller::startRelogin,

@@ -76,6 +76,8 @@ fun SettingsRootScreen(
                     name = account.shownName(),
                     server = account.server,
                     onClick = { onOpenPage(SettingsPage.ACCOUNT) },
+                    avatar = state.accountAvatar,
+                    seed = state.accountAvatarSeed ?: account.shownName(),
                 )
             }
         }

@@ -1,5 +1,7 @@
 package de.lulurobb.nckalender.ui.settings
 
+import de.lulurobb.nckalender.model.account.AccountAvatar
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.settings.AccentSource
 import de.lulurobb.nckalender.model.settings.DefaultAllDayReminder
@@ -42,6 +44,25 @@ class SettingsModelTest {
         assertEquals(AccentSource.NEXTCLOUD, state.settings.accentSource)
         assertEquals(TEST_ACCOUNT, state.account)
         assertEquals("0.1.0", state.versionName)
+    }
+
+    @Test
+    fun `KO-12 the state carries the picture and the colour seed of the active account`() = withModel { model, platform ->
+        assertNull(model.state.value.accountAvatar)
+        assertNull(model.state.value.accountAvatarSeed)
+        platform.accounts.value = listOf(
+            AccountListItem(1, "https://a.example.org", "anna", "Anna Muster", active = true, authInvalid = false, userId = "amuster"),
+            AccountListItem(2, "https://b.example.org", "ben", null, active = false, authInvalid = false, userId = "ben"),
+        )
+        assertEquals("Anna Muster", model.state.value.accountAvatarSeed)
+        val picture = AccountAvatar(1, "/data/a1_avatar.png", 1)
+        platform.accountAvatars.value = mapOf(1 to picture, 2 to AccountAvatar(2, "/data/a2_avatar.png", 1))
+        assertEquals(picture, model.state.value.accountAvatar)
+        // Without a display name the user id (not the login name) is the seed.
+        platform.accounts.value = platform.accounts.value.map { it.copy(displayName = null, active = it.key == 2) }
+        assertEquals("ben", model.state.value.accountAvatarSeed)
+        assertEquals(2, model.state.value.accountAvatar?.key)
+        assertEquals("amuster", platform.accounts.value.first().avatarSeed())
     }
 
     @Test

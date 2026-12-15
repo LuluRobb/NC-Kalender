@@ -6,6 +6,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.foundation.indication
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -36,10 +38,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +59,8 @@ import de.lulurobb.nckalender.ui.theme.NcMotion
 import de.lulurobb.nckalender.ui.theme.FilledRipple
 import de.lulurobb.nckalender.ui.theme.NcShapes
 import de.lulurobb.nckalender.ui.theme.NcTheme
+import de.lulurobb.nckalender.viewlogic.color.avatarInkFor
+import de.lulurobb.nckalender.viewlogic.color.avatarPaletteColor
 import de.lulurobb.nckalender.viewlogic.color.ColorMath
 
 /**
@@ -450,25 +459,79 @@ fun NcPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ena
 }
 
 /**
- * A round avatar with initials in `accent` ink on `accent-soft` (drawer head, people rows), 40 dp by default. Below 32 dp
- * (the 24 dp avatar of an attendee chip) the initials are 10/600, so two letters fit the circle.
+ * A round avatar (DESIGN 5), 40 dp by default. With an [image] (the profile picture of the account, KO-12) the picture fills the circle.
+ * Without one the initials stand on a colour: the colour of the Nextcloud palette for [seed] (the display name, else the user id; white
+ * or black text by contrast), or, when no seed is given, `accent-soft` with `accent` ink (attendee and sharee chips, people rows). Below
+ * 32 dp (the 24 dp avatar of an attendee chip) the initials are 10/600, so two letters fit the circle.
+ *
+ * [badge] puts a check mark badge at the bottom right (18 dp circle in `accent`, white check 12 dp, 2 dp ring in [badgeRing], which is the
+ * colour of the surface under the avatar): it marks the active account. The avatar is decoration only: it has no description and its
+ * initials are hidden from screen readers, the text next to it carries the meaning. The nodes carry the test tags [AVATAR_IMAGE_TAG] and
+ * [AVATAR_INITIALS_TAG].
  */
 @Composable
-fun NcAvatar(initials: String, modifier: Modifier = Modifier, size: Dp = NcTheme.dimens.avatar) {
+fun NcAvatar(
+    initials: String,
+    modifier: Modifier = Modifier,
+    image: ImageBitmap? = null,
+    seed: String? = null,
+    size: Dp = NcTheme.dimens.avatar,
+    badge: Boolean = false,
+    badgeRing: Color = NcTheme.colors.group,
+) {
     val small = size < 32.dp
-    Box(
-        modifier = modifier.size(size).background(NcTheme.colors.accentSoft, NcShapes.circle),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initials,
-            style = NcTheme.type.body.copy(
-                fontSize = if (small) 10.sp else 15.sp,
-                lineHeight = if (small) 12.sp else NcTheme.type.body.lineHeight,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = NcTheme.colors.accentInk,
-            maxLines = 1,
-        )
+    Box(modifier.size(size)) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(NcShapes.circle).testTag(AVATAR_IMAGE_TAG),
+            )
+        } else {
+            val background = if (seed != null) Color(avatarPaletteColor(seed)) else NcTheme.colors.accentSoft
+            val ink = if (seed != null) Color(avatarInkFor(background.toArgb())) else NcTheme.colors.accentInk
+            Box(
+                modifier = Modifier.fillMaxSize().background(background, NcShapes.circle).testTag(AVATAR_INITIALS_TAG),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    initials,
+                    style = NcTheme.type.body.copy(
+                        fontSize = when {
+                            small -> 10.sp
+                            // The account avatars follow DESIGN 5 (0,4 x diameter, fixed in dp so a large system font never overflows the circle).
+                            seed != null -> with(LocalDensity.current) { (size * 0.4f).toSp() }
+                            else -> 15.sp
+                        },
+                        lineHeight = if (small) 12.sp else NcTheme.type.body.lineHeight,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = ink,
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+        }
+        if (badge) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 3.dp, y = 3.dp)
+                    .size(22.dp)
+                    .background(badgeRing, NcShapes.circle)
+                    .padding(2.dp)
+                    .background(NcTheme.colors.accent, NcShapes.circle),
+                contentAlignment = Alignment.Center,
+            ) {
+                NcIcon(NcIcons.CheckBold, contentDescription = null, tint = Color.White, size = 12.dp)
+            }
+        }
     }
 }
+
+/** Test tag of an [NcAvatar] that shows a picture. */
+const val AVATAR_IMAGE_TAG = "nc-avatar-image"
+
+/** Test tag of an [NcAvatar] that shows initials. */
+const val AVATAR_INITIALS_TAG = "nc-avatar-initials"

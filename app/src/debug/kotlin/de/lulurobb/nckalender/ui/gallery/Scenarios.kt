@@ -26,10 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import de.lulurobb.nckalender.state.SyncHint
+import de.lulurobb.nckalender.viewlogic.color.AvatarPalette
+import de.lulurobb.nckalender.viewlogic.color.avatarInkFor
 import de.lulurobb.nckalender.ui.common.SyncHintBar
 import de.lulurobb.nckalender.ui.components.NavAction
 import de.lulurobb.nckalender.ui.components.NavItem
 import de.lulurobb.nckalender.ui.components.NcAddChip
+import de.lulurobb.nckalender.ui.components.NcAccountAvatar
 import de.lulurobb.nckalender.ui.components.NcAvatar
 import de.lulurobb.nckalender.ui.components.NcBarTextButton
 import de.lulurobb.nckalender.ui.components.NcButton
@@ -371,10 +374,23 @@ private fun ChipsScenario() = GalleryPage("Chips, Pillen, Umschalter") {
             NcSegmentedSwitch(listOf("Zusagen", "Vielleicht", "Absagen"), null, {})
         }
     }
-    Demo("Avatar") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Demo("Avatar: Chip-Stil, Profilbild, Abzeichen") {
+        val sample = rememberSampleAvatars()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             NcAvatar("AM")
             NcAvatar("BB", size = 48.dp)
+            NcAccountAvatar("AM", "Anna Muster", sample[1], size = 48.dp)
+            NcAccountAvatar("BB", "Ben Beispiel", sample[2], badge = true)
+            NcAccountAvatar("CL", "carla", null, badge = true)
+        }
+    }
+    Demo("Avatar: alle 18 Palettenfarben mit Initialen") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AvatarPalette.COLORS.forEachIndexed { index, color ->
+                Box(Modifier.size(40.dp).clip(NcShapes.circle).background(Color(color)), contentAlignment = Alignment.Center) {
+                    Text("%02d".format(index), color = Color(avatarInkFor(color)))
+                }
+            }
         }
     }
 }

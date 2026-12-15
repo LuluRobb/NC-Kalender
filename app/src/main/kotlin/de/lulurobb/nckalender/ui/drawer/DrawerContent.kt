@@ -59,7 +59,14 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
 fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onImportFile: () -> Unit) {
     val state by model.state.collectAsState()
     state.account?.let { account ->
-        NcDrawerAccountHeader(account.initials, account.name, account.server, onClick = controller::openAccountSettings)
+        NcDrawerAccountHeader(
+            account.initials,
+            account.name,
+            account.server,
+            onClick = controller::openAccountSettings,
+            avatar = account.avatar,
+            seed = account.seed,
+        )
     }
     for (group in state.groups) {
         NcDrawerSectionHeader(

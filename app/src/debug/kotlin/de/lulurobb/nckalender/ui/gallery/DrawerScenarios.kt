@@ -54,6 +54,16 @@ internal object DrawerScenarios {
         Scenario("drawer-calendars", "Seitenleiste", "Seitenleiste: eigene und geteilte Kalender, nur lesen, ein ausgeblendeter") {
             HostScenario(start = { _, _ -> openDrawer() })
         },
+        Scenario("drawer-avatar", "Seitenleiste", "Seitenleiste: Kontokopf mit Profilbild") {
+            val avatars = rememberSampleAvatars()
+            HostScenario(
+                prepare = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars },
+                start = { _, _ -> openDrawer() },
+            )
+        },
+        Scenario("drawer-avatar-initials", "Seitenleiste", "Seitenleiste: Kontokopf ohne Profilbild (Initialen auf Palettenfarbe)") {
+            HostScenario(prepare = { accounts.value = FakeData.accountItems }, start = { _, _ -> openDrawer() })
+        },
         Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen (auch ein Abonnement)") {
             HostScenario(prepare = { account.value = longAccount; calendars.value = longCalendars }, start = { _, _ -> openDrawer() })
         },

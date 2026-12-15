@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.Occurrence
 import de.lulurobb.nckalender.model.OccurrenceRef
 import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.account.SetupView
@@ -382,6 +383,12 @@ class NcPlatformAdapter(
     override val accounts: StateFlow<List<AccountListItem>> get() = nc.accountList
 
     override val returnToAccount: StateFlow<AccountListItem?> get() = nc.returnToAccount
+
+    /** The stored profile pictures by account key (KO-12); the key type of the platform is the same Int. */
+    override val accountAvatars: StateFlow<Map<Int, AccountAvatar>> get() = nc.accountAvatars
+
+    /** Asks the platform for fresh pictures (throttled there, runs in its own scope, nothing to wait for). */
+    override fun refreshAccountAvatars() = nc.refreshAvatars()
 
     /** Switches the account (KO-07): `RESTARTING` means the process restarts now; this call does not come back in a running app then. */
     override suspend fun switchAccount(key: Int): AccountActionResult = service { nc.switchAccount(key) }

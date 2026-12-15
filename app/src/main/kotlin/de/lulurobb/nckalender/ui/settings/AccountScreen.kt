@@ -34,13 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.ui.components.DISABLED_ALPHA
-import de.lulurobb.nckalender.ui.components.NcAvatar
+import de.lulurobb.nckalender.ui.components.NcAccountAvatar
 import de.lulurobb.nckalender.ui.components.NcButton
 import de.lulurobb.nckalender.ui.components.NcButtonStyle
 import de.lulurobb.nckalender.ui.components.NcDialog
@@ -89,6 +90,7 @@ fun AccountScreen(
     onBack: () -> Unit,
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
+    avatars: Map<Int, AccountAvatar> = emptyMap(),
 ) {
     SettingsScrollPage(settingsPageTitle(SettingsPage.ACCOUNT), onBack, bottomBarHeight, modifier) {
         NcSectionHeader(stringResource(R.string.account_section_active))
@@ -128,7 +130,7 @@ fun AccountScreen(
             NcGroup {
                 others.forEachIndexed { index, item ->
                     if (index > 0) NcRowDivider(startInset = ROW_TEXT_INSET)
-                    OtherAccountRow(item, rowsEnabled, onSwitch = { onSwitch(item.key) }, onLogout = { onLogoutOther(item.key) })
+                    OtherAccountRow(item, avatars[item.key], rowsEnabled, onSwitch = { onSwitch(item.key) }, onLogout = { onLogoutOther(item.key) })
                 }
             }
         }
@@ -149,13 +151,13 @@ fun AccountScreen(
 private val ROW_TEXT_INSET = 72.dp
 
 /**
- * One row of another account (DESIGN 6.13): at least 72 high, avatar 40 with the initials, the name (16/600), the server (14, `label-2`)
+ * One row of another account (DESIGN 6.13): at least 72 high, avatar 40 (the profile picture, else the initials on the palette colour of the name), the name (16/600), the server (14, `label-2`)
  * and, when the login expired, "Anmeldung abgelaufen" (14, `danger`). The row is one button for screen readers ("Zu <Name> wechseln";
  * the avatar is decoration, the name is in the text). At its end the menu button (48 touch target, 40 dp ripple) with "Abmelden" in
  * the danger colour. A row that is not [enabled] is dimmed and takes no taps.
  */
 @Composable
-private fun OtherAccountRow(item: AccountListItem, enabled: Boolean, onSwitch: () -> Unit, onLogout: () -> Unit) {
+private fun OtherAccountRow(item: AccountListItem, avatar: AccountAvatar?, enabled: Boolean, onSwitch: () -> Unit, onLogout: () -> Unit) {
     val colors = NcTheme.colors
     val name = item.shownName()
     var menuOpen by remember { mutableStateOf(false) }
@@ -173,7 +175,9 @@ private fun OtherAccountRow(item: AccountListItem, enabled: Boolean, onSwitch: (
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.clearAndSetSemantics {}) { NcAvatar(accountInitials(item.displayName, item.loginName), size = 40.dp) }
+            Box(Modifier.clearAndSetSemantics {}) {
+                NcAccountAvatar(accountInitials(item.displayName, item.loginName), item.avatarSeed(), avatar, size = 40.dp)
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     name,

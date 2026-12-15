@@ -1,5 +1,6 @@
 package de.lulurobb.nckalender.ui.settings
 
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.model.settings.AccentSource
@@ -25,6 +26,10 @@ data class SettingsState(
     /** For the summary line of the "Updates" row on the root. */
     val update: UpdateState,
     val versionName: String,
+    /** The profile picture of the active account (KO-12), null when it has none or the platform does not list the account. */
+    val accountAvatar: AccountAvatar? = null,
+    /** The seed of the placeholder colour of the active account (display name, else user id); null when the platform does not list it. */
+    val accountAvatarSeed: String? = null,
 ) {
     /** The account holds the server address and the names and stays out of logs (SE-02). */
     override fun toString(): String =
@@ -70,23 +75,33 @@ fun permissionSummary(permissions: PermissionState): PermissionSummary = when {
  */
 class SettingsModel(private val platform: AppPlatform, scope: CoroutineScope) {
 
+    private fun activeAvatar(accounts: List<AccountListItem>, avatars: Map<Int, AccountAvatar>): Pair<AccountAvatar?, String?> {
+        val active = accounts.firstOrNull { it.active } ?: return null to null
+        return avatars[active.key] to active.avatarSeed()
+    }
+
     val state: StateFlow<SettingsState> = combine(
         platform.settings,
         platform.account,
         platform.permissions,
         platform.update,
-    ) { settings, account, permissions, update ->
-        SettingsState(settings, account, permissions, update, platform.versionName)
+        combine(platform.accounts, platform.accountAvatars, ::activeAvatar),
+    ) { settings, account, permissions, update, (avatar, seed) ->
+        SettingsState(settings, account, permissions, update, platform.versionName, avatar, seed)
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
-        SettingsState(
-            platform.settings.value,
-            platform.account.value,
-            platform.permissions.value,
-            platform.update.value,
-            platform.versionName,
-        ),
+        activeAvatar(platform.accounts.value, platform.accountAvatars.value).let { (avatar, seed) ->
+            SettingsState(
+                platform.settings.value,
+                platform.account.value,
+                platform.permissions.value,
+                platform.update.value,
+                platform.versionName,
+                avatar,
+                seed,
+            )
+        },
     )
 
     /** DA-02. */
@@ -132,3 +147,9 @@ fun AccountView.shownName(): String = displayName?.takeIf { it.isNotBlank() } ?:
 
 /** The name a row of the account list shows (KO-07): the display name, else the login name. */
 fun AccountListItem.shownName(): String = displayName?.takeIf { it.isNotBlank() } ?: loginName
+
+/**
+ * The seed of the placeholder colour of an account avatar (KO-12): the display name, else the user id of the server (else the login name for
+ * an entry without a user id). The same name always gives the same colour on every screen.
+ */
+fun AccountListItem.avatarSeed(): String = displayName?.takeIf { it.isNotBlank() } ?: userId.takeIf { it.isNotBlank() } ?: loginName

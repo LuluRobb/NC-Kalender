@@ -3,6 +3,8 @@ package de.lulurobb.nckalender.ui.drawer
 import de.lulurobb.nckalender.model.CalendarId
 import de.lulurobb.nckalender.model.CalendarKind
 import de.lulurobb.nckalender.model.ShareKind
+import de.lulurobb.nckalender.model.account.AccountAvatar
+import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
 import de.lulurobb.nckalender.state.AppController
@@ -122,6 +124,31 @@ class DrawerModelTest {
     fun `without a display name the login name is used`() = withModel { model, platform ->
         platform.account.value = AccountView("https://cloud.example.org/nc", "anna", "  ", AccountState.ACTIVE)
         assertEquals(DrawerAccount("A", "anna", "cloud.example.org/nc"), model.state.value.account)
+    }
+
+    @Test
+    fun `KO-12 the head carries key, picture and colour seed of the active account`() = withModel { model, platform ->
+        platform.account.value = AccountView("https://nextcloud.example.org/", "anna", "Anna Muster", AccountState.ACTIVE)
+        platform.accounts.value = listOf(
+            AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false, userId = "amuster"),
+            AccountListItem(2, "https://work.example.org", "ben", "Ben", active = false, authInvalid = false, userId = "ben"),
+        )
+        val own = AccountAvatar(1, "/data/a1_avatar.png", 3)
+        platform.accountAvatars.value = mapOf(1 to own, 2 to AccountAvatar(2, "/data/a2_avatar.png", 1))
+        val head = model.state.value.account
+        assertNotNull(head)
+        assertEquals(1, head.key)
+        assertEquals(own, head.avatar)
+        assertEquals("Anna Muster", head.seed)
+        // A new picture arrives while the drawer is open.
+        val newer = own.copy(version = 4)
+        platform.accountAvatars.value = mapOf(1 to newer)
+        assertEquals(newer, model.state.value.account?.avatar)
+        // No picture: initials. Without a display name the user id picks the colour.
+        platform.accountAvatars.value = emptyMap()
+        assertNull(model.state.value.account?.avatar)
+        platform.account.value = AccountView("https://nextcloud.example.org/", "anna", null, AccountState.ACTIVE)
+        assertEquals("amuster", model.state.value.account?.seed)
     }
 
     @Test
