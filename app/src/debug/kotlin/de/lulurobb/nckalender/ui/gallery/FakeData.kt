@@ -28,9 +28,9 @@ internal object FakeData {
 
     /** The accounts of the list under Einstellungen > Konten: [account] active, two more (one with an expired login). */
     val accountItems: List<AccountListItem> = listOf(
-        AccountListItem(1, "https://$SERVER_HOST", "anna", "Anna Muster", active = true, authInvalid = false),
-        AccountListItem(2, "https://work.example.org", "ben", "Ben Beispiel", active = false, authInvalid = false),
-        AccountListItem(3, "https://club.example.org", "carla", null, active = false, authInvalid = true),
+        AccountListItem(1, "https://$SERVER_HOST", "anna", "Anna Muster", active = true, authInvalid = false, userId = "anna"),
+        AccountListItem(2, "https://work.example.org", "ben", "Ben Beispiel", active = false, authInvalid = false, userId = "ben"),
+        AccountListItem(3, "https://club.example.org", "carla", null, active = false, authInvalid = true, userId = "carla"),
     )
 
     /** A calendar of the gallery: name, palette index, note ("nur lesen") and group heading. */

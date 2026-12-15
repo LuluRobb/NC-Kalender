@@ -29,9 +29,9 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountsModelTest {
 
-    private val active = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false)
-    private val second = AccountListItem(2, "https://work.example.org", "ben", "Ben Beispiel", active = false, authInvalid = false)
-    private val third = AccountListItem(3, "https://club.example.org", "carla", null, active = false, authInvalid = true)
+    private val active = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false, userId = "anna")
+    private val second = AccountListItem(2, "https://work.example.org", "ben", "Ben Beispiel", active = false, authInvalid = false, userId = "ben")
+    private val third = AccountListItem(3, "https://club.example.org", "carla", null, active = false, authInvalid = true, userId = "carla")
 
     /** The fake with account calls that can throw or wait for the test. */
     private class Controlled(val fake: FakeAppPlatform) : AppPlatform by fake {

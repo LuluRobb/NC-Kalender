@@ -44,8 +44,9 @@ enum class SetupError {
 /**
  * One row of the account list under Einstellungen > Konten (KO-07). [key] is the stable slot key of the account (never
  * reused), [active] marks the account the app currently shows (KO-01), [authInvalid] is the cached state "login rejected"
- * (KO-04, noticed only for the active account, KO-09). [serverUrl], [loginName] and [displayName] are private and stay
- * out of [toString] (SE-02).
+ * (KO-04, noticed only for the active account, KO-09). [userId] is the user id of the server (not the login name); the profile
+ * picture request needs it (KO-12). [serverUrl], [loginName], [displayName] and [userId] are private and stay out of
+ * [toString] (SE-02).
  */
 data class AccountListItem(
     val key: Int,
@@ -54,8 +55,18 @@ data class AccountListItem(
     val displayName: String?,
     val active: Boolean,
     val authInvalid: Boolean,
+    val userId: String,
 ) {
     override fun toString(): String = "AccountListItem(key=$key, active=$active, authInvalid=$authInvalid)"
+}
+
+/**
+ * The stored profile picture of one account (KO-12): [key] is the account slot, [path] the file of the normalized picture
+ * (private, stays out of [toString]), [version] changes whenever the file content changes, so an image cache keyed by
+ * path and version never shows an old picture (SE-02).
+ */
+data class AccountAvatar(val key: Int, val path: String, val version: Long) {
+    override fun toString(): String = "AccountAvatar(key=$key, version=$version)"
 }
 
 /**

@@ -368,7 +368,7 @@ class SetupModelTest {
 
     // ---- Add mode (KO-08) ----
 
-    private val firstAccount = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false)
+    private val firstAccount = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false, userId = "anna")
 
     @Test
     fun `without an account being added there is no way back`() = withModel { model, _ ->

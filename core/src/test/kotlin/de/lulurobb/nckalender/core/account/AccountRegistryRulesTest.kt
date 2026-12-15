@@ -351,7 +351,9 @@ class AccountRegistryRulesTest {
         assertEquals(listOf(1, 2, 3), items.map { it.key })
         assertEquals(listOf(false, true, false), items.map { it.active })
         assertEquals(listOf(false, false, true), items.map { it.authInvalid })
-        assertEquals(AccountListItem(1, serverOf(1), "login1", "Name 1", active = false, authInvalid = false), items.first())
+        assertEquals(AccountListItem(1, serverOf(1), "login1", "Name 1", active = false, authInvalid = false, userId = "user1"), items.first())
+        assertEquals(listOf("user1", "user2", "user3"), items.map { it.userId }, "the user id comes from the entry, not from the login name")
+        assertFalse("user1" in items.first().toString())
         assertEquals(emptyList(), AccountRegistryRules.listItems(AccountRegistryState(), 1))
     }
 
@@ -362,7 +364,7 @@ class AccountRegistryRulesTest {
         val text = entry(1).toString() + registry(1, entry(1)).toString()
         for (secret in listOf("example.org", "login1", "user1", "Name 1")) assertFalse(secret in text, secret)
         assertTrue("key=1" in entry(1).toString())
-        assertEquals("AccountListItem(key=1, active=true, authInvalid=false)", AccountListItem(1, "https://cloud.example.org", "login", "Name", true, false).toString())
+        assertEquals("AccountListItem(key=1, active=true, authInvalid=false)", AccountListItem(1, "https://cloud.example.org", "login", "Name", true, false, "uid-secret").toString())
     }
 
     // ---- invariants over random sequences ----

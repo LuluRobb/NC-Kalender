@@ -613,7 +613,7 @@ class AppControllerTest {
 
     // ---- Several accounts: add mode and the account notice (KO-08, KO-09) ----
 
-    private val firstItem = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false)
+    private val firstItem = AccountListItem(1, "https://nextcloud.example.org", "anna", "Anna Muster", active = true, authInvalid = false, userId = "anna")
 
     /** A controller for an account that is being added: no account yet, the platform names the one to return to. */
     private fun withAddMode(block: suspend TestScope.(AppController, FakeAppPlatform) -> Unit) = withController(loggedIn = false) { controller, platform ->

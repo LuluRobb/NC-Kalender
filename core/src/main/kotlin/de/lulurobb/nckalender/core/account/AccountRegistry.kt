@@ -238,6 +238,7 @@ object AccountRegistryRules {
                 displayName = it.displayName,
                 active = it.key == boundKey,
                 authInvalid = it.authInvalid,
+                userId = it.userId,
             )
         }
 
