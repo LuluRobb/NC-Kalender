@@ -2,7 +2,6 @@ package de.lulurobb.nckalender.ui.settings
 
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +27,7 @@ import de.lulurobb.nckalender.R
 import de.lulurobb.nckalender.state.AppController
 import de.lulurobb.nckalender.state.AppDialog
 import de.lulurobb.nckalender.state.AppMessages
+import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.state.AppPlatform
 import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.state.TimeSource
@@ -116,9 +116,9 @@ private tailrec fun Context.findViewModelStoreOwner(): ViewModelStoreOwner? = wh
  * its height, so the content scrolls above it. Back from a page goes through `AppController.onBack` (AN-18: settings
  * page, then tab).
  *
- * - Konten: "Abmelden" counts the changes that would be lost, then the controller shows the log out dialog (KO-06);
- *   "Erneut anmelden" starts the re-login (KO-04). A tap on another account switches to it (KO-07, overlay while the app restarts),
- *   its menu "Abmelden" asks the same way (KO-10), "Konto hinzufügen" starts the setup of one more account (KO-08).
+ * - Konten verwalten: the menu "Konto entfernen" of a row counts the changes that would be lost, then the controller shows the dialog
+ *   "Konto entfernen?" (KO-06, KO-10); "Erneut anmelden" starts the re-login (KO-04). A tap on another account switches to it (KO-07, the
+ *   overlay while the app restarts is `AccountSwitchingHost` at the root of the app), "Konto hinzufügen" starts the setup of one more account (KO-08).
  * - Berechtigungen and the root summary: the activity reads the permissions at every `onResume` (`AppScreens.onResumed`,
  *   ER-07, 8.6), which covers the return from the system settings; the page itself only re-reads after its own
  *   action (`rememberPermissionActions` onChanged). The hint on Erinnerungen opens the permissions page.
@@ -253,28 +253,50 @@ private fun AccountRoute(models: SettingsModels, controller: AppController, onBa
     }
     // The account is gone while the log out runs; the controller then switches to the setup.
     val account = settings.account ?: return
-    // While the app switches to another account (the process restarts) back does nothing, like the overlay that covers the page.
-    BackHandler(enabled = accounts.switching != null) {}
+    val active = accounts.active
+    val removing = when {
+        logout == LogoutState.LoggingOut -> active?.key
+        else -> (accounts.logout as? OtherLogoutState.LoggingOut)?.key
+    }
     AccountScreen(
-        account = account,
-        others = accounts.others,
-        working = logout == LogoutState.LoggingOut,
-        // After a failure only "Erneut versuchen" is offered, which goes straight to the confirmation (7.11).
-        enabled = logout == LogoutState.Idle && !accounts.busy,
-        rowsEnabled = logout == LogoutState.Idle && !accounts.busy,
+        accounts = accounts.all,
+        activeRejected = account.state == AccountState.AUTH_INVALID || active?.authInvalid == true,
         failed = logout == LogoutState.Failed,
-        switching = accounts.switching,
+        removing = removing,
+        // After a failure only "Erneut versuchen" is offered, which goes straight to the confirmation (7.11).
+        rowsEnabled = logout == LogoutState.Idle && !accounts.busy,
         avatars = avatars,
-        onLogout = models.logout::request,
         onRetryLogout = models.logout::confirm,
         onRelogin = controller::startRelogin,
         onSwitch = models.accounts::switchTo,
-        onLogoutOther = models.accounts::requestLogout,
+        // The active account goes through the log out flow with a restart, every other account through the account list (KO-06, KO-10).
+        onRemove = { key -> if (key == active?.key) models.logout.request() else models.accounts.requestLogout(key) },
         onAdd = models.accounts::addAccount,
         onBack = onBack,
         bottomBarHeight = bottomBarHeight,
         modifier = modifier,
     )
+}
+
+/**
+ * The account the dialog "Konto entfernen?" names: the account with [key], or the active one for null (the log out of the active account).
+ * Without a list entry the active account comes from the platform view; the values are plain, so the dialog holds no state holder.
+ */
+internal fun logoutAccountOf(platform: AppPlatform, key: Int?): LogoutAccount? {
+    val items = platform.accounts.value
+    val item = if (key != null) items.firstOrNull { it.key == key } else items.firstOrNull { it.active }
+    if (item != null) {
+        return LogoutAccount(
+            initials = accountInitials(item.displayName, item.loginName),
+            seed = item.avatarSeed(),
+            avatar = platform.accountAvatars.value[item.key],
+            name = item.shownName(),
+            userAtServer = item.userAtServer(),
+        )
+    }
+    if (key != null) return null
+    val view = platform.account.value ?: return null
+    return LogoutAccount(accountInitials(view.displayName, view.loginName), view.shownName(), null, view.shownName(), view.userAtServer())
 }
 
 /**
@@ -286,7 +308,12 @@ internal fun showLogoutDialogIfDue(models: SettingsModels, controller: AppContro
     val confirming = models.logout.state.value as? LogoutState.Confirming ?: return
     val open = controller.state.value.dialog
     if (open != null && open === models.logoutDialog) return
-    val dialog = logoutDialog(confirming.pendingChanges, onConfirm = models.logout::confirm, onCancel = models.logout::cancel)
+    val dialog = logoutDialog(
+        logoutAccountOf(controller.platform, null),
+        confirming.pendingChanges,
+        onConfirm = models.logout::confirm,
+        onCancel = models.logout::cancel,
+    )
     models.logoutDialog = dialog
     controller.showDialog(dialog)
 }
@@ -299,7 +326,12 @@ internal fun showOtherLogoutDialogIfDue(models: SettingsModels, controller: AppC
     val confirming = models.accounts.state.value.logout as? OtherLogoutState.Confirming ?: return
     val open = controller.state.value.dialog
     if (open != null && open === models.otherLogoutDialog) return
-    val dialog = logoutDialog(confirming.pendingChanges, onConfirm = models.accounts::confirmLogout, onCancel = models.accounts::cancelLogout)
+    val dialog = logoutDialog(
+        logoutAccountOf(controller.platform, confirming.key),
+        confirming.pendingChanges,
+        onConfirm = models.accounts::confirmLogout,
+        onCancel = models.accounts::cancelLogout,
+    )
     models.otherLogoutDialog = dialog
     controller.showDialog(dialog)
 }

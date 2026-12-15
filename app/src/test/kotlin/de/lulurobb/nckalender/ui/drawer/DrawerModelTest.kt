@@ -7,11 +7,7 @@ import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.account.AccountState
 import de.lulurobb.nckalender.model.account.AccountView
-import de.lulurobb.nckalender.state.AppController
-import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.FakeAppPlatform
-import de.lulurobb.nckalender.state.MainTab
-import de.lulurobb.nckalender.state.SettingsPage
 import de.lulurobb.nckalender.state.TEST_ACCOUNT
 import de.lulurobb.nckalender.state.testTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -164,17 +160,5 @@ class DrawerModelTest {
         assertEquals("nextcloud.example.org", serverWithoutScheme("https://nextcloud.example.org/"))
         assertEquals("nextcloud.example.org", serverWithoutScheme("HTTPS://nextcloud.example.org"))
         assertEquals("example.org/nextcloud", serverWithoutScheme(" https://example.org/nextcloud/ "))
-    }
-
-    @Test
-    fun `the account head opens the account settings and closes the drawer`() = withModel { _, platform ->
-        val controller = AppController(platform, backgroundScope, testTime())
-        controller.openDrawer()
-        assertTrue(controller.state.value.drawerOpen)
-
-        controller.openAccountSettings()
-
-        assertFalse(controller.state.value.drawerOpen)
-        assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.ACCOUNT), controller.state.value.route)
     }
 }

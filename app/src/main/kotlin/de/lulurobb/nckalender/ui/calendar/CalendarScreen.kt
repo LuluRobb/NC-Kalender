@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.model.account.AccountAvatar
+import de.lulurobb.nckalender.ui.components.NcAccountButton
 import de.lulurobb.nckalender.state.SyncHint
 import de.lulurobb.nckalender.ui.common.SyncHintBar
 import de.lulurobb.nckalender.ui.components.NavAction
@@ -27,6 +29,8 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
  *
  * @param selectedView index in the switcher (0 work week, 1 week, 2 month), null in the day view
  * @param todayHighlighted "Heute" in the accent colour when today is not visible (GE-11), else pale
+ * @param account the active account for the profile picture button at the right end of the bar (KO-07, DESIGN 6.2), null shows none
+ * @param onAccount the tap on that button: opens the account sheet
  */
 @Composable
 fun CalendarScreen(
@@ -39,6 +43,8 @@ fun CalendarScreen(
     onSelectView: (Int) -> Unit,
     onSyncHint: () -> Unit,
     onAdd: () -> Unit,
+    account: TopBarAccount? = null,
+    onAccount: () -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -62,6 +68,9 @@ fun CalendarScreen(
                         color = if (todayHighlighted) colors.accent else colors.label3,
                     )
                     NcIconButton(NcIcons.Add, stringResource(R.string.cd_add), onAdd, tint = colors.accentInk)
+                    if (account != null) {
+                        NcAccountButton(account.initials, account.seed, account.avatar, stringResource(R.string.account_button_cd, account.name), onAccount)
+                    }
                 },
                 below = {
                     NcSwitcherRow(viewNames, selectedView, onSelectView)
@@ -71,4 +80,13 @@ fun CalendarScreen(
             Box(Modifier.weight(1f).fillMaxSize().barSource()) { content() }
         }
     }
+}
+
+/**
+ * The active account as the profile picture button of the top bar needs it (KO-07, KO-12): the [initials] and the colour [seed] of the
+ * placeholder, the stored [avatar] picture if there is one and the [name] for the description of the button.
+ */
+data class TopBarAccount(val initials: String, val seed: String, val avatar: AccountAvatar?, val name: String) {
+    /** The account holds names and stays out of logs (SE-02). */
+    override fun toString(): String = "TopBarAccount"
 }

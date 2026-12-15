@@ -12,6 +12,7 @@ import de.lulurobb.nckalender.model.settings.WeekStart
 import de.lulurobb.nckalender.model.system.PermissionState
 import de.lulurobb.nckalender.model.update.UpdateState
 import de.lulurobb.nckalender.state.AppPlatform
+import de.lulurobb.nckalender.ui.drawer.serverWithoutScheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -153,3 +154,9 @@ fun AccountListItem.shownName(): String = displayName?.takeIf { it.isNotBlank() 
  * an entry without a user id). The same name always gives the same colour on every screen.
  */
 fun AccountListItem.avatarSeed(): String = displayName?.takeIf { it.isNotBlank() } ?: userId.takeIf { it.isNotBlank() } ?: loginName
+
+/** "user@host" of an account (the login name and the server without scheme), the second line of an account row (KO-07, DESIGN 6.13a). */
+fun AccountListItem.userAtServer(): String = "$loginName@${serverWithoutScheme(serverUrl)}"
+
+/** "user@host" of the account the platform reports as the active one. */
+fun AccountView.userAtServer(): String = "$loginName@${serverWithoutScheme(server)}"

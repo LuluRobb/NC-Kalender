@@ -51,19 +51,20 @@ import de.lulurobb.nckalender.ui.theme.NcTheme
  *   changed in the calendar settings, KA-03); the pencil is a control of its own that opens the calendar settings
  *   (KA-08). The change notifications of shared calendars are switched in the calendar settings (ER-08).
  * - "Neuer Kalender" (KA-04) opens the full-screen dialog of the same name; the drawer closes.
- * - The account head opens the account settings ([AppController.openAccountSettings]).
+ * - The account head closes the drawer and opens the account sheet ([onOpenAccounts], KO-07, DESIGN 6.13a); screen readers hear "Konto <Name>. Konten wechseln und verwalten".
  * - [onImportFile] is the request to open the system file picker (IM-05); the drawer closes first. The picker itself
  *   belongs to the activity, the import screen to the import package.
  */
 @Composable
-fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onImportFile: () -> Unit) {
+fun ColumnScope.DrawerContent(model: DrawerModel, controller: AppController, onImportFile: () -> Unit, onOpenAccounts: () -> Unit = {}) {
     val state by model.state.collectAsState()
     state.account?.let { account ->
         NcDrawerAccountHeader(
             account.initials,
             account.name,
             account.server,
-            onClick = controller::openAccountSettings,
+            onClick = onOpenAccounts,
+            description = stringResource(R.string.account_button_cd, account.name),
             avatar = account.avatar,
             seed = account.seed,
         )

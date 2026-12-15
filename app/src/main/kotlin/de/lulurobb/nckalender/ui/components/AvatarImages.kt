@@ -2,13 +2,24 @@ package de.lulurobb.nckalender.ui.components
 
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import de.lulurobb.nckalender.ui.theme.NcShapes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -86,4 +97,30 @@ fun NcAccountAvatar(
     badgeRing: Color = NcTheme.colors.group,
 ) {
     NcAvatar(initials, modifier, image = rememberAvatarImage(avatar), seed = seed, size = size, badge = badge, badgeRing = badgeRing)
+}
+
+/**
+ * The profile picture button at the right end of the top bar of the calendar (KO-07, DESIGN 6.2): the avatar 32 in a 48 x 48 touch target
+ * without a frame. The avatar is decoration, [description] ("Konto <Name>. Konten wechseln und verwalten") is what screen readers say.
+ */
+@Composable
+fun NcAccountButton(
+    initials: String,
+    seed: String,
+    avatar: AccountAvatar?,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(NcTheme.dimens.touchTarget)
+            .clip(NcShapes.circle)
+            .ncFocusRing(NcShapes.circle)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.clearAndSetSemantics {}) { NcAccountAvatar(initials, seed, avatar, size = 32.dp) }
+    }
 }

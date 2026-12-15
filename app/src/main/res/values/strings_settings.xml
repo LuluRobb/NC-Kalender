@@ -13,7 +13,7 @@
     <string name="settings_row_sync">Synchronisation</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">Über die App</string>
-    <string name="settings_page_account">Konten</string>
+    <string name="settings_page_account">Konten verwalten</string>
     <string name="settings_value_week_start">Woche beginnt %1$s</string>
     <string name="settings_value_permissions_ok">Alles erlaubt</string>
     <string name="settings_value_permissions_notifications">Benachrichtigungen nicht erlaubt</string>
@@ -61,33 +61,35 @@
     <string name="settings_reminder_day_before_18">Am Vortag um 18 Uhr</string>
     <string name="settings_reminders_permission_hint">Erinnerungen kommen eventuell nicht an, weil eine Berechtigung fehlt.</string>
 
-    <!-- Account and log out (KO-06) -->
-    <string name="account_key_server">Server</string>
-    <string name="account_key_user">Benutzer</string>
-    <string name="account_logout">Abmelden</string>
+    <!-- Account sheet, manage page and removal (KO-06, KO-07, KO-10, DESIGN 6.13, 6.13a) -->
+    <string name="account_logout">Konto entfernen</string>
     <string name="account_logout_working">Melde ab ...</string>
     <string name="account_rejected">Die Anmeldung wurde vom Server abgelehnt.</string>
     <string name="account_relogin">Erneut anmelden</string>
-    <string name="account_logout_failed">Das Abmelden hat nicht vollständig geklappt. Bitte versuche es noch einmal.</string>
+    <string name="account_logout_failed">Das Entfernen des Kontos hat nicht vollständig geklappt. Bitte versuche es noch einmal.</string>
     <string name="account_logout_retry">Erneut versuchen</string>
-    <string name="account_section_active">Aktives Konto</string>
-    <string name="account_section_others">Weitere Konten</string>
+    <string name="account_active">Aktives Konto</string>
     <string name="account_auth_expired">Anmeldung abgelaufen</string>
     <string name="account_switching">Wechsle zu %1$s ...</string>
     <string name="account_switch_action">Zu %1$s wechseln</string>
+    <string name="account_switch_this">Zu diesem Konto wechseln</string>
     <string name="account_more_cd">Weitere Optionen für %1$s</string>
     <string name="account_add">Konto hinzufügen</string>
+    <string name="account_manage">Konten verwalten</string>
+    <string name="account_sheet_title">Konten</string>
+    <string name="account_sheet_active_cd">Aktives Konto: %1$s, %2$s</string>
+    <string name="account_button_cd">Konto %1$s. Konten wechseln und verwalten</string>
     <string name="account_footnote">Erinnerungen, Benachrichtigungen und Widgets gelten nur für das aktive Konto.</string>
-    <string name="logout_title">Abmelden?</string>
+    <string name="logout_title">Konto entfernen?</string>
     <plurals name="logout_pending_warning">
-        <item quantity="one">Achtung: %d Änderung wurde noch nicht hochgeladen und geht beim Abmelden verloren.</item>
-        <item quantity="other">Achtung: %d Änderungen wurden noch nicht hochgeladen und gehen beim Abmelden verloren.</item>
+        <item quantity="one">Achtung: %d Änderung wurde noch nicht hochgeladen und geht beim Entfernen verloren.</item>
+        <item quantity="other">Achtung: %d Änderungen wurden noch nicht hochgeladen und gehen beim Entfernen verloren.</item>
     </plurals>
     <string name="logout_pending_includes">Auch Konflikte und abgelehnte Änderungen.</string>
-    <string name="logout_pending_unknown">Achtung: Nicht hochgeladene Änderungen gehen beim Abmelden verloren.</string>
-    <string name="logout_body">Beim Abmelden werden alle lokalen Daten des Kontos gelöscht, auch wartende Änderungen.</string>
+    <string name="logout_pending_unknown">Achtung: Nicht hochgeladene Änderungen gehen beim Entfernen verloren.</string>
+    <string name="logout_body">Beim Entfernen werden alle lokalen Daten des Kontos gelöscht, auch wartende Änderungen.</string>
     <string name="logout_cancel">Abbrechen</string>
-    <string name="logout_confirm">Abmelden</string>
+    <string name="logout_confirm">Entfernen</string>
 
     <!-- Sync details (SY-06, SY-10) -->
     <string name="sync_key_last_sync">Letzter Sync</string>

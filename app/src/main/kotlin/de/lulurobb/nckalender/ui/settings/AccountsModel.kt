@@ -32,22 +32,27 @@ sealed interface OtherLogoutState {
 }
 
 /**
- * Everything the account list of the page "Konten" shows beyond the active account (KO-07, KO-08, KO-10, DESIGN 6.13). [others] are the
- * accounts that are not active, [switching] the one the app switches to (the overlay "Wechsle zu <Name> ..."), [adding] a started add,
- * [logout] the logout of another account. While one of them runs the rows are locked ([busy]).
+ * Everything the account sheet and the page "Konten verwalten" show (KO-07, KO-08, KO-10, DESIGN 6.13, 6.13a). [active] is the active
+ * account (null when the platform lists none), [others] the accounts that are not active, ordered by key, [switching] the one the app
+ * switches to (the overlay "Wechsle zu <Name> ..."), [adding] a started add, [logout] the logout of another account. While one of them
+ * runs the rows are locked ([busy]). [all] is the order of the page "Konten verwalten": the active account first, then the others.
  */
 data class AccountsState(
     val others: List<AccountListItem>,
     val switching: AccountListItem?,
     val adding: Boolean,
     val logout: OtherLogoutState,
+    val active: AccountListItem? = null,
 ) {
     /** An account operation of this page runs: the rows and "Konto hinzufügen" cannot be used. */
     val busy: Boolean get() = switching != null || adding || logout != OtherLogoutState.Idle
+
+    /** Every account: the active one first, then the others by key. */
+    val all: List<AccountListItem> get() = listOfNotNull(active) + others
 }
 
 /**
- * State holder of the account list on the page "Konten" (9.1, KO-07, KO-08, KO-10): [switchTo] makes another account the active one,
+ * State holder of the account sheet and the page "Konten verwalten" (9.1, KO-07, KO-08, KO-10): [switchTo] makes another account the active one,
  * [addAccount] starts the setup for one more, [requestLogout], [confirmLogout] and [cancelLogout] log out another account after the
  * warning about changes that were not uploaded. The platform restarts the process for a switch or an add ([AccountActionResult.RESTARTING]),
  * so the state then stays as it is (the overlay stays) until the process ends; every other result ends the operation, [AccountActionResult.BUSY]
@@ -76,7 +81,7 @@ class AccountsModel(
     }.stateIn(scope, SharingStarted.Eagerly, stateOf(platform.accounts.value, local.value))
 
     private fun stateOf(accounts: List<AccountListItem>, local: Local) =
-        AccountsState(accounts.filter { !it.active }, local.switching, local.adding, local.logout)
+        AccountsState(accounts.filter { !it.active }.sortedBy { it.key }, local.switching, local.adding, local.logout, accounts.firstOrNull { it.active })
 
     /** Claims the page for one operation: true when none ran and [change] is applied. */
     private fun claim(change: (Local) -> Local): Boolean {
@@ -107,7 +112,7 @@ class AccountsModel(
         outcome.toMessage()?.let { messages.post(it) }
     }
 
-    /** Tap on a row of another account (KO-07): the overlay "Wechsle zu <Name> ..." shows and the platform switches (short restart). */
+    /** Tap on a row of another account in the sheet or on the page (KO-07): the overlay "Wechsle zu <Name> ..." shows and the platform switches (short restart). */
     fun switchTo(key: Int) {
         val item = state.value.others.firstOrNull { it.key == key } ?: return
         if (!claim { it.copy(switching = item) }) return
@@ -120,7 +125,7 @@ class AccountsModel(
         scope.launch { finish(call { platform.addAccount() }) }
     }
 
-    /** "Abmelden" in the menu of another account (KO-10): counts the changes that would be lost, then the state becomes [OtherLogoutState.Confirming]. */
+    /** "Konto entfernen" in the menu of another account (KO-10): counts the changes that would be lost, then the state becomes [OtherLogoutState.Confirming]. */
     fun requestLogout(key: Int) {
         if (state.value.others.none { it.key == key }) return
         if (!claim { it.copy(logout = OtherLogoutState.Counting(key)) }) return
@@ -137,7 +142,7 @@ class AccountsModel(
         }
     }
 
-    /** "Abmelden" in the dialog: the platform deletes the data of the account, no restart (the list shortens). */
+    /** "Entfernen" in the dialog: the platform deletes the data of the account, no restart (the list shortens). */
     fun confirmLogout() {
         val from = local.value
         val confirming = from.logout as? OtherLogoutState.Confirming ?: return

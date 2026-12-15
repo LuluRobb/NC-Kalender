@@ -49,6 +49,7 @@ import de.lulurobb.nckalender.ui.components.NcNavigationBar
 import de.lulurobb.nckalender.ui.components.navigationBarHeight
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.settings.AboutInfo
+import de.lulurobb.nckalender.ui.settings.AccountSwitchingHost
 import de.lulurobb.nckalender.ui.settings.AssetLicenseSource
 import de.lulurobb.nckalender.ui.settings.LicenseDetailRoute
 import de.lulurobb.nckalender.ui.settings.LicensesRoute
@@ -77,7 +78,7 @@ import java.time.ZonedDateTime
 internal object SettingsScenarios {
 
     val all: List<Scenario> = listOf(
-        Scenario("settings-app", "Einstellungen", "Einstellungen: ganze Navigation (Wurzel, Unterseiten, Abmelden, Lizenzen)") {
+        Scenario("settings-app", "Einstellungen", "Einstellungen: ganze Navigation (Wurzel, Unterseiten, Konto entfernen, Lizenzen)") {
             SettingsHarness(Start.Page(null), setup = { FakeSettingsData.mixed(this) })
         },
         Scenario("settings-root", "Einstellungen", "Wurzel mit Konto-Karte und Werten") {
@@ -162,10 +163,10 @@ internal object SettingsScenarios {
                 setup = { permissions.value = PermissionState(notificationsAllowed = false, exactAlarmsAllowed = true) },
             )
         },
-        Scenario("settings-account", "Konto und Abmelden", "Konten: ein Konto (Server, Benutzer, Abmelden, Konto hinzufügen)") {
+        Scenario("settings-account", "Konten verwalten", "Konten verwalten: ein Konto (Häkchen am Avatar, Menü, Konto hinzufügen)") {
             SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { accounts.value = FakeData.accountItems.take(1) })
         },
-        Scenario("settings-account-rejected", "Konto und Abmelden", "Konten: Anmeldung abgelehnt (Erneut anmelden)") {
+        Scenario("settings-account-rejected", "Konten verwalten", "Konten verwalten: Anmeldung abgelehnt (Erneut anmelden)") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = {
@@ -174,17 +175,17 @@ internal object SettingsScenarios {
                 },
             )
         },
-        Scenario("settings-accounts-three", "Konto und Abmelden", "Konten: drei Konten, eines mit abgelaufener Anmeldung") {
+        Scenario("settings-accounts-three", "Konten verwalten", "Konten verwalten: drei Konten, eines mit abgelaufener Anmeldung") {
             SettingsHarness(Start.Page(SettingsPage.ACCOUNT), setup = { accounts.value = FakeData.accountItems })
         },
-        Scenario("settings-accounts-avatars", "Konto und Abmelden", "Konten: weitere Konten mit Profilbild (Ben) und mit Initialen (Carla)") {
+        Scenario("settings-accounts-avatars", "Konten verwalten", "Konten verwalten: Profilbilder (Anna, Ben) und Initialen (Carla)") {
             val avatars = rememberSampleAvatars()
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars },
             )
         },
-        Scenario("settings-accounts-switching", "Konto und Abmelden", "Konten: Wechsel läuft (Overlay Wechsle zu ...)") {
+        Scenario("settings-accounts-switching", "Konten verwalten", "Konten verwalten: Wechsel läuft (Overlay Wechsle zu ...)") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = {
@@ -194,7 +195,7 @@ internal object SettingsScenarios {
                 autostart = { models, _ -> models.accounts.switchTo(2) },
             )
         },
-        Scenario("settings-accounts-logout-other", "Konto und Abmelden", "Konten: Abmelden eines weiteren Kontos mit 3 nicht hochgeladenen Änderungen") {
+        Scenario("settings-accounts-logout-other", "Konten verwalten", "Konto entfernen: weiteres Konto mit 3 nicht hochgeladenen Änderungen") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = {
@@ -204,24 +205,32 @@ internal object SettingsScenarios {
                 autostart = { models, _ -> models.accounts.requestLogout(2) },
             )
         },
-        Scenario("logout-dialog", "Konto und Abmelden", "Abmelden-Dialog ohne wartende Änderungen") {
+        Scenario("logout-dialog", "Konten verwalten", "Konto entfernen: Dialog ohne wartende Änderungen (aktives Konto)") {
             SettingsHarness(Start.Page(SettingsPage.ACCOUNT), autostart = { models, _ -> models.logout.request() })
         },
-        Scenario("logout-dialog-one", "Konto und Abmelden", "Abmelden-Dialog mit 1 wartender Änderung") {
+        Scenario("logout-dialog-avatar", "Konten verwalten", "Konto entfernen: Dialog eines weiteren Kontos mit Profilbild") {
+            val avatars = rememberSampleAvatars()
+            SettingsHarness(
+                Start.Page(SettingsPage.ACCOUNT),
+                setup = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars; pendingByAccount = mapOf(2 to 2) },
+                autostart = { models, _ -> models.accounts.requestLogout(2) },
+            )
+        },
+        Scenario("logout-dialog-one", "Konten verwalten", "Konto entfernen: Dialog mit 1 wartender Änderung") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = { pendingForLogout = 1 },
                 autostart = { models, _ -> models.logout.request() },
             )
         },
-        Scenario("logout-dialog-pending", "Konto und Abmelden", "Abmelden-Dialog mit 5 nicht hochgeladenen Änderungen") {
+        Scenario("logout-dialog-pending", "Konten verwalten", "Konto entfernen: Dialog mit 5 nicht hochgeladenen Änderungen") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 setup = { pendingForLogout = 5 },
                 autostart = { models, _ -> models.logout.request() },
             )
         },
-        Scenario("logout-failed", "Konto und Abmelden", "Abmelden fehlgeschlagen: Hinweis mit Erneut versuchen") {
+        Scenario("logout-failed", "Konten verwalten", "Konto entfernen fehlgeschlagen: Hinweis mit Erneut versuchen") {
             SettingsHarness(
                 Start.Page(SettingsPage.ACCOUNT),
                 wrap = { FailingLogoutPlatform(it) },
@@ -330,6 +339,7 @@ private fun SettingsHarness(
         val fake = FakeAppPlatform(time).apply {
             account.value = FakeData.account
             calendars.value = FakeData.calendarInfos
+            accounts.value = FakeData.accountItems.take(1)
             versionName = "0.1.0"
             setup()
         }
@@ -379,6 +389,7 @@ private fun SettingsHarness(
                 else -> Unit
             }
         }
+        AccountSwitchingHost(models.accounts)
     }
 }
 

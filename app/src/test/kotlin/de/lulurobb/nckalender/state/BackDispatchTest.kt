@@ -77,9 +77,9 @@ class BackDispatchTest {
 
     @Test
     fun `rule 7 a settings page opened from the drawer head goes back to the calendar tab`() {
-        val state = BackState(tab = MainTab.SETTINGS, settingsPage = SettingsPage.ACCOUNT, accountFromDrawer = true)
+        val state = BackState(tab = MainTab.SETTINGS, settingsPage = SettingsPage.ACCOUNT, accountFromCalendar = true)
         assertEquals(BackAction.TabToCalendar, backAction(state))
-        assertEquals(BackAction.SettingsToRoot, backAction(state.copy(accountFromDrawer = false)))
+        assertEquals(BackAction.SettingsToRoot, backAction(state.copy(accountFromCalendar = false)))
         // Overlays above it still win.
         assertEquals(BackAction.CloseDialog, backAction(state.copy(dialogOpen = true)))
         assertEquals(BackAction.PopScreen, backAction(state.copy(screenOpen = true)))

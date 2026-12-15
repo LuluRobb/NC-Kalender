@@ -71,7 +71,7 @@ import java.time.ZoneId
  * - [onSelectionHandler] gets the model as `SelectionHandler` while an event or draft is selected and null when it ends,
  *   so back, tabs, the drawer and screens end the selection first (AN-18). The lifecycle calls (`onAppStopped`,
  *   `onAppStarted`) reach the model through the app controller's handler.
- * - [onMenu] and [onAdd] end a selection first (GE-03, 9.7), then run. [onAdd] gets the times of the plus button (GE-08):
+ * - [onMenu], [onAccount] (the profile picture button, KO-07) and [onAdd] end a selection first (GE-03, 9.7), then run. [onAdd] gets the times of the plus button (GE-08):
  *   the selected day of the month, the shown day, today or the first visible day, the next full hour, the default duration.
  * - [onOpenDetail] opens the detail view of an event: a tap on a row of the day list, and in the week views a tap on a block.
  * - "Heute" in the day view scrolls to the now marker when today is shown (GE-11); the back arrow of the day view leaves it
@@ -90,6 +90,8 @@ fun CalendarRoute(
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
     onSelectionHandler: (SelectionHandler?) -> Unit = {},
+    account: TopBarAccount? = null,
+    onAccount: () -> Unit = {},
 ) {
     val state by model.state.collectAsState()
     val selection = model.selection.collectAsState()
@@ -194,6 +196,8 @@ fun CalendarRoute(
         },
         onSyncHint = onSyncHint,
         onAdd = { model.endSelectionThen(EndReason.OTHER_EVENT) { onAdd(model.plusButtonTimes()) } },
+        account = account,
+        onAccount = { model.endSelectionThen(EndReason.OTHER_EVENT) { onAccount() } },
         modifier = modifier,
     ) {
         CalendarPager(

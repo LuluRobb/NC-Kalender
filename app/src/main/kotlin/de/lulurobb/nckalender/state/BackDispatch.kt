@@ -26,8 +26,8 @@ data class BackState(
     val dayViewDate: LocalDate? = null,
     val tab: MainTab = MainTab.CALENDAR,
     val settingsPage: SettingsPage? = null,
-    /** The settings page was opened from the drawer head (account): back leaves the settings tab at once. */
-    val accountFromDrawer: Boolean = false,
+    /** The settings page was opened from the account sheet of the calendar (KO-07): back leaves the settings tab at once. */
+    val accountFromCalendar: Boolean = false,
 )
 
 /** What system back does now. [None] means: no own handler, Android sends the app to the background (rule 9). */
@@ -62,7 +62,7 @@ sealed interface BackAction {
  *    as such a screen (on the server entry of the add mode back cancels the add, KO-08). A screen above a form (recurrence, map, TE-03) is simply removed: the question belongs to
  *    the form and is asked only when the form itself is on top
  * 6. the day view is shown: back to the month of that day, the day selected
- * 7. a settings sub page is shown: back to the settings root; when it was opened from the drawer head (account), back
+ * 7. a settings sub page is shown: back to the settings root; when it was opened from the account sheet of the calendar, back
  *    goes straight to the calendar tab
  * 8. the settings (or search) tab is shown: back to the calendar tab
  * 9. otherwise [BackAction.None]: no handler, the app goes to the background
@@ -77,7 +77,7 @@ fun backAction(state: BackState): BackAction = when {
     state.screenOpen && state.formOnTop && state.formDirty -> BackAction.AskDiscardChanges
     state.screenOpen -> BackAction.PopScreen
     state.dayViewDate != null && state.tab == MainTab.CALENDAR -> BackAction.LeaveDayView(state.dayViewDate)
-    state.tab == MainTab.SETTINGS && state.settingsPage != null && state.accountFromDrawer -> BackAction.TabToCalendar
+    state.tab == MainTab.SETTINGS && state.settingsPage != null && state.accountFromCalendar -> BackAction.TabToCalendar
     state.tab == MainTab.SETTINGS && state.settingsPage != null -> BackAction.SettingsToRoot
     state.tab != MainTab.CALENDAR -> BackAction.TabToCalendar
     else -> BackAction.None

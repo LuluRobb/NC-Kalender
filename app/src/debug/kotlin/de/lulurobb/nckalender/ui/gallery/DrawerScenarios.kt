@@ -5,6 +5,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import de.lulurobb.nckalender.R
+import de.lulurobb.nckalender.ui.calendar.CalendarScreen
+import de.lulurobb.nckalender.ui.calendar.CalendarTitleText
+import de.lulurobb.nckalender.ui.calendar.TopBarAccount
+import de.lulurobb.nckalender.ui.settings.AccountSwitchingHost
+import de.lulurobb.nckalender.ui.settings.AssetLicenseSource
+import de.lulurobb.nckalender.ui.settings.SettingsModels
+import de.lulurobb.nckalender.ui.settings.accountInitials
+import de.lulurobb.nckalender.ui.settings.rememberShowAccountSheet
+import de.lulurobb.nckalender.ui.settings.shownName
+import de.lulurobb.nckalender.ui.settings.showAccountSheet
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +78,55 @@ internal object DrawerScenarios {
         },
         Scenario("drawer-avatar-initials", "Seitenleiste", "Seitenleiste: Kontokopf ohne Profilbild (Initialen auf Palettenfarbe)") {
             HostScenario(prepare = { accounts.value = FakeData.accountItems }, start = { _, _ -> openDrawer() })
+        },
+        Scenario("topbar-avatar", "Konten", "Kalender: obere Leiste mit Profilbild-Knopf") {
+            val avatars = rememberSampleAvatars()
+            HostScenario(prepare = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars })
+        },
+        Scenario("topbar-avatar-initials", "Konten", "Kalender: obere Leiste, Knopf mit Initialen") {
+            HostScenario(prepare = { accounts.value = FakeData.accountItems })
+        },
+        Scenario("account-sheet-one", "Konten", "Kontenauswahl: ein Konto") {
+            HostScenario(prepare = { accounts.value = FakeData.accountItems.take(1) }, sheet = true)
+        },
+        Scenario("account-sheet-three", "Konten", "Kontenauswahl: drei Konten mit Profilbild und Initialen") {
+            val avatars = rememberSampleAvatars()
+            HostScenario(prepare = { accounts.value = FakeData.accountItems; accountAvatars.value = avatars }, sheet = true)
+        },
+        Scenario("account-sheet-expired", "Konten", "Kontenauswahl: Anmeldung beim aktiven und beim weiteren Konto abgelaufen") {
+            val avatars = rememberSampleAvatars()
+            HostScenario(
+                prepare = {
+                    account.value = account.value?.copy(state = de.lulurobb.nckalender.model.account.AccountState.AUTH_INVALID)
+                    accounts.value = FakeData.accountItems.map { if (it.key != 2) it.copy(authInvalid = true) else it }
+                    accountAvatars.value = avatars
+                },
+                sheet = true,
+            )
+        },
+        Scenario("account-sheet-long", "Konten", "Kontenauswahl: sehr lange Namen") {
+            HostScenario(
+                prepare = {
+                    account.value = longAccount
+                    accounts.value = listOf(
+                        FakeData.accountItems[0].copy(
+                            displayName = longAccount.displayName,
+                            loginName = longAccount.loginName,
+                            serverUrl = longAccount.server,
+                        ),
+                        FakeData.accountItems[1].copy(displayName = "Beatrix von und zu Hohenlohe-Schillingsfürst-Beispielstadt"),
+                        FakeData.accountItems[2],
+                    )
+                },
+                sheet = true,
+            )
+        },
+        Scenario("account-sheet-switching", "Konten", "Kontenauswahl: Wechsel läuft (Overlay Wechsle zu ...)") {
+            HostScenario(
+                prepare = { accounts.value = FakeData.accountItems; accountCallDelayMillis = 3_600_000 },
+                sheet = true,
+                switchTo = 2,
+            )
         },
         Scenario("drawer-long-names", "Seitenleiste", "Seitenleiste mit sehr langen Namen (auch ein Abonnement)") {
             HostScenario(prepare = { account.value = longAccount; calendars.value = longCalendars }, start = { _, _ -> openDrawer() })
@@ -154,22 +218,29 @@ internal object DrawerScenarios {
     private fun localDeleteDemo(id: Long) = ConflictView(ObjectId(id), mine = null, server = detail(id, "Chorprobe", 18, "Gemeindehaus"))
 }
 
-private val demoTabs = listOf(
+internal val demoTabs = listOf(
     NavItem(NcIcons.Calendar, "Kalender"),
     NavItem(NcIcons.Search, "Suche"),
     NavItem(NcIcons.Settings, "Einstellungen"),
 )
 
 /**
- * `AppRoot` with the real drawer content and the conflict flow on a [FakeAppPlatform] with the demo calendars. [prepare]
- * sets the platform up, [start] runs once after the first frame (open the drawer, a sheet, the conflict dialog).
+ * `AppRoot` with the real drawer content, the calendar top bar with the profile picture button, the account sheet and the conflict flow on a
+ * [FakeAppPlatform] with the demo calendars. [prepare] sets the platform up, [start] runs once after the first frame (open the drawer, a
+ * sheet, the conflict dialog). With [sheet] the account sheet (KO-07) opens after [start]; [switchTo] then taps the account of that key in it
+ * (the platform waits, so the switching overlay stays).
  */
 @Composable
-private fun HostScenario(
+internal fun HostScenario(
     prepare: FakeAppPlatform.() -> Unit = {},
-    start: AppController.(DrawerModel, ConflictFlow) -> Unit,
+    sheet: Boolean = false,
+    switchTo: Int? = null,
+    start: AppController.(DrawerModel, ConflictFlow) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
+    val assets = LocalContext.current.applicationContext.assets
+    val appName = stringResource(R.string.app_name)
+    val sheetTitle = stringResource(R.string.account_sheet_title)
     val parts = remember {
         val platform = FakeAppPlatform().apply {
             account.value = FakeData.account
@@ -177,27 +248,41 @@ private fun HostScenario(
             prepare()
         }
         val controller = AppController(platform, scope)
-        Triple(controller, DrawerModel(platform, scope), ConflictFlow(controller, scope))
+        HostParts(controller, DrawerModel(platform, scope), ConflictFlow(controller, scope), SettingsModels(platform, scope, AssetLicenseSource(assets), appName, messages = controller.messages))
     }
-    val (controller, model, flow) = parts
-    LaunchedEffect(Unit) { controller.start(model, flow) }
-    AppRoot(controller, drawerContent = { DrawerContent(model, controller, onImportFile = {}) }) { route ->
+    val controller = parts.controller
+    LaunchedEffect(Unit) {
+        controller.start(parts.drawer, parts.flow)
+        if (sheet) showAccountSheet(sheetTitle, parts.settings, controller)
+        if (switchTo != null) parts.settings.accounts.switchTo(switchTo)
+    }
+    val openAccounts = rememberShowAccountSheet(parts.settings, controller)
+    AppRoot(controller, drawerContent = { DrawerContent(parts.drawer, controller, onImportFile = {}, onOpenAccounts = openAccounts) }) { route ->
         if (route is AppRoute.Main) {
+            val settings by parts.settings.settings.state.collectAsState()
             Box(Modifier.fillMaxSize()) {
-                DemoBackdrop(Modifier.fillMaxSize(), topPadding = 140.dp, bottomPadding = 160.dp)
-                NcTopBar(
-                    title = "Dezember 2026",
-                    titleSecondary = "KW 50",
-                    navigation = NavAction(NcIcons.Menu, "Menü", controller::openDrawer),
-                    separator = true,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    actions = {
-                        NcBarTextButton("Heute", {})
-                        NcIconButton(NcIcons.Add, "Termin anlegen", {}, tint = NcTheme.colors.accentInk)
+                CalendarScreen(
+                    title = CalendarTitleText("Dezember 2026", "KW 50"),
+                    todayHighlighted = true,
+                    selectedView = 1,
+                    syncHint = null,
+                    onMenu = controller::openDrawer,
+                    onToday = {},
+                    onSelectView = {},
+                    onSyncHint = {},
+                    onAdd = {},
+                    account = settings.account?.let {
+                        TopBarAccount(accountInitials(it.displayName, it.loginName), settings.accountAvatarSeed ?: it.shownName(), settings.accountAvatar, it.shownName())
                     },
-                )
+                    onAccount = openAccounts,
+                ) {
+                    DemoBackdrop(Modifier.fillMaxSize(), topPadding = 16.dp, bottomPadding = 100.dp)
+                }
                 Box(Modifier.align(Alignment.BottomCenter)) { NcNavigationBar(demoTabs, 0, {}) }
             }
         }
     }
+    AccountSwitchingHost(parts.settings.accounts)
 }
+
+private class HostParts(val controller: AppController, val drawer: DrawerModel, val flow: ConflictFlow, val settings: SettingsModels)

@@ -12,7 +12,7 @@
     <string name="settings_row_sync">Sync</string>
     <string name="settings_row_updates">Updates</string>
     <string name="settings_row_about">About the app</string>
-    <string name="settings_page_account">Accounts</string>
+    <string name="settings_page_account">Manage accounts</string>
     <string name="settings_value_week_start">Week starts on %1$s</string>
     <string name="settings_value_permissions_ok">All allowed</string>
     <string name="settings_value_permissions_notifications">Notifications not allowed</string>
@@ -57,32 +57,34 @@
     <string name="settings_reminder_day_before_18">Day before at 18:00</string>
     <string name="settings_reminders_permission_hint">Reminders may not arrive because a permission is missing.</string>
 
-    <string name="account_key_server">Server</string>
-    <string name="account_key_user">User</string>
-    <string name="account_logout">Sign out</string>
+    <string name="account_logout">Remove account</string>
     <string name="account_logout_working">Signing out ...</string>
     <string name="account_rejected">The server rejected the sign-in.</string>
     <string name="account_relogin">Sign in again</string>
-    <string name="account_logout_failed">Signing out did not fully work. Please try again.</string>
+    <string name="account_logout_failed">Removing the account did not fully work. Please try again.</string>
     <string name="account_logout_retry">Try again</string>
-    <string name="account_section_active">Active account</string>
-    <string name="account_section_others">Other accounts</string>
+    <string name="account_active">Active account</string>
     <string name="account_auth_expired">Sign-in expired</string>
     <string name="account_switching">Switching to %1$s ...</string>
     <string name="account_switch_action">Switch to %1$s</string>
+    <string name="account_switch_this">Switch to this account</string>
     <string name="account_more_cd">More options for %1$s</string>
     <string name="account_add">Add account</string>
+    <string name="account_manage">Manage accounts</string>
+    <string name="account_sheet_title">Accounts</string>
+    <string name="account_sheet_active_cd">Active account: %1$s, %2$s</string>
+    <string name="account_button_cd">Account %1$s. Switch and manage accounts</string>
     <string name="account_footnote">Reminders, notifications and widgets only apply to the active account.</string>
-    <string name="logout_title">Sign out?</string>
+    <string name="logout_title">Remove account?</string>
     <plurals name="logout_pending_warning">
-        <item quantity="one">Warning: %d change has not been uploaded yet and will be lost when you sign out.</item>
-        <item quantity="other">Warning: %d changes have not been uploaded yet and will be lost when you sign out.</item>
+        <item quantity="one">Warning: %d change has not been uploaded yet and will be lost when you remove the account.</item>
+        <item quantity="other">Warning: %d changes have not been uploaded yet and will be lost when you remove the account.</item>
     </plurals>
     <string name="logout_pending_includes">Including conflicts and rejected changes.</string>
-    <string name="logout_pending_unknown">Warning: changes that have not been uploaded will be lost when you sign out.</string>
-    <string name="logout_body">Signing out deletes all local data of the account, including waiting changes.</string>
+    <string name="logout_pending_unknown">Warning: changes that have not been uploaded will be lost when you remove the account.</string>
+    <string name="logout_body">Removing the account deletes all local data of the account, including waiting changes.</string>
     <string name="logout_cancel">Cancel</string>
-    <string name="logout_confirm">Sign out</string>
+    <string name="logout_confirm">Remove</string>
 
     <string name="sync_key_last_sync">Last sync</string>
     <string name="sync_key_pending">Waiting changes</string>

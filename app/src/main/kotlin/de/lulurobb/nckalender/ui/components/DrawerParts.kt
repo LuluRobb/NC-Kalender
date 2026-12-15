@@ -13,6 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,18 +39,22 @@ fun NcDrawerAccountHeader(
     modifier: Modifier = Modifier,
     avatar: AccountAvatar? = null,
     seed: String? = null,
+    description: String? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onClick)
+                .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
                 .padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (seed != null) NcAccountAvatar(initials, seed, avatar) else NcAvatar(initials)
-            Column(Modifier.weight(1f)) {
+            // With a [description] the row is one node for screen readers and the texts inside are not read twice.
+            val hidden = if (description != null) Modifier.clearAndSetSemantics {} else Modifier
+            if (seed != null) NcAccountAvatar(initials, seed, avatar, hidden) else NcAvatar(initials, hidden)
+            Column(Modifier.weight(1f).then(hidden)) {
                 Text(
                     name,
                     style = NcTheme.type.body.copy(fontWeight = FontWeight.SemiBold),

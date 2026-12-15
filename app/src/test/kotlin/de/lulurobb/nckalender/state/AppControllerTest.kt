@@ -56,26 +56,42 @@ class AppControllerTest {
     }
 
     @Test
-    fun `back from the account page opened in the drawer returns directly to the calendar`() = withController { controller, _ ->
-        controller.openDrawer()
+    fun `back from the account page opened from the account sheet returns directly to the calendar`() = withController { controller, _ ->
+        var sheetClosed = 0
+        controller.showSheet(AppSheet(onClose = { sheetClosed++ }) {})
         controller.openAccountSettings()
         assertEquals(AppRoute.Main(MainTab.SETTINGS, SettingsPage.ACCOUNT), controller.route)
         assertFalse(controller.state.value.drawerOpen)
-        assertTrue(controller.state.value.accountFromDrawer)
+        assertNull(controller.state.value.sheet)
+        assertEquals(1, sheetClosed)
+        assertTrue(controller.state.value.accountFromCalendar)
 
         assertTrue(controller.onBack())
 
         assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
-        assertFalse(controller.state.value.drawerOpen)
-        assertFalse(controller.state.value.accountFromDrawer)
+        assertFalse(controller.state.value.accountFromCalendar)
+    }
+
+    @Test
+    fun `the account sheet closes with back and with its close effect and the calendar stays`() = withController { controller, _ ->
+        var sheetClosed = 0
+        controller.showSheet(AppSheet(onClose = { sheetClosed++ }) {})
+        assertNotNull(controller.state.value.sheet)
+        assertTrue(controller.state.value.backEnabled)
+
+        assertTrue(controller.onBack())
+
+        assertNull(controller.state.value.sheet)
+        assertEquals(1, sheetClosed)
+        assertEquals(AppRoute.Main(MainTab.CALENDAR, null), controller.route)
+        assertFalse(controller.onBack())
     }
 
     @Test
     fun `back from the account page after tapping the settings tab goes to the settings root`() = withController { controller, _ ->
-        controller.openDrawer()
         controller.openAccountSettings()
         controller.selectTab(MainTab.SETTINGS)
-        assertFalse(controller.state.value.accountFromDrawer)
+        assertFalse(controller.state.value.accountFromCalendar)
         controller.openSettingsPage(SettingsPage.ACCOUNT)
 
         assertTrue(controller.onBack())
@@ -85,15 +101,22 @@ class AppControllerTest {
     }
 
     @Test
-    fun `opening another settings page or logging out clears the drawer flag`() = withController { controller, platform ->
+    fun `opening another settings page or logging out clears the calendar flag`() = withController { controller, platform ->
         controller.openAccountSettings()
         controller.openSettingsPage(SettingsPage.SYNC)
-        assertFalse(controller.state.value.accountFromDrawer)
+        assertFalse(controller.state.value.accountFromCalendar)
 
         controller.openAccountSettings()
-        assertTrue(controller.state.value.accountFromDrawer)
+        assertTrue(controller.state.value.accountFromCalendar)
         platform.account.value = null
-        assertFalse(controller.state.value.accountFromDrawer)
+        assertFalse(controller.state.value.accountFromCalendar)
+    }
+
+    @Test
+    fun `a logout while the account sheet is open drops the sheet`() = withController { controller, platform ->
+        controller.showSheet(AppSheet {})
+        platform.account.value = null
+        assertNull(controller.state.value.sheet)
     }
 
     @Test

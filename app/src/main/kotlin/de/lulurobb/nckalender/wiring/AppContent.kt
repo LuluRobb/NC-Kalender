@@ -20,6 +20,7 @@ import de.lulurobb.nckalender.state.AppRoute
 import de.lulurobb.nckalender.state.MainTab
 import de.lulurobb.nckalender.ui.AppRoot
 import de.lulurobb.nckalender.ui.calendar.CalendarRoute
+import de.lulurobb.nckalender.ui.calendar.TopBarAccount
 import de.lulurobb.nckalender.ui.calendars.CalendarSettingsRoute
 import de.lulurobb.nckalender.ui.calendars.NewCalendarRoute
 import de.lulurobb.nckalender.ui.calendars.AddSubscriptionRoute
@@ -33,9 +34,13 @@ import de.lulurobb.nckalender.ui.detail.EventRoute
 import de.lulurobb.nckalender.ui.drawer.DrawerContent
 import de.lulurobb.nckalender.ui.icons.NcIcons
 import de.lulurobb.nckalender.ui.importing.ImportRoute
+import de.lulurobb.nckalender.ui.settings.AccountSwitchingHost
 import de.lulurobb.nckalender.ui.settings.LicenseDetailRoute
 import de.lulurobb.nckalender.ui.settings.LicensesRoute
 import de.lulurobb.nckalender.ui.settings.SettingsTabRoute
+import de.lulurobb.nckalender.ui.settings.accountInitials
+import de.lulurobb.nckalender.ui.settings.rememberShowAccountSheet
+import de.lulurobb.nckalender.ui.settings.shownName
 import de.lulurobb.nckalender.ui.search.SearchRoute
 import de.lulurobb.nckalender.ui.setup.SetupRoute
 
@@ -58,9 +63,11 @@ fun AppContent(
     onImportFile: () -> Unit,
 ) {
     val controller = screens.controller
+    // The account head of the drawer and the profile picture button of the calendar open the same sheet (KO-07).
+    val openAccounts = rememberShowAccountSheet(screens.settings, controller)
     AppRoot(
         controller = controller,
-        drawerContent = { DrawerContent(screens.drawer, controller, onImportFile) },
+        drawerContent = { DrawerContent(screens.drawer, controller, onImportFile, onOpenAccounts = openAccounts) },
     ) { route ->
         when (route) {
             is AppRoute.Setup -> SetupRoute(
@@ -86,6 +93,8 @@ fun AppContent(
             AppRoute.AddSubscription -> AddSubscriptionRoute(screens.calendarAdmin, controller)
         }
     }
+    // The overlay of a running account switch covers the whole app, whichever screen or sheet started it (KO-07); after the root so its back handler wins.
+    AccountSwitchingHost(screens.settings.accounts)
 }
 
 @Composable
@@ -121,6 +130,16 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
             )
         } else {
             val hint by screens.syncHint.collectAsState()
+            val settingsState by screens.settings.settings.state.collectAsState()
+            val showAccounts = rememberShowAccountSheet(screens.settings, controller)
+            val topBarAccount = settingsState.account?.let { account ->
+                TopBarAccount(
+                    initials = accountInitials(account.displayName, account.loginName),
+                    seed = settingsState.accountAvatarSeed ?: account.shownName(),
+                    avatar = settingsState.accountAvatar,
+                    name = account.shownName(),
+                )
+            }
             CalendarRoute(
                 model = screens.calendar,
                 syncHint = hint,
@@ -131,6 +150,8 @@ private fun MainView(route: AppRoute.Main, screens: AppScreens) {
                 onOpenNewForm = { start, end, allDay -> screens.events.openNewForm(start, end, allDay) },
                 bottomBarHeight = barHeight,
                 onSelectionHandler = controller::registerSelection,
+                account = topBarAccount,
+                onAccount = showAccounts,
             )
         }
         NcNavigationBar(

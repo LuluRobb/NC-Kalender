@@ -54,6 +54,7 @@ class CalendarTopBarInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private var added = 0
+    private var accountTaps = 0
 
     private val longTitle = CalendarTitleText("Dezember 2026", "KW 50")
 
@@ -62,6 +63,7 @@ class CalendarTopBarInstrumentedTest {
         fontScale: Float = 1f,
         rtl: Boolean = false,
         title: CalendarTitleText = longTitle,
+        withAccount: Boolean = false,
     ) {
         rule.setContent {
             val density = LocalDensity.current
@@ -80,6 +82,8 @@ class CalendarTopBarInstrumentedTest {
                                 onSelectView = {},
                                 onSyncHint = {},
                                 onAdd = { added++ },
+                                account = if (withAccount) TopBarAccount("AM", "Anna Muster", null, "Anna Muster") else null,
+                                onAccount = { accountTaps++ },
                             ) {}
                         }
                     }
@@ -90,7 +94,7 @@ class CalendarTopBarInstrumentedTest {
 
     private fun titleNode(): SemanticsNodeInteraction = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
-    private fun description(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
+
 
     private fun overflows(node: SemanticsNodeInteraction): Boolean {
         val results = mutableListOf<TextLayoutResult>()
@@ -203,5 +207,74 @@ class CalendarTopBarInstrumentedTest {
         val centre = (bounds.left + bounds.right) / 2
         assertTrue("centred: $bounds", abs((centre - 178.dp).value) <= 2f)
         assertFalse("the title is not cut off", overflows(titleNode()))
+    }
+
+    // ---- The profile picture button at the right end (KO-07, DESIGN 6.2) ----
+
+    private fun accountButton() = description(R.string.account_button_cd, "Anna Muster")
+
+    private fun description(id: Int, vararg args: Any) = rule.onNodeWithContentDescription(context.getString(id, *args))
+
+    /** Nothing of the bar overlaps with the profile picture button, which stands inside the screen of [width]. */
+    private fun assertNoOverlapWithAccount(width: Dp) {
+        assertNoOverlap(width)
+        val account = accountButton().getBoundsInRoot()
+        val plus = description(R.string.cd_add).getBoundsInRoot()
+        val today = rule.onNodeWithText(context.getString(R.string.action_today)).getBoundsInRoot()
+        val title = titleNode().getBoundsInRoot()
+        assertFalse("the button overlaps the plus button: $account, $plus", overlap(account, plus))
+        assertFalse("the button overlaps Heute: $account, $today", overlap(account, today))
+        assertFalse("the button overlaps the title: $account, $title", overlap(account, title))
+        assertTrue("the button is inside the screen: $account", account.left >= 0.dp && account.right <= width)
+    }
+
+    @Test
+    fun the_profile_picture_button_stands_right_of_the_plus_button_and_calls_onAccount() {
+        show(withAccount = true)
+        val plus = description(R.string.cd_add).getBoundsInRoot()
+        val account = accountButton()
+        account.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        assertTrue("right of the plus: $plus, ${account.getBoundsInRoot()}", account.getBoundsInRoot().left >= plus.right)
+        account.performClick()
+        assertEquals(1, accountTaps)
+        assertEquals(0, added)
+    }
+
+    @Test
+    fun with_the_profile_picture_button_the_longest_title_does_not_overlap_on_360_dp() {
+        show(withAccount = true)
+        assertNoOverlapWithAccount(360.dp)
+    }
+
+    @Test
+    fun with_the_profile_picture_button_the_longest_title_does_not_overlap_on_320_dp() {
+        show(width = 320.dp, withAccount = true)
+        assertNoOverlapWithAccount(320.dp)
+    }
+
+    @Test
+    fun with_the_profile_picture_button_and_font_scale_2_everything_stays_reachable() {
+        show(fontScale = 2f, withAccount = true)
+        assertNoOverlapWithAccount(360.dp)
+        accountButton().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        accountButton().performClick()
+        assertEquals(1, accountTaps)
+        description(R.string.cd_add).performClick()
+        assertEquals(1, added)
+    }
+
+    @Test
+    fun with_the_profile_picture_button_and_font_scale_1_3_nothing_overlaps() {
+        show(fontScale = 1.3f, withAccount = true)
+        assertNoOverlapWithAccount(360.dp)
+    }
+
+    @Test
+    fun in_a_right_to_left_layout_the_profile_picture_button_is_at_the_left_end() {
+        show(rtl = true, withAccount = true)
+        assertNoOverlapWithAccount(360.dp)
+        val plus = description(R.string.cd_add).getBoundsInRoot()
+        val account = accountButton().getBoundsInRoot()
+        assertTrue("the button is left of the plus: $account, $plus", account.right <= plus.left)
     }
 }
