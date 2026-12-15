@@ -43,6 +43,7 @@ import de.lulurobb.nckalender.state.DialogActions
 import de.lulurobb.nckalender.state.snackbarBottomOffset
 import de.lulurobb.nckalender.state.snackbarPlacement
 import de.lulurobb.nckalender.ui.common.MessageHost
+import de.lulurobb.nckalender.ui.components.AvatarImageCache
 import de.lulurobb.nckalender.ui.components.LocalDialogExiting
 import de.lulurobb.nckalender.ui.components.LocalHazeState
 import de.lulurobb.nckalender.ui.components.LocalNavigationBarExtra
@@ -86,6 +87,8 @@ fun AppRoot(
     BackHandler(enabled = ui.backEnabled) { controller.onBack() }
     // One-time notes of the sync appear once as a snackbar (SY-07, 7.10).
     LaunchedEffect(controller) { NoticeAnnouncer(controller.platform, controller.messages).run() }
+    // Decoded profile pictures of removed accounts or deleted files leave the cache (KO-12).
+    LaunchedEffect(controller) { controller.platform.accountAvatars.collect { AvatarImageCache.retain(it.values) } }
 
     CompositionLocalProvider(LocalHazeState provides hazeState, LocalNavigationBarExtra provides barExtra) {
         Box(modifier.fillMaxSize().background(colors.bg)) {

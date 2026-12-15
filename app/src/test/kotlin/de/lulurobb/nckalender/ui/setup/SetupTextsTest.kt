@@ -53,7 +53,16 @@ class SetupTextsTest {
         val relogin = text(SetupError.HOST_CHANGED.messageRes(relogin = true))
         assertNotEquals(first, relogin)
         assertTrue("melde dich erneut an" in first, "the first setup says how to confirm")
-        assertTrue("Einstellungen ab" in relogin, "a re-login says to log out first")
+        assertTrue("Konten verwalten" in relogin, "a re-login says to remove the account under Manage accounts first")
+    }
+
+    @Test
+    fun `the texts that tell to leave the account point to Manage accounts, not to a logout in the settings (KO-06)`() {
+        for (error in listOf(SetupError.OTHER_ACCOUNT, SetupError.HOST_CHANGED)) {
+            val text = text(error.messageRes(relogin = true))
+            assertTrue("Konten verwalten" in text, text)
+            assertTrue("abmelden" !in text.lowercase() && " ab " !in text, text)
+        }
     }
 
     @Test

@@ -456,28 +456,29 @@ class NcPlatform private constructor(
         ServerThemeService(accountService, RemoteServerThemingApiFactory(remoteApis), serverThemeStore, SystemClock::elapsedRealtime)
     }
 
-    /** The stored profile pictures (`a<k>_avatar.png` and `.json` in `noBackupFilesDir`), by slot key; built from the files at first use (KO-12). */
+    /** The stored profile pictures (`a<k>_avatar.png` and `.json` in `noBackupFilesDir`), by slot key; scanned from the files on the IO dispatcher at first use (KO-12). */
     private val avatarStore: SlotAvatarStore by lazy {
         SlotAvatarStore(appContext.noBackupFilesDir, accountRegistry, appScope, AvatarImageNormalizer::normalize)
     }
 
     /**
      * The normalized profile pictures of all accounts that have a custom one (KO-12, architektur 16.16), by slot key: a 256 px PNG file
-     * and a version that changes with every new picture. Filled synchronously from the files at first use (no empty first frame), kept
-     * current by [refreshAvatars] and the triggers of [watchAvatars], and cleared with the account (logout, remote wipe). Accounts without
-     * a custom picture are not in the map; the screens show their own initials. Needs no database and no network.
+     * and a version that changes with every new picture. Empty at first access and filled from the files by one scan on the IO dispatcher
+     * (the screens show the initials until then, no disk access on the main thread), kept current by [refreshAvatars] and the triggers of
+     * [watchAvatars], and cleared with the account (logout, remote wipe). Accounts without a custom picture are not in the map; the screens
+     * show their own initials. Needs no database and no network.
      */
     val accountAvatars: StateFlow<Map<AccountKey, AccountAvatar>> get() = avatarStore.avatars
 
     /**
      * Keeps the profile pictures up to date (KO-12). [start] triggers it, see [watchAvatars]; [refreshAvatars] triggers it on demand.
      *
-     * The backfill of the other accounts (decision D-A2) runs under [accountOperations] taken with `tryLock` per account: a switch, add
-     * or logout of ANY account holds the same lock for its whole run (and for good when it ends in a restart), so the backfill never
-     * runs beside them and never writes into a slot that is just being left or removed; a busy lock skips that account until the next
-     * trigger. One shared lock instead of one per account, because a switch or add changes the registry for all slots, and the
-     * lock has to exclude exactly those operations. The price: while a backfill request runs (8 s connect, 30 s read at most), a
-     * tap on "switch" answers BUSY once; accepted in the plan.
+     * The backfill of the other accounts (decision D-A2) reads the credentials and makes its request WITHOUT a lock, and takes
+     * [accountOperations] with `tryLock` only around the final write: a switch, add or logout of ANY account holds the same lock for
+     * its whole run (and for good when it ends in a restart), so the write never runs beside them and never lands in a slot that is
+     * just being left or removed; a busy lock skips that account until the next trigger. One shared lock instead of one per account,
+     * because a switch or add changes the registry for all slots, and the lock has to exclude exactly those operations. A slow or
+     * unreachable server therefore never blocks a switch, add or logout.
      */
     val avatarService: AccountAvatarService by lazy {
         AccountAvatarService(

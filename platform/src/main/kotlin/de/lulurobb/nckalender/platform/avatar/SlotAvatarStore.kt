@@ -10,6 +10,7 @@ import de.lulurobb.nckalender.platform.account.AccountSlotNames
 import de.lulurobb.nckalender.platform.keystore.EncryptedFile
 import de.lulurobb.nckalender.platform.keystore.JsonCodecs
 import de.lulurobb.nckalender.remote.avatar.AvatarAnswer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +41,11 @@ import java.io.File
  *   old picture is deleted.
  * - [AvatarAnswer.NotModified]: only the modification time of the metadata file is touched; its content stays.
  *
- * [avatars] holds the pictures that are stored and usable, by slot key. It is built synchronously at construction from the files
- * of the ready registry entries (no empty first frame) and kept current by [write] and by the registry: an entry that disappears
- * or goes into teardown leaves the map. A picture counts only when its metadata says `custom = true`; a picture file without
+ * [avatars] holds the pictures that are stored and usable, by slot key. It starts empty (the screens show the initials) and is filled
+ * from the files of the ready registry entries by one scan on [ioDispatcher] that starts at construction, so no disk access happens
+ * on the thread that creates the store (the main thread at first use). The scan runs under the write mutex and merges into the map
+ * without touching an entry a write has published meanwhile. The map is then kept current by [write] and by the registry: an entry
+ * that disappears or goes into teardown leaves the map. A picture counts only when its metadata says `custom = true`; a picture file without
  * readable metadata (a crash between the two writes) is ignored until the next answer. The `version` of an entry grows with
  * every write of its slot, so an image cache keyed by path and version never shows an old picture.
  *
@@ -62,12 +65,13 @@ internal class SlotAvatarStore(
 
     private val writeLock = Mutex()
 
-    private val current = MutableStateFlow(scanReady(registry.state.value))
+    private val current = MutableStateFlow<Map<AccountKey, AccountAvatar>>(emptyMap())
 
-    /** The stored, usable pictures by slot key. */
+    /** The stored, usable pictures by slot key; empty until the first scan of the files is done. */
     val avatars: StateFlow<Map<AccountKey, AccountAvatar>> = current.asStateFlow()
 
     init {
+        scope.launch { loadFromFiles() }
         scope.launch {
             registry.state.collect { state ->
                 val ready = readyKeys(state)
@@ -75,6 +79,27 @@ internal class SlotAvatarStore(
             }
         }
     }
+
+    /** The first scan: reads the files of the ready entries off the caller's thread and merges them under the write mutex. */
+    private suspend fun loadFromFiles() {
+        try {
+            withContext(ioDispatcher) {
+                writeLock.withLock {
+                    val scanned = scanReady(registry.state.value)
+                    current.update { map ->
+                        val ready = readyKeys(registry.state.value)
+                        (scanned + map).filterKeys { it in ready }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The screens show the initials until a write publishes a picture.
+        }
+    }
+
+    override fun hasImage(key: AccountKey): Boolean = File(directory, AccountSlotNames.of(key).avatarImageName).isFile
 
     override fun meta(key: AccountKey): AvatarMeta? {
         val file = File(directory, AccountSlotNames.of(key).avatarMetaName)
@@ -108,7 +133,9 @@ internal class SlotAvatarStore(
                     is AvatarAnswer.Generated -> storeWithoutImage(image, metaFile, answer.etag)
                     AvatarAnswer.NotFound -> storeWithoutImage(image, metaFile, null)
                     AvatarAnswer.NotModified -> {
-                        if (meta(key) == null) return@withLock false
+                        // A 304 cannot repair a custom picture whose file is gone.
+                        val stored = meta(key) ?: return@withLock false
+                        if (stored.custom && !image.isFile) return@withLock false
                         metaFile.setLastModified(clock())
                     }
                 }
@@ -119,7 +146,11 @@ internal class SlotAvatarStore(
                     return@withLock false
                 }
                 // A 304 changes nothing a screen shows: no new version, so the image cache keeps its decoded picture.
-                if (answer !== AvatarAnswer.NotModified) publish(key, image, meta(key))
+                if (answer !== AvatarAnswer.NotModified && !publish(key, image, meta(key))) {
+                    // The slot left between the check above and the publish: nothing of it may stay.
+                    deleteAll(names.avatarImageName, names.avatarMetaName)
+                    return@withLock false
+                }
                 true
             }
         }
@@ -130,17 +161,27 @@ internal class SlotAvatarStore(
         EncryptedFile.deleteFile(image)
     }
 
-    /** Puts the picture of [key] into [avatars] when it is stored and custom, else removes it. */
-    private fun publish(key: AccountKey, image: File, meta: AvatarMeta?) {
-        if (meta?.custom == true && image.isFile) {
-            val modified = image.lastModified()
-            current.update { map ->
-                val version = maxOf(modified, (map[key]?.version ?: 0L) + 1)
-                map + (key to AccountAvatar(key, image.absolutePath, version))
+    /**
+     * Puts the picture of [key] into [avatars] when it is stored and custom, else removes it. The readiness of the slot is checked
+     * inside the atomic update: the registry collector removes a slot that left, and a publish that comes after its filter must
+     * not add the slot again. Returns false (and leaves the slot out of the map) when the slot is not ready.
+     */
+    private fun publish(key: AccountKey, image: File, meta: AvatarMeta?): Boolean {
+        val custom = meta?.custom == true && image.isFile
+        val modified = if (custom) image.lastModified() else 0L
+        var ready = true
+        current.update { map ->
+            ready = isReady(key)
+            when {
+                !ready -> map - key
+                custom -> {
+                    val version = maxOf(modified, (map[key]?.version ?: 0L) + 1)
+                    map + (key to AccountAvatar(key, image.absolutePath, version))
+                }
+                else -> map - key
             }
-        } else {
-            current.update { it - key }
         }
+        return ready
     }
 
     private fun deleteAll(vararg names: String) {

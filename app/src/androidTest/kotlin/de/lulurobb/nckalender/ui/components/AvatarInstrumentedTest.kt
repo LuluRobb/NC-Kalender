@@ -108,6 +108,19 @@ class AvatarInstrumentedTest {
     }
 
     @Test
+    fun retain_evicts_the_decoded_pictures_of_paths_that_left_the_map() {
+        val kept = AccountAvatar(1, png("a1.png", AndroidColor.GREEN).absolutePath, 1)
+        val gone = AccountAvatar(2, png("a2.png", AndroidColor.BLUE).absolutePath, 1)
+        assertNotNull(AvatarImageCache.load(kept))
+        assertNotNull(AvatarImageCache.load(gone))
+
+        AvatarImageCache.retain(listOf(kept))
+
+        assertNotNull(AvatarImageCache.cached(kept))
+        assertNull(AvatarImageCache.cached(gone))
+    }
+
+    @Test
     fun removing_the_picture_brings_the_initials_back() {
         val file = png("a1.png", AndroidColor.RED)
         var avatar by mutableStateOf<AccountAvatar?>(AccountAvatar(1, file.absolutePath, 1))

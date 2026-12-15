@@ -343,7 +343,7 @@ interface AppPlatform {
     /**
      * The normalized profile pictures (KO-12) of the accounts that have a custom one, by account key (see [AccountListItem.key]); the file is
      * a square PNG that [AccountAvatar.version] identifies. Accounts without a custom picture are not in the map, the screens show their own
-     * initials. The first value is already the stored state, no empty first frame. Maps to `NcPlatform.accountAvatars`. Default: empty.
+     * initials. The first value may be empty (the stored pictures are read from the files in the background), then it is filled. Maps to `NcPlatform.accountAvatars`. Default: empty.
      */
     val accountAvatars: StateFlow<Map<Int, AccountAvatar>> get() = NO_AVATARS
 

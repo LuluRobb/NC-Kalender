@@ -58,7 +58,7 @@
     <string name="settings_reminders_permission_hint">Reminders may not arrive because a permission is missing.</string>
 
     <string name="account_logout">Remove account</string>
-    <string name="account_logout_working">Signing out ...</string>
+    <string name="account_logout_working">Removing account ...</string>
     <string name="account_rejected">The server rejected the sign-in.</string>
     <string name="account_relogin">Sign in again</string>
     <string name="account_logout_failed">Removing the account did not fully work. Please try again.</string>

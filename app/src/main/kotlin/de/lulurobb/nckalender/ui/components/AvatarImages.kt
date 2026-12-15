@@ -1,7 +1,6 @@
 package de.lulurobb.nckalender.ui.components
 
 import android.graphics.BitmapFactory
-import android.util.LruCache
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -38,13 +37,16 @@ internal object AvatarImageCache {
 
     private const val MAX_ENTRIES = 8
 
-    private val cache = LruCache<String, ImageBitmap>(MAX_ENTRIES)
-
-    /** The cache key of [avatar]; the path is private, so the key never leaves this object. */
-    private fun keyOf(avatar: AccountAvatar): String = "${avatar.version}|${avatar.path}"
+    private val cache = PathVersionCache<ImageBitmap>(MAX_ENTRIES)
 
     /** The cached picture, or null when it was not decoded yet (or is evicted). Safe on any thread. */
-    fun cached(avatar: AccountAvatar): ImageBitmap? = cache.get(keyOf(avatar))
+    fun cached(avatar: AccountAvatar): ImageBitmap? = cache.get(avatar.path, avatar.version)
+
+    /**
+     * Drops the pictures of files that are no longer in [avatars] (the slot was removed or its picture deleted), so a decoded picture of
+     * a removed account does not stay in memory. Entries of old versions of a path that is still listed stay until the LRU limit drops them.
+     */
+    fun retain(avatars: Collection<AccountAvatar>) = cache.retainPaths(avatars.mapTo(HashSet()) { it.path })
 
     /** The picture of [avatar]: from the cache, else decoded from the file. Blocking; call it off the main thread. Null on any failure. */
     fun load(avatar: AccountAvatar): ImageBitmap? {
@@ -56,12 +58,48 @@ internal object AvatarImageCache {
         } catch (_: OutOfMemoryError) {
             null
         } ?: return null
-        cache.put(keyOf(avatar), decoded)
+        cache.put(avatar.path, avatar.version, decoded)
         return decoded
     }
 
     /** Empties the cache (tests). */
-    fun clear() = cache.evictAll()
+    fun clear() = cache.clear()
+}
+
+/**
+ * A small LRU cache keyed by file path and version, without Android classes so it can be tested on the JVM. All calls are
+ * synchronized. [retainPaths] removes every entry whose path is not in the given set.
+ */
+internal class PathVersionCache<V : Any>(private val maxEntries: Int) {
+
+    private class Key(val path: String, val version: Long) {
+        override fun equals(other: Any?): Boolean = other is Key && path == other.path && version == other.version
+
+        override fun hashCode(): Int = path.hashCode() * 31 + version.hashCode()
+    }
+
+    private val entries = object : LinkedHashMap<Key, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, V>): Boolean = size > maxEntries
+    }
+
+    @Synchronized
+    fun get(path: String, version: Long): V? = entries[Key(path, version)]
+
+    @Synchronized
+    fun put(path: String, version: Long, value: V) {
+        entries[Key(path, version)] = value
+    }
+
+    @Synchronized
+    fun retainPaths(paths: Set<String>) {
+        entries.keys.retainAll { it.path in paths }
+    }
+
+    @Synchronized
+    fun clear() = entries.clear()
+
+    @get:Synchronized
+    val size: Int get() = entries.size
 }
 
 /**

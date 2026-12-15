@@ -39,12 +39,12 @@
     <string name="setup_error_server_error">The server reports an error. Please try again later.</string>
     <string name="setup_error_unexpected_response">The server gave an unexpected response. Check the address and try again.</string>
     <string name="setup_error_expired">The sign-in has expired. Please sign in again.</string>
-    <string name="setup_error_other_account">Different account than before. Sign out in the settings and set up the app again.</string>
+    <string name="setup_error_other_account">Different account than before. Remove the account in Settings > Manage accounts and set up the app again.</string>
     <string name="setup_error_account_exists">Account already exists.</string>
     <string name="setup_error_login_answer_lost">The response from the server was lost. Please sign in again.</string>
     <string name="setup_error_local_storage_failed">The credentials could not be saved on the device. Please sign in again.</string>
     <string name="setup_error_host_changed">The server redirects to another address. If it is correct, sign in again.</string>
-    <string name="setup_error_host_changed_relogin">The server address has changed. Sign out in the settings and set up the app again.</string>
+    <string name="setup_error_host_changed_relogin">The server address has changed. Remove the account in Settings > Manage accounts and set up the app again.</string>
     <string name="setup_error_login_not_accepted">The server did not accept the sign-in. Please sign in again.</string>
 
     <string name="setup_hint_device_entry">An unused device entry may remain on the server. Remove it in the Nextcloud security settings.</string>

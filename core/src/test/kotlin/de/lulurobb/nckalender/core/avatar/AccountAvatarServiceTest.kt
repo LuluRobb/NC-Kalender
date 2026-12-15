@@ -63,11 +63,15 @@ class AccountAvatarServiceTest {
     private class FakeStore : AvatarStore {
         val metas = mutableMapOf<AccountKey, AvatarMeta>()
         val writes = mutableListOf<Pair<AccountKey, AvatarAnswer>>()
+        val missingImages = mutableSetOf<AccountKey>()
+        var onWrite: (suspend () -> Unit)? = null
         var result = true
         var failure: Throwable? = null
         override fun meta(key: AccountKey): AvatarMeta? = metas[key]
+        override fun hasImage(key: AccountKey): Boolean = key !in missingImages
         override suspend fun write(key: AccountKey, answer: AvatarAnswer): Boolean {
             failure?.let { throw it }
+            onWrite?.invoke()
             if (!result) return false
             writes += key to answer
             metas[key] = AvatarMeta(null, answer is AvatarAnswer.Image)
@@ -78,10 +82,18 @@ class AccountAvatarServiceTest {
     private class FakeLock : AccountLock {
         val busy = mutableSetOf<AccountKey>()
         val held = mutableListOf<AccountKey>()
+
+        /** True while a block runs under the lock. */
+        var inside = false
         override suspend fun <T> withAccountLock(key: AccountKey, block: suspend () -> T): T? {
             if (key in busy) return null
             held += key
-            return block()
+            inside = true
+            try {
+                return block()
+            } finally {
+                inside = false
+            }
         }
     }
 
@@ -89,7 +101,7 @@ class AccountAvatarServiceTest {
         key: Int,
         authInvalid: Boolean = false,
         teardown: TeardownKind? = null,
-        server: String = "https://example.org/n$key",
+        server: String = if (key == 1) server1 else server2,
     ) = RegisteredAccount(key, server, "login$key", "user$key", "Name $key", authInvalid, Instant.EPOCH, teardown)
 
     private inner class Setup(
@@ -106,14 +118,25 @@ class AccountAvatarServiceTest {
         val created = mutableListOf<Pair<String, Credentials>>()
         val inactiveCredentials = mutableMapOf<AccountKey, Credentials?>()
         val inactiveFailure = mutableMapOf<AccountKey, Throwable>()
+        val credentialReadsInsideLock = mutableListOf<Boolean>()
+        val writesInsideLock = mutableListOf<Boolean>()
         var now = 1_000L
+
+        init {
+            store.onWrite = { writesInsideLock += lock.inside }
+        }
+
         val service = AccountAvatarService(
             boundKey = bound,
             registry = registry,
             auth = auth,
             apis = { base, c -> created += base to c; api },
             store = store,
-            credentialsOf = { key -> inactiveFailure[key]?.let { throw it }; inactiveCredentials[key] },
+            credentialsOf = { key ->
+                credentialReadsInsideLock += lock.inside
+                inactiveFailure[key]?.let { throw it }
+                inactiveCredentials[key]
+            },
             accountLock = lock,
             clock = { now },
         )
@@ -339,15 +362,221 @@ class AccountAvatarServiceTest {
     }
 
     @Test
-    fun `an answer the store did not take (write false) starts no interval`() = runTest {
+    fun `an answer the store did not take (write false) is no stored answer, the picture is not fetched again within the hour`() = runTest {
         val s = setup()
         s.store.result = false
 
         assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
-
         s.store.result = true
-        assertEquals(AvatarRefresh.STORED, s.service.refreshBound())
+        s.now += hour - 1
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound(), "one millisecond before the limit: not asked")
+        assertEquals(1, s.api.calls.size)
+
+        s.now += 1
+        assertEquals(AvatarRefresh.STORED, s.service.refreshBound(), "at one hour the next request is due")
         assertEquals(2, s.api.calls.size)
+        assertEquals("\"abc\"", s.api.calls[1].etag, "the etag of the unstorable picture is sent while nothing is stored")
+        s.now += 1
+        assertEquals(AvatarRefresh.FRESH, s.service.refreshBound(), "a stored answer ends the back-off and starts the interval")
+    }
+
+    @Test
+    fun `an unstorable picture of the bound account is throttled again after a repeated failure and a changed account is asked at once`() = runTest {
+        val s = setup(entry(1, server = server1))
+        s.store.result = false
+        s.service.refreshBound()
+        s.now += hour
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
+        assertEquals(2, s.api.calls.size)
+        s.now += hour - 1
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound(), "the back-off restarted with the second failure")
+        assertEquals(2, s.api.calls.size)
+
+        s.registry.update { st -> st.copy(accounts = listOf(entry(1, server = server2))) }
+        s.auth.credentials = credentials2
+        s.store.result = true
+        assertEquals(AvatarRefresh.STORED, s.service.refreshBound(), "another server or user is not in back-off")
+    }
+
+    @Test
+    fun `a 304 for an unstorable picture keeps the back-off and sends the remembered etag again`() = runTest {
+        var answer: AvatarAnswer = png
+        val s = setup { DavResult.Ok(answer) }
+        s.store.result = false
+        s.service.refreshBound()
+        answer = AvatarAnswer.NotModified
+        s.now += hour
+
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
+        s.now += hour
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
+
+        assertEquals(listOf(null, "\"abc\"", "\"abc\""), s.api.calls.map { it.etag })
+    }
+
+    @Test
+    fun `a write that fails because the entry left meanwhile is not remembered`() = runTest {
+        val s = setup(entry(1), entry(2))
+        s.store.result = false
+        s.store.onWrite = { s.registry.update { it.copy(accounts = listOf(entry(2))) } }
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
+
+        s.store.onWrite = null
+        s.store.result = true
+        s.registry.update { it.copy(accounts = listOf(entry(1), entry(2))) }
+        assertEquals(AvatarRefresh.STORED, s.service.refreshBound(), "no back-off: asked at once")
+        assertEquals(2, s.api.calls.size)
+    }
+
+    @Test
+    fun `a custom picture whose file is gone is asked without If-None-Match, 304 cannot repair it`() = runTest {
+        val s = setup()
+        s.store.metas[1] = AvatarMeta("\"old\"", custom = true)
+        s.store.missingImages += 1
+
+        assertEquals(AvatarRefresh.STORED, s.service.refreshBound())
+
+        assertNull(s.api.calls.single().etag)
+    }
+
+    @Test
+    fun `a metadata entry without picture (generated or none) still sends its etag, also when the file is missing`() = runTest {
+        val s = setup()
+        s.store.metas[1] = AvatarMeta("\"gen\"", custom = false)
+        s.store.missingImages += 1
+
+        s.service.refreshBound()
+
+        assertEquals("\"gen\"", s.api.calls.single().etag)
+    }
+
+    @Test
+    fun `credentials of another server than the entry are not used`() = runTest {
+        val s = setup(entry(1, server = server1), creds = credentials2)
+
+        assertEquals(AvatarRefresh.KEPT, s.service.refreshBound())
+
+        assertTrue(s.api.calls.isEmpty())
+        assertTrue(s.created.isEmpty())
+    }
+
+    @Test
+    fun `backfill does not use credentials of another server than the entry`() = runTest {
+        val s = backfillSetup()
+        s.inactiveCredentials[2] = credentials1
+        s.inactiveCredentials[3] = credentials2
+
+        assertEquals(1, s.service.backfillInactive())
+
+        assertEquals(listOf("user3"), s.api.calls.map { it.userId })
+        assertEquals(listOf(3), s.store.writes.map { it.first })
+    }
+
+    @Test
+    fun `D-A2 the credentials and the request run outside the lock, only the write holds it`() = runTest {
+        lateinit var s: Setup
+        s = backfillSetup {
+            assertFalse(s.lock.inside, "the request runs while the account lock is free")
+            DavResult.Ok(png)
+        }
+
+        assertEquals(2, s.service.backfillInactive())
+
+        assertEquals(listOf(false, false), s.credentialReadsInsideLock)
+        assertEquals(listOf(true, true), s.writesInsideLock)
+        assertEquals(listOf(2, 3), s.lock.held)
+    }
+
+    @Test
+    fun `D-A2 a lock that is busy at the write skips the account and the next trigger asks again`() = runTest {
+        val s = backfillSetup()
+        s.lock.busy += 2
+
+        assertEquals(1, s.service.backfillInactive())
+        assertEquals(2, s.api.calls.size, "the request was made, the write was skipped")
+
+        s.lock.busy.clear()
+        assertEquals(1, s.service.backfillInactive(), "a busy lock is no failure: no back-off")
+        assertEquals(3, s.api.calls.size)
+    }
+
+    @Test
+    fun `D-A2 an entry that changed during the request gets no write`() = runTest {
+        lateinit var s: Setup
+        s = backfillSetup {
+            s.registry.update { AccountRegistryState(listOf(entry(1), entry(3, server = server2)), activeKey = 1, nextKey = 10) }
+            DavResult.Ok(png)
+        }
+
+        assertEquals(1, s.service.backfillInactive())
+
+        assertEquals(listOf(3), s.store.writes.map { it.first })
+    }
+
+    @Test
+    fun `D-A2 a failed request backs the slot off for one hour, a failed slot does not hold back the others`() = runTest {
+        val s = backfillSetup { userId ->
+            if (userId == "user2") DavResult.Failed(RemoteFailure.Unreachable) else DavResult.Ok(png)
+        }
+
+        assertEquals(1, s.service.backfillInactive())
+        assertEquals(listOf("user2", "user3"), s.api.calls.map { it.userId })
+
+        // Slot 3 has data now; slot 2 is in back-off: nobody is asked.
+        s.now += 1_000
+        assertEquals(0, s.service.backfillInactive())
+        s.now += hour - 1_001
+        assertEquals(0, s.service.backfillInactive(), "one millisecond before the limit")
+        assertEquals(2, s.api.calls.size)
+
+        s.now += 1
+        assertEquals(0, s.service.backfillInactive(), "at one hour slot 2 is asked again")
+        assertEquals(listOf("user2", "user3", "user2"), s.api.calls.map { it.userId })
+
+        s.now += hour - 1
+        assertEquals(0, s.service.backfillInactive(), "a new failure starts a new hour")
+        assertEquals(3, s.api.calls.size)
+    }
+
+    @Test
+    fun `D-A2 an exception of the request is a failure too and starts the back-off`() = runTest {
+        val s = backfillSetup { throw IllegalStateException("boom") }
+
+        assertEquals(0, s.service.backfillInactive())
+        assertEquals(0, s.service.backfillInactive())
+
+        assertEquals(2, s.api.calls.size, "each slot was asked once")
+    }
+
+    @Test
+    fun `D-A2 missing or unreadable credentials start no back-off`() = runTest {
+        val s = backfillSetup()
+        s.inactiveCredentials[2] = null
+        s.inactiveFailure[3] = CredentialsUnavailableException()
+        s.service.backfillInactive()
+
+        s.inactiveCredentials[2] = credentials2
+        s.inactiveFailure.clear()
+        assertEquals(2, s.service.backfillInactive())
+    }
+
+    @Test
+    fun `D-A2 an unstorable picture of an inactive account is not fetched on every trigger`() = runTest {
+        val s = backfillSetup()
+        s.store.result = false
+
+        assertEquals(0, s.service.backfillInactive())
+        assertEquals(0, s.service.backfillInactive())
+        assertEquals(2, s.api.calls.size)
+
+        s.now += hour - 1
+        assertEquals(0, s.service.backfillInactive())
+        assertEquals(2, s.api.calls.size, "one millisecond before the limit")
+
+        s.now += 1
+        assertEquals(0, s.service.backfillInactive())
+        assertEquals(4, s.api.calls.size)
+        assertEquals("\"abc\"", s.api.calls[2].etag, "the remembered etag is sent while nothing is stored")
     }
 
     @Test
@@ -356,6 +585,7 @@ class AccountAvatarServiceTest {
         s.service.refreshBound()
         s.now += 1_000
         s.registry.update { st -> st.copy(accounts = listOf(entry(1, server = server2))) }
+        s.auth.credentials = credentials2
 
         assertEquals(AvatarRefresh.STORED, s.service.refreshBound())
         assertEquals(2, s.api.calls.size)
@@ -527,6 +757,7 @@ class AccountAvatarServiceTest {
         assertEquals(0, s.service.backfillInactive())
 
         s.store.result = true
+        s.now += hour
         assertEquals(2, s.service.backfillInactive())
     }
 

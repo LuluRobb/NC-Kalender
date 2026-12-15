@@ -8,6 +8,7 @@ import de.lulurobb.nckalender.core.avatar.AvatarMeta
 import de.lulurobb.nckalender.remote.avatar.AvatarAnswer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -58,8 +59,8 @@ class SlotAvatarStoreTest {
 
     private var now = 5_000_000L
 
-    private fun TestScope.store(registry: FakeRegistry, normalize: (ByteArray) -> ByteArray? = fakeNormalize) =
-        SlotAvatarStore(dir, registry, backgroundScope, normalize, Dispatchers.Unconfined) { now }
+    private fun TestScope.store(registry: AccountRegistryStore, normalize: (ByteArray) -> ByteArray? = fakeNormalize): SlotAvatarStore =
+        SlotAvatarStore(dir, registry, backgroundScope, normalize, Dispatchers.Unconfined) { now }.also { runCurrent() }
 
     private fun image(text: String, etag: String? = "\"e-$text\"") = AvatarAnswer.Image(text.toByteArray(), "image/png", etag, custom = true)
 
@@ -277,7 +278,7 @@ class SlotAvatarStoreTest {
     }
 
     @Test
-    fun `the map is built at construction from the files of the ready entries`() = runTest {
+    fun `the map is built from the files of the ready entries by the first scan`() = runTest {
         val registry = FakeRegistry(stateOf(entry(1), entry(2), entry(3), entry(4, TeardownKind.LOGOUT), entry(5)))
         // 1: picture and custom metadata. 2: metadata says generated, a stale picture is left. 3: picture without metadata.
         // 4: in teardown. 6: no entry. 5: damaged metadata.
@@ -296,7 +297,7 @@ class SlotAvatarStoreTest {
 
         val store = store(registry)
 
-        // No collector ran yet: the value is there synchronously.
+        // The helper let the first scan run on the (test) IO dispatcher.
         assertEquals(setOf(1), store.avatars.value.keys)
         val avatar = store.avatars.value.getValue(1)
         assertEquals(file("a1_avatar.png").absolutePath, avatar.path)
@@ -321,6 +322,123 @@ class SlotAvatarStoreTest {
         runCurrent()
 
         assertEquals(setOf(1), store.avatars.value.keys)
+    }
+
+    @Test
+    fun `construction reads no file, the map is empty until the scan ran on the IO dispatcher`() = runTest {
+        val registry = FakeRegistry(stateOf(entry(1)))
+        file("a1_avatar.png").writeText("p1")
+        file("a1_avatar.json").writeText("{\"etag\":\"x\",\"custom\":true}")
+
+        val store = SlotAvatarStore(dir, registry, backgroundScope, fakeNormalize, Dispatchers.Unconfined) { now }
+        assertTrue(store.avatars.value.isEmpty(), "initials first, no disk scan in the constructor")
+
+        runCurrent()
+
+        assertEquals(setOf(1), store.avatars.value.keys)
+    }
+
+    @Test
+    fun `the first scan does not undo what a write published or deleted before it ran`() = runTest {
+        val registry = FakeRegistry(stateOf(entry(1), entry(2)))
+        file("a1_avatar.png").writeText("old1")
+        file("a1_avatar.json").writeText("{\"etag\":\"x\",\"custom\":true}")
+        val store = SlotAvatarStore(dir, registry, backgroundScope, fakeNormalize, Dispatchers.Unconfined) { now }
+
+        assertTrue(store.write(1, AvatarAnswer.NotFound))
+        assertTrue(store.write(2, image("two")))
+        val published = store.avatars.value.getValue(2)
+        runCurrent()
+
+        assertEquals(mapOf(2 to published), store.avatars.value, "slot 1 stays deleted, slot 2 keeps its published version")
+    }
+
+    @Test
+    fun `the first scan leaves out an entry that left the registry meanwhile`() = runTest {
+        val registry = FakeRegistry(stateOf(entry(1), entry(2)))
+        for (k in 1..2) {
+            file("a${k}_avatar.png").writeText("p$k")
+            file("a${k}_avatar.json").writeText("{\"etag\":\"x\",\"custom\":true}")
+        }
+        val store = SlotAvatarStore(dir, registry, backgroundScope, fakeNormalize, Dispatchers.Unconfined) { now }
+        registry.flow.value = stateOf(entry(2))
+
+        runCurrent()
+
+        assertEquals(setOf(2), store.avatars.value.keys)
+    }
+
+    @Test
+    fun `hasImage tells whether the picture file exists`() = runTest {
+        val store = store(FakeRegistry(stateOf(entry(1))))
+        assertFalse(store.hasImage(1))
+
+        store.write(1, image("one"))
+        assertTrue(store.hasImage(1))
+
+        store.write(1, AvatarAnswer.NotFound)
+        assertFalse(store.hasImage(1))
+    }
+
+    @Test
+    fun `NotModified cannot repair a custom picture whose file is gone`() = runTest {
+        val store = store(FakeRegistry(stateOf(entry(1))))
+        store.write(1, image("one"))
+        file("a1_avatar.png").delete()
+        file("a1_avatar.json").setLastModified(1_000L)
+
+        assertFalse(store.write(1, AvatarAnswer.NotModified))
+
+        assertEquals(1_000L, file("a1_avatar.json").lastModified(), "nothing was touched")
+    }
+
+    @Test
+    fun `NotModified is stored for metadata without a picture`() = runTest {
+        val store = store(FakeRegistry(stateOf(entry(1))))
+        store.write(1, AvatarAnswer.Generated("\"g\""))
+
+        assertTrue(store.write(1, AvatarAnswer.NotModified))
+    }
+
+    /** A registry that switches its state after a number of reads of `state.value`, to race a logout against the publish of a write. */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private class HookedRegistry(initial: AccountRegistryState?) : AccountRegistryStore {
+        val flow = MutableStateFlow(initial)
+        var readsLeft = -1
+        var flip: (() -> Unit)? = null
+
+        override val state: StateFlow<AccountRegistryState?> = object : StateFlow<AccountRegistryState?> by flow {
+            override val value: AccountRegistryState?
+                get() {
+                    val seen = flow.value
+                    if (readsLeft > 0 && --readsLeft == 0) flip?.invoke()
+                    return seen
+                }
+        }
+
+        override suspend fun update(transform: (AccountRegistryState) -> AccountRegistryState) {
+            flow.value = transform(checkNotNull(flow.value))
+        }
+
+        override suspend fun initialise(state: AccountRegistryState) {
+            if (flow.value == null) flow.value = state
+        }
+    }
+
+    @Test
+    fun `a slot that goes into teardown between the final check and the publish does not stay in the map`() = runTest {
+        val registry = HookedRegistry(stateOf(entry(1)))
+        val store = store(registry)
+        registry.flip = { registry.flow.value = stateOf(entry(1, TeardownKind.LOGOUT)) }
+        // Reads of a write: the check at the start, the final check (the flip comes right after it), then the publish.
+        registry.readsLeft = 2
+
+        val stored = store.write(1, image("one"))
+
+        // The registry collector has not run (no runCurrent): only the publish itself can keep the slot out of the map.
+        assertFalse(stored)
+        assertTrue(store.avatars.value.isEmpty())
+        assertEquals(emptyList(), dir.list()!!.toList())
     }
 
     @Test
