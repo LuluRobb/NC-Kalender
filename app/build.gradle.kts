@@ -76,7 +76,7 @@ if (hasDevSigning) {
 // Local builds have no build number: versionCode 1, versionName <base>-dev.
 // The "dev" build type keeps the same versionCode but names its version <base>-dev.N
 // (e.g. 0.1.0-dev.7), or <base>-dev without a build number (see androidComponents below).
-val baseVersion = "0.2.0"
+val baseVersion = "0.3.0"
 val buildNumber: Int? = providers.environmentVariable("NCK_BUILD_NUMBER").orNull
     ?.takeIf { it.isNotBlank() }
     ?.let { raw ->
