@@ -12,8 +12,8 @@ import java.nio.file.Files
  * [LocalDataWiper] (KO-06, 7.11 step 5): deletes the database files (with `-wal`, `-shm` and `-journal`), the objects
  * folder, and the caches of the app (`cacheDir`, which holds the downloaded update in `updates/`), and the map cache
  * (`filesDir/mbgl-offline.db` with `-journal`, `-wal`, `-shm`, TE-03), which holds the tiles and styles the map library
- * fetched. For an account slot (architektur 16.2, [forSlot]) it also deletes the sync state preferences and the marker file
- * of the event colour backfill of that slot. The default names are those of the single-account version (KO-11). It does NOT
+ * fetched. For an account slot (architektur 16.2, [forSlot]) it also deletes the sync state preferences, the marker file
+ * of the event colour backfill and the profile picture files (picture and metadata with their `.tmp` files, KO-12) of that slot. The default names are those of the single-account version (KO-11). It does NOT
  * touch the credentials, the pending login or the device settings: the teardown clears the secrets itself as its last step,
  * and the settings stay (7.11 step 6).
  *
@@ -31,7 +31,8 @@ class AndroidLocalDataWiper internal constructor(
     /**
      * The wiper of one database. With the defaults it is the wiper of the single-account version (old names, no sync state,
      * no marker); [forSlot] builds the one of an account slot. [syncStatePreferences] is the name of the preferences file of
-     * the sync state and [markerFile] the marker of the event colour backfill; both are deleted when given.
+     * the sync state and [markerFile] the marker of the event colour backfill; both are deleted when given. [slotFiles] are
+     * further single files of the slot (the profile picture files), deleted like the marker.
      * [wipeSharedCaches] false leaves the update cache and the map cache alone.
      */
     constructor(
@@ -42,6 +43,7 @@ class AndroidLocalDataWiper internal constructor(
         filesDirectory: File = context.filesDir,
         syncStatePreferences: String? = null,
         markerFile: File? = null,
+        slotFiles: List<File> = emptyList(),
         wipeSharedCaches: Boolean = true,
     ) : this(
         steps = buildList {
@@ -49,6 +51,7 @@ class AndroidLocalDataWiper internal constructor(
             add { deleteTree(objectsDirectory) }
             if (syncStatePreferences != null) add { deletePreferences(context, syncStatePreferences) }
             if (markerFile != null) add { deleteFiles(listOf(markerFile)) }
+            if (slotFiles.isNotEmpty()) add { deleteFiles(slotFiles) }
             if (wipeSharedCaches) {
                 add { clearDirectory(cacheDirectory) }
                 add { deleteFiles(databaseFiles(File(filesDirectory, MAP_CACHE_FILE))) }
@@ -69,7 +72,7 @@ class AndroidLocalDataWiper internal constructor(
     }
 
     internal companion object {
-        /** The wiper of the account slot [names] (architektur 16.2): its database, objects, sync state and marker, and optionally the shared caches. */
+        /** The wiper of the account slot [names] (architektur 16.2): its database, objects, sync state, marker and profile picture files, and optionally the shared caches. */
         fun forSlot(context: Context, names: SlotNames, wipeSharedCaches: Boolean = true): AndroidLocalDataWiper =
             AndroidLocalDataWiper(
                 context = context,
@@ -77,8 +80,13 @@ class AndroidLocalDataWiper internal constructor(
                 objectsDirectory = File(context.noBackupFilesDir, names.objectsDirectoryName),
                 syncStatePreferences = names.syncStateFileName,
                 markerFile = File(context.noBackupFilesDir, names.backfillMarkerName),
+                slotFiles = avatarFiles(context.noBackupFilesDir, names),
                 wipeSharedCaches = wipeSharedCaches,
             )
+
+        /** The profile picture and metadata files of the slot [names] with the temporary files of an interrupted write (KO-12). */
+        fun avatarFiles(directory: File, names: SlotNames): List<File> =
+            listOf(names.avatarImageName, names.avatarMetaName).flatMap { listOf(File(directory, it), File(directory, "$it.tmp")) }
 
         /** Deletes the preferences file [name] (also the copy in memory) and fails when it is still there. */
         fun deletePreferences(context: Context, name: String) {

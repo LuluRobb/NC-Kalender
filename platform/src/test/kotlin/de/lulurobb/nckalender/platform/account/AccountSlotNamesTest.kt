@@ -20,6 +20,36 @@ class AccountSlotNamesTest {
         assertEquals("nck_a3_pending_login", names.pendingLoginAlias)
         assertEquals("a3_event_color_backfill.done", names.backfillMarkerName)
         assertEquals("nck_sync_state_a3", names.syncStateFileName)
+        assertEquals("a3_avatar.png", names.avatarImageName)
+        assertEquals("a3_avatar.json", names.avatarMetaName)
+    }
+
+    @Test
+    fun `KO-12 the profile picture files belong to the slot and are in the file names`() {
+        val names = AccountSlotNames.of(12)
+
+        assertTrue(names.avatarImageName in names.fileNames)
+        assertTrue(names.avatarMetaName in names.fileNames)
+    }
+
+    @Test
+    fun `KO-12 keyOfFile reads the key of the profile picture files with their temporary files`() {
+        for (key in listOf(1, 2, 9, 10, 123, 99999)) {
+            for (base in listOf("a${key}_avatar.png", "a${key}_avatar.json")) {
+                assertEquals(key, AccountSlotNames.keyOfFile(base), base)
+                assertEquals(key, AccountSlotNames.keyOfFile("$base.tmp"), "$base.tmp")
+            }
+        }
+    }
+
+    @Test
+    fun `KO-12 names that only look like a profile picture file read as no slot`() {
+        val strange = listOf(
+            "a1_avatar.pngx", "a01_avatar.png", "a0_avatar.png", "a-1_avatar.png", "a1_avatar.jpg", "a1_avatar.png.bak",
+            "a1_avatar.png.tmp.tmp", "a1_avatar", "a1_avatar.", "xa1_avatar.png", "a1_avatar.json.tmpx", "a1avatar.png", "a_avatar.png",
+            "a99999999999_avatar.png", "A1_avatar.png", "a1_Avatar.png",
+        )
+        for (name in strange) assertNull(AccountSlotNames.keyOfFile(name), name)
     }
 
     @Test

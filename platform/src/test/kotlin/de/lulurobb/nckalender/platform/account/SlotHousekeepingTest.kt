@@ -353,6 +353,32 @@ class SlotHousekeepingTest {
     }
 
     @Test
+    fun `KO-12 leftover profile picture files of a slot without an entry are swept, also a temporary file`() = runTest {
+        state(entry(1), active = 1)
+        addSlotData(1)
+        inventory.files += listOf("a1_avatar.png", "a1_avatar.json")
+        // Slot 4 has nothing but the leftovers of an interrupted avatar write.
+        inventory.files += listOf("a4_avatar.png.tmp")
+        // Slot 5 has a metadata file only, slot 6 a picture only.
+        inventory.files += listOf("a5_avatar.json", "a6_avatar.png")
+
+        val deleted = housekeeping(boundKey = 1).sweepOrphans()
+
+        assertEquals(setOf(4, 5, 6), deleted)
+        assertEquals(setOf(1), housekeeping(1).foundKeys())
+        assertTrue("a1_avatar.png" in inventory.files && "a1_avatar.json" in inventory.files)
+    }
+
+    @Test
+    fun `KO-12 the strict sweep of the old data finds the profile picture files of every slot`() = runTest {
+        // No registry existed (the keys of the slots are not trustworthy): every slot goes, the bound one too.
+        registry = InMemoryAccountRegistryStore(null)
+        inventory.files += listOf("a1_avatar.png", "a1_avatar.json.tmp", "a7_avatar.json")
+
+        assertEquals(setOf(1, 7), housekeeping(boundKey = 1).sweepOrphans(includeBound = true))
+    }
+
+    @Test
     fun `the slot of this process stays even without an entry, for example an empty slot of the setup`() = runTest {
         state(entry(1), active = null, next = 3)
         addSlotData(1, 3)

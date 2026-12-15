@@ -253,4 +253,39 @@ class AndroidLocalDataWiperTest {
         assertEquals(listOf(names.syncStateFileName), deleted)
         assertTrue(cache.exists())
     }
+
+    @Test
+    fun `KO-12 forSlot deletes the profile picture files of the slot with their temporary files and leaves other slots alone`() {
+        val databases = File(dir, "databases").apply { mkdirs() }
+        val noBackup = File(dir, "nobackup").apply { mkdirs() }
+        val base = slotContext(databases, noBackup, mutableListOf())
+        val context = object : ContextWrapper(base) {
+            override fun getDatabasePath(name: String): File = File(databases, name)
+
+            override fun getNoBackupFilesDir(): File = noBackup
+
+            override fun getCacheDir(): File = File(dir, "cache").apply { mkdirs() }
+
+            override fun getFilesDir(): File = File(dir, "files").apply { mkdirs() }
+
+            override fun deleteSharedPreferences(name: String): Boolean = true
+        }
+        val names = de.lulurobb.nckalender.platform.account.AccountSlotNames.of(2)
+        val own = listOf("a2_avatar.png", "a2_avatar.json", "a2_avatar.png.tmp", "a2_avatar.json.tmp").map { File(noBackup, it).apply { writeText("x") } }
+        val others = listOf("a1_avatar.png", "a1_avatar.json", "a22_avatar.png", "a12_avatar.json.tmp").map { File(noBackup, it).apply { writeText("x") } }
+
+        AndroidLocalDataWiper.forSlot(context, names, wipeSharedCaches = false).wipeFiles()
+        AndroidLocalDataWiper.forSlot(context, names, wipeSharedCaches = false).wipeFiles()
+
+        assertTrue(own.none { it.exists() }, "a profile picture file of the slot is left")
+        assertTrue(others.all { it.exists() }, "the files of another slot were touched")
+    }
+
+    @Test
+    fun `KO-12 a profile picture file that cannot be deleted is reported`() {
+        val stuck = File(dir, "a3_avatar.png").apply { mkdirs() }
+        File(stuck, "child").writeText("x")
+
+        assertFailsWith<IOException> { AndroidLocalDataWiper.deleteFiles(listOf(stuck)) }
+    }
 }

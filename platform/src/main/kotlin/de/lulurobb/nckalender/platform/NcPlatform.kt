@@ -20,6 +20,9 @@ import de.lulurobb.nckalender.core.account.PendingLoginStore
 import de.lulurobb.nckalender.core.account.RemoteApiAccountRemote
 import de.lulurobb.nckalender.core.account.SetupFlow
 import de.lulurobb.nckalender.core.account.TeardownIncompleteException
+import de.lulurobb.nckalender.core.avatar.AccountAvatarService
+import de.lulurobb.nckalender.core.avatar.AccountLock
+import de.lulurobb.nckalender.core.avatar.RemoteAvatarApiFactory
 import de.lulurobb.nckalender.core.calendar.CalendarAdminService
 import de.lulurobb.nckalender.core.calendar.CalendarRepository
 import de.lulurobb.nckalender.core.calendar.DefaultCalendarChooser
@@ -64,6 +67,7 @@ import de.lulurobb.nckalender.ical.zone.TimeZoneResolver
 import de.lulurobb.nckalender.ical.zone.WindowsZoneMapper
 import de.lulurobb.nckalender.model.ObjectId
 import de.lulurobb.nckalender.model.account.AccountActionResult
+import de.lulurobb.nckalender.model.account.AccountAvatar
 import de.lulurobb.nckalender.model.account.AccountListItem
 import de.lulurobb.nckalender.model.sync.SyncTrigger
 import de.lulurobb.nckalender.platform.account.AccountSlotNames
@@ -79,6 +83,8 @@ import de.lulurobb.nckalender.platform.account.UnsupportedRegistryVersionExcepti
 import de.lulurobb.nckalender.platform.account.SlotNames
 import de.lulurobb.nckalender.platform.account.SlotPorts
 import de.lulurobb.nckalender.platform.alarm.AndroidAlarmScheduler
+import de.lulurobb.nckalender.platform.avatar.AvatarImageNormalizer
+import de.lulurobb.nckalender.platform.avatar.SlotAvatarStore
 import de.lulurobb.nckalender.platform.db.AndroidDatabase
 import de.lulurobb.nckalender.platform.db.ClosableSqlDriver
 import de.lulurobb.nckalender.platform.db.requireSlotAvailable
@@ -131,6 +137,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -189,7 +196,8 @@ import android.os.SystemClock
  *    (`MainActivity.onStart`): only if the last attempt is older than 5 minutes or changes wait (spec 7.9). Step 4 sets
  *    the sync interval only if an account exists; it is set again when an account appears.
  * 6. Once `Running` is reached, [watchServerTheme] refreshes the cached accent color of the server (`serverTheme`, [serverAccentColor]) after
- *    each completed sync run and when the account appears (DA-01, DA-07).
+ *    each completed sync run and when the account appears (DA-01, DA-07). [watchAvatars] does the same for the profile picture of
+ *    the active account (KO-12) and, when the account appears, fetches the missing pictures of the other accounts once.
  *
  * **Processes.** The restart process `:restart` runs `Application.onCreate` too: `init` and `start` belong to the main
  * process only ([isMainProcess]); `start` does nothing elsewhere.
@@ -446,6 +454,51 @@ class NcPlatform private constructor(
      */
     val serverTheme: ServerThemeService by lazy {
         ServerThemeService(accountService, RemoteServerThemingApiFactory(remoteApis), serverThemeStore, SystemClock::elapsedRealtime)
+    }
+
+    /** The stored profile pictures (`a<k>_avatar.png` and `.json` in `noBackupFilesDir`), by slot key; built from the files at first use (KO-12). */
+    private val avatarStore: SlotAvatarStore by lazy {
+        SlotAvatarStore(appContext.noBackupFilesDir, accountRegistry, appScope, AvatarImageNormalizer::normalize)
+    }
+
+    /**
+     * The normalized profile pictures of all accounts that have a custom one (KO-12, architektur 16.16), by slot key: a 256 px PNG file
+     * and a version that changes with every new picture. Filled synchronously from the files at first use (no empty first frame), kept
+     * current by [refreshAvatars] and the triggers of [watchAvatars], and cleared with the account (logout, remote wipe). Accounts without
+     * a custom picture are not in the map; the screens show their own initials. Needs no database and no network.
+     */
+    val accountAvatars: StateFlow<Map<AccountKey, AccountAvatar>> get() = avatarStore.avatars
+
+    /**
+     * Keeps the profile pictures up to date (KO-12). [start] triggers it, see [watchAvatars]; [refreshAvatars] triggers it on demand.
+     *
+     * The backfill of the other accounts (decision D-A2) runs under [accountOperations] taken with `tryLock` per account: a switch, add
+     * or logout of ANY account holds the same lock for its whole run (and for good when it ends in a restart), so the backfill never
+     * runs beside them and never writes into a slot that is just being left or removed; a busy lock skips that account until the next
+     * trigger. One shared lock instead of one per account, because a switch or add changes the registry for all slots, and the
+     * lock has to exclude exactly those operations. The price: while a backfill request runs (8 s connect, 30 s read at most), a
+     * tap on "switch" answers BUSY once; accepted in the plan.
+     */
+    val avatarService: AccountAvatarService by lazy {
+        AccountAvatarService(
+            boundKey = slotKey,
+            registry = accountRegistry,
+            auth = accountService,
+            apis = RemoteAvatarApiFactory(remoteApis),
+            store = avatarStore,
+            credentialsOf = { key -> withContext(Dispatchers.IO) { slotPorts.credentials(key).load() } },
+            accountLock = object : AccountLock {
+                override suspend fun <T> withAccountLock(key: AccountKey, block: suspend () -> T): T? {
+                    if (!accountOperations.tryLock()) return null
+                    try {
+                        return block()
+                    } finally {
+                        accountOperations.unlock()
+                    }
+                }
+            },
+            clock = SystemClock::elapsedRealtime,
+        )
     }
 
     /**
@@ -740,6 +793,7 @@ class NcPlatform private constructor(
                 if (reached == StartupState.Running) {
                     watchAccountForSyncInterval()
                     watchServerTheme()
+                    watchAvatars()
                 }
                 onReady(reached)
             }
@@ -782,13 +836,65 @@ class NcPlatform private constructor(
         if (themeWatch != null) return
         themeWatch = ServerThemeTriggers(
             reports = coordinator.lastReport,
-            accountReady = combine(
-                accounts.observe().map { it != null },
-                accountRegistry.state.map { state -> state?.accounts?.any { it.key == slotKey && it.ready } == true },
-            ) { row, entry -> row && entry },
-            allowed = { !isDatabaseClosed() && slotGuard.available() },
+            accountReady = accountReadyFlow(),
+            allowed = ::slotUsable,
             refresh = { serverTheme.refresh() },
         ).also { it.start(appScope) }
+    }
+
+    private var avatarWatch: ServerThemeTriggers? = null
+    private var avatarBackfillWatch: ServerThemeTriggers? = null
+
+    /** True while the database is open and the slot may be used; the guard of the server color and avatar triggers. */
+    private fun slotUsable(): Boolean = !isDatabaseClosed() && slotGuard.available()
+
+    /** True while the account row and the registry entry of the slot both exist. */
+    private fun accountReadyFlow() = combine(
+        accounts.observe().map { it != null },
+        accountRegistry.state.map { state -> state?.accounts?.any { it.key == slotKey && it.ready } == true },
+    ) { row, entry -> row && entry }
+
+    /**
+     * Hooks the profile picture of the active account (KO-12, architektur 16.16) to the same triggers as the server color: after every
+     * completed run with SUCCESS or PARTIAL and when the account appears (`refreshBound`, limited to once an hour by the service). A
+     * second instance runs the one-time backfill of the other accounts only when the account appears (decision D-A2), never after a sync
+     * run. Both are skipped while the slot is not available or the database is closed; the service never throws.
+     */
+    private fun watchAvatars() {
+        if (avatarWatch != null) return
+        avatarWatch = ServerThemeTriggers(
+            reports = coordinator.lastReport,
+            accountReady = accountReadyFlow(),
+            allowed = ::slotUsable,
+            refresh = { avatarService.refreshBound() },
+        ).also { it.start(appScope) }
+        avatarBackfillWatch = ServerThemeTriggers(
+            reports = emptyFlow(),
+            accountReady = accountReadyFlow(),
+            allowed = ::slotUsable,
+            refresh = { avatarService.backfillInactive() },
+        ).also { it.start(appScope) }
+    }
+
+    /**
+     * Asks for the profile picture of the active account (limited to once an hour by the service) and fetches the missing pictures of the
+     * other accounts (KO-12, decision D-A2); the screens call it when the account list opens. Returns at once, the work runs in the
+     * application scope and ends in [accountAvatars]. Does nothing before the start-up reached `Running`, while the slot is not
+     * available or after the database was closed; a failure leaves everything as it was.
+     */
+    fun refreshAvatars() {
+        if (state.value != StartupState.Running) return
+        appScope.launch {
+            try {
+                if (!slotUsable()) return@launch
+                avatarService.refreshBound()
+                avatarService.backfillInactive()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The next trigger asks again.
+            }
+        }
     }
 
     /**

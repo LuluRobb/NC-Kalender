@@ -6,6 +6,7 @@ import de.lulurobb.nckalender.model.sync.SyncTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -81,6 +82,20 @@ class ServerThemeTriggersTest {
         ready.value = true
         runCurrent()
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun `KO-12 without any reports only the account appearing triggers, as the avatar backfill needs`() = runTest {
+        val ready = MutableStateFlow(false)
+        var calls = 0
+        ServerThemeTriggers(emptyFlow(), ready, { true }) { calls++ }.start(backgroundScope)
+        runCurrent()
+        assertEquals(0, calls)
+
+        ready.value = true
+        runCurrent()
+
+        assertEquals(1, calls)
     }
 
     @Test

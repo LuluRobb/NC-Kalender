@@ -36,9 +36,15 @@ internal class SlotNames(val key: AccountKey) {
     /** The preferences file of the sync state (the app version of the last run). */
     val syncStateFileName: String = "nck_sync_state_a$key"
 
+    /** The normalized profile picture (256 px PNG), inside `noBackupFilesDir`; exists only for a custom picture (KO-12). */
+    val avatarImageName: String = "a${key}_avatar.png"
+
+    /** The metadata of the profile picture (ETag and whether it is custom), inside `noBackupFilesDir` (KO-12). */
+    val avatarMetaName: String = "a${key}_avatar.json"
+
     /** Every file or folder name of the slot (not the Keystore keys), for tests and the sweep. */
     val fileNames: List<String>
-        get() = listOf(databaseName, objectsDirectoryName, credentialsFileName, pendingLoginFileName, backfillMarkerName, syncStateFileName)
+        get() = listOf(databaseName, objectsDirectoryName, credentialsFileName, pendingLoginFileName, backfillMarkerName, syncStateFileName, avatarImageName, avatarMetaName)
 
     /** Both Keystore key names of the slot, without the `_b` slots. */
     val aliases: List<String>
@@ -65,6 +71,8 @@ internal object AccountSlotNames {
         Regex("a${NUMBER}_credentials\\.bin(\\.tmp)?"),
         Regex("a${NUMBER}_pending_login\\.bin(\\.tmp)?"),
         Regex("a${NUMBER}_event_color_backfill\\.done"),
+        // profile picture and its metadata with the temporary file of an interrupted write
+        Regex("a${NUMBER}_avatar\\.(png|json)(\\.tmp)?"),
         // preferences file with the backup file the system may leave
         Regex("nck_sync_state_a$NUMBER(\\.xml|\\.xml\\.bak)?"),
     )
